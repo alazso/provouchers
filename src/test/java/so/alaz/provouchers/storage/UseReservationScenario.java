@@ -210,6 +210,79 @@ final class UseReservationScenario {
         });
     }
 
+    /**
+     * A new player's first reservation runs while a whole-key clear waits on a locked player row. Needs
+     * PostgreSQL, whose {@code pg_stat_activity} shows which statements wait on a lock, and a pool of at least
+     * four connections.
+     */
+    static void firstUseDuringClearKeepsTotalsConsistent(StorageConfig config) throws Exception {
+        withStorage(config, (storage, provider) -> {
+            String key = uniqueKey();
+            UUID earlier = UUID.randomUUID();
+            UUID newcomer = UUID.randomUUID();
+            assertThat(storage.reserveUses(key, earlier, 2, UNCAPPED, UNCAPPED).reserved()).isEqualTo(2);
+
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try (Connection holder = provider.dataSource().getConnection()) {
+                holder.setAutoCommit(false);
+                try (PreparedStatement lock = holder.prepareStatement(
+                    "SELECT uses FROM provouchers_code_uses WHERE code = ? AND player_uuid = ? FOR UPDATE")) {
+                    lock.setString(1, key);
+                    lock.setString(2, earlier.toString());
+                    try (ResultSet result = lock.executeQuery()) {
+                        assertThat(result.next()).isTrue();
+                    }
+                }
+
+                Future<?> clear = pool.submit(() -> {
+                    storage.clearUses(key);
+                    return null;
+                });
+                awaitLockWaitOrDone(provider, "DELETE FROM provouchers_code_uses", clear);
+                assertThat(clear).isNotDone();
+
+                Future<UseReservation> reservation = pool.submit(
+                    () -> storage.reserveUses(key, newcomer, 3, UNCAPPED, UNCAPPED));
+                awaitLockWaitOrDone(provider, "UPDATE provouchers_use_totals", reservation);
+
+                holder.rollback();
+                clear.get(60, TimeUnit.SECONDS);
+                assertThat(reservation.get(60, TimeUnit.SECONDS)).isEqualTo(new UseReservation(3, UseLimit.NONE));
+            } finally {
+                pool.shutdownNow();
+            }
+
+            assertThat(storage.codeUsesByPlayer(key, earlier)).isZero();
+            assertThat(storage.codeUsesByPlayer(key, newcomer)).isEqualTo(3);
+            assertTotalMatchesPlayerCounts(storage, provider, key);
+        });
+    }
+
+    /**
+     * Returns once another PostgreSQL session waits on a lock in a statement starting with
+     * {@code statementStart}, or once {@code task} is done. Fails after 30 seconds of neither.
+     */
+    private static void awaitLockWaitOrDone(StorageProvider provider, String statementStart, Future<?> task)
+        throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!task.isDone()) {
+            try (Connection connection = provider.dataSource().getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
+                         + "AND wait_event_type = 'Lock' AND query LIKE ?")) {
+                statement.setString(1, statementStart + "%");
+                try (ResultSet result = statement.executeQuery()) {
+                    assertThat(result.next()).isTrue();
+                    if (result.getLong(1) > 0) {
+                        return;
+                    }
+                }
+            }
+            assertThat(System.nanoTime() - deadline).as("a lock wait in '%s'", statementStart).isNegative();
+            Thread.sleep(20);
+        }
+    }
+
     static void backfillSumsRecordedUses(StorageConfig config) throws Exception {
         withStorage(config, (storage, provider) -> {
             String busy = uniqueKey();
