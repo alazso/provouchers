@@ -44,6 +44,9 @@ public final class VoucherStorage {
      */
     private static final int MAX_ROLLBACK_ATTEMPTS = 4;
 
+    /** MySQL and MariaDB error {@code ER_DUP_ENTRY}. */
+    private static final int MYSQL_DUPLICATE_ENTRY = 1062;
+
     /**
      * Delays before each retry of a failed open. Each is extended by random jitter of up to half its
      * length.
@@ -173,6 +176,24 @@ public final class VoucherStorage {
             if (error instanceof SQLException sql) {
                 String state = sql.getSQLState();
                 if (state != null && state.startsWith("40")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a statement failed because another row already holds its primary or unique key: SQL state
+     * {@code 23505} on PostgreSQL, or {@code 23000} with error code {@value #MYSQL_DUPLICATE_ENTRY} on MySQL
+     * and MariaDB, which share {@code 23000} across every integrity violation. A driver may wrap it, so the
+     * causes are checked too. The SQLite driver sets no SQL state, so this is {@code false} there.
+     */
+    static boolean duplicateKey(SQLException ex) {
+        for (Throwable error = ex; error != null; error = error.getCause()) {
+            if (error instanceof SQLException sql) {
+                String state = sql.getSQLState();
+                if ("23505".equals(state) || ("23000".equals(state) && sql.getErrorCode() == MYSQL_DUPLICATE_ENTRY)) {
                     return true;
                 }
             }
@@ -515,46 +536,56 @@ public final class VoucherStorage {
     /**
      * The player's recorded uses of {@code key}, first inserting a zero row when there is none so the
      * conditional update has a row to match. Runs in autocommit; when the insert fails and the row now
-     * exists (a concurrent first use), returns its count.
+     * exists (a concurrent first use), returns its count. When the insert fails on a duplicate key and the
+     * row is gone again (a concurrent clear removed it after the other writer inserted it), it starts over,
+     * up to {@value #MAX_WRITE_ATTEMPTS} inserts.
      */
-    private static int ensurePlayerUses(Connection connection, String key, UUID player) throws SQLException {
-        Integer uses = playerUses(connection, key, player);
-        if (uses != null) {
-            return uses;
-        }
-        try (PreparedStatement statement = connection.prepareStatement(
-            "INSERT INTO provouchers_code_uses (code, player_uuid, uses, updated_at) VALUES (?, ?, 0, ?)")) {
-            statement.setString(1, key);
-            statement.setString(2, player.toString());
-            statement.setLong(3, System.currentTimeMillis());
-            statement.executeUpdate();
-            return 0;
-        } catch (SQLException ex) {
-            Integer raced = playerUses(connection, key, player);
-            if (raced != null) {
-                return raced;
+    static int ensurePlayerUses(Connection connection, String key, UUID player) throws SQLException {
+        for (int attempt = 1; ; attempt++) {
+            Integer uses = playerUses(connection, key, player);
+            if (uses != null) {
+                return uses;
             }
-            throw ex;
+            try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO provouchers_code_uses (code, player_uuid, uses, updated_at) VALUES (?, ?, 0, ?)")) {
+                statement.setString(1, key);
+                statement.setString(2, player.toString());
+                statement.setLong(3, System.currentTimeMillis());
+                statement.executeUpdate();
+                return 0;
+            } catch (SQLException ex) {
+                Integer raced = playerUses(connection, key, player);
+                if (raced != null) {
+                    return raced;
+                }
+                if (attempt >= MAX_WRITE_ATTEMPTS || !duplicateKey(ex)) {
+                    throw ex;
+                }
+            }
         }
     }
 
     /** The key's total, first inserting a zero row when there is none; see {@link #ensurePlayerUses}. */
-    private static long ensureTotalUses(Connection connection, String key) throws SQLException {
-        Long total = totalUses(connection, key);
-        if (total != null) {
-            return total;
-        }
-        try (PreparedStatement statement = connection.prepareStatement(
-            "INSERT INTO provouchers_use_totals (code, uses) VALUES (?, 0)")) {
-            statement.setString(1, key);
-            statement.executeUpdate();
-            return 0L;
-        } catch (SQLException ex) {
-            Long raced = totalUses(connection, key);
-            if (raced != null) {
-                return raced;
+    static long ensureTotalUses(Connection connection, String key) throws SQLException {
+        for (int attempt = 1; ; attempt++) {
+            Long total = totalUses(connection, key);
+            if (total != null) {
+                return total;
             }
-            throw ex;
+            try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO provouchers_use_totals (code, uses) VALUES (?, 0)")) {
+                statement.setString(1, key);
+                statement.executeUpdate();
+                return 0L;
+            } catch (SQLException ex) {
+                Long raced = totalUses(connection, key);
+                if (raced != null) {
+                    return raced;
+                }
+                if (attempt >= MAX_WRITE_ATTEMPTS || !duplicateKey(ex)) {
+                    throw ex;
+                }
+            }
         }
     }
 

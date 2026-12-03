@@ -28,6 +28,9 @@ All notable changes to ProVouchers are documented here. This project follows
   players are never affected.
 - Stopping or restarting the server no longer waits on a stalled connection to the metrics
   service: the final metrics send now gets at most 5 seconds.
+- Resetting a voucher's or code's use counts with `/voucher resetuses` while two redeems of
+  it are starting no longer makes one of them fail with a database error on MySQL, MariaDB
+  or PostgreSQL.
 
 ### Added
 - `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed
