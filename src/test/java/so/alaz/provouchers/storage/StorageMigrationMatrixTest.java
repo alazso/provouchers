@@ -85,4 +85,18 @@ class StorageMigrationMatrixTest {
             POSTGRES.getHost(), POSTGRES.getFirstMappedPort(), POSTGRES.getDatabaseName(),
             POSTGRES.getUsername(), POSTGRES.getPassword(), 3, "test-postgres-uses"));
     }
+
+    @Test
+    void postgresFirstUseDuringClearKeepsTotalsConsistent() throws Exception {
+        UseReservationScenario.firstUseDuringClearKeepsTotalsConsistent(StorageConfig.postgres(
+            POSTGRES.getHost(), POSTGRES.getFirstMappedPort(), POSTGRES.getDatabaseName(),
+            POSTGRES.getUsername(), POSTGRES.getPassword(), 4, "test-postgres-clear-race"));
+    }
+
+    @Test
+    void postgresFirstUseDuringClearWithoutATotalKeepsTotalsConsistent() throws Exception {
+        UseReservationScenario.firstUseDuringClearWithoutATotalKeepsTotalsConsistent(StorageConfig.postgres(
+            POSTGRES.getHost(), POSTGRES.getFirstMappedPort(), POSTGRES.getDatabaseName(),
+            POSTGRES.getUsername(), POSTGRES.getPassword(), 4, "test-postgres-clear-race-no-total"));
+    }
 }

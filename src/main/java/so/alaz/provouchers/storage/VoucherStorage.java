@@ -39,10 +39,14 @@ public final class VoucherStorage {
 
     /**
      * How many times a use-count write restarts after the database rolled it back. MySQL, MariaDB and
-     * PostgreSQL break a deadlock by rolling one writer back and expect it to run again, which happens when a
-     * whole-key clear and a reservation lock the same rows in opposite orders.
+     * PostgreSQL break a deadlock by rolling one writer back and expect it to run again. Every use-count
+     * writer of a key with a total row locks that row before a player's row, and a whole-key clear creates
+     * the total row before it locks anything.
      */
     private static final int MAX_ROLLBACK_ATTEMPTS = 4;
+
+    /** Characters the {@code code} column of the use-count tables holds. */
+    private static final int MAX_KEY_LENGTH = 64;
 
     /** MySQL and MariaDB error {@code ER_DUP_ENTRY}. */
     private static final int MYSQL_DUPLICATE_ENTRY = 1062;
@@ -329,7 +333,7 @@ public final class VoucherStorage {
      * under the row lock. When an update matches no row, the transaction rolls back and the counts are
      * read again. Both rows are created beforehand in autocommit, because PostgreSQL aborts a transaction
      * after a failed statement, such as a duplicate insert from a concurrent first use. Every writer
-     * locks a player's row before the key's total, so no two deadlock over that pair.
+     * locks the key's total before a player's row, so no two deadlock over that pair.
      *
      * <p>Blocking; call from an async context. Undo with {@link #releaseUses}.
      */
@@ -388,30 +392,55 @@ public final class VoucherStorage {
         throw contended("release", key);
     }
 
-    /** Deletes every recorded use of this key (a code, or {@code "voucher:<id>"}) and its total. */
+    /**
+     * Deletes every player's recorded uses of this key (a code, or {@code "voucher:<id>"}) and zeroes its total.
+     * A key longer than the {@value #MAX_KEY_LENGTH} characters the key column holds has no recorded uses, so
+     * clearing it does nothing.
+     */
     public void clearUses(String key) throws SQLException {
+        if (key.codePointCount(0, key.length()) > MAX_KEY_LENGTH) {
+            return;
+        }
         retryOnRollback(() -> {
             clearUsesOnce(key);
             return null;
         });
     }
 
+    /**
+     * Zeroes the key's total and then deletes its player rows in one transaction, first creating the total
+     * when there is none so the clear always holds a lock on it. The total row is kept.
+     *
+     * <p>A writer that updated the total before this locked it has committed by the time the player-row delete
+     * starts, so a PostgreSQL READ COMMITTED snapshot taken by that later statement includes its player row. A
+     * writer that reaches the total after this locked it waits for the commit and then updates the zeroed total;
+     * when this deleted that writer's player row, its player-row update matches nothing and it rolls back.
+     */
     private void clearUsesOnce(String key) throws SQLException {
         try (Connection connection = connection()) {
-            inTransaction(connection, () -> {
-                try (PreparedStatement statement = connection.prepareStatement(
-                    "DELETE FROM provouchers_code_uses WHERE code = ?")) {
-                    statement.setString(1, key);
-                    statement.executeUpdate();
+            for (int attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
+                ensureTotalUses(connection, key);
+                boolean cleared = inTransaction(connection, () -> {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                        "UPDATE provouchers_use_totals SET uses = 0 WHERE code = ?")) {
+                        statement.setString(1, key);
+                        if (statement.executeUpdate() == 0) {
+                            return false;
+                        }
+                    }
+                    try (PreparedStatement statement = connection.prepareStatement(
+                        "DELETE FROM provouchers_code_uses WHERE code = ?")) {
+                        statement.setString(1, key);
+                        statement.executeUpdate();
+                    }
+                    return true;
+                });
+                if (cleared) {
+                    return;
                 }
-                try (PreparedStatement statement = connection.prepareStatement(
-                    "DELETE FROM provouchers_use_totals WHERE code = ?")) {
-                    statement.setString(1, key);
-                    statement.executeUpdate();
-                }
-                return true;
-            });
+            }
         }
+        throw contended("clear", key);
     }
 
     /** Deletes one player's recorded uses of this key, taking them off the key's total. */
@@ -435,13 +464,26 @@ public final class VoucherStorage {
     }
 
     /**
-     * Adds {@code amount} to the player's count and the key's total in one transaction, each update
+     * Adds {@code amount} to the key's total and then the player's count in one transaction, each update
      * guarded by its cap when capped. Returns {@code false}, with nothing changed, when either update
      * matched no row: its cap no longer fits, or a concurrent clear deleted the row.
      */
     private static boolean addUses(Connection connection, String key, UUID player, int amount,
                                    int perPlayerCap, int globalCap) throws SQLException {
         return inTransaction(connection, () -> {
+            try (PreparedStatement statement = connection.prepareStatement(
+                "UPDATE provouchers_use_totals SET uses = uses + ? WHERE code = ?"
+                    + (globalCap < 0 ? "" : " AND uses + ? <= ?"))) {
+                statement.setLong(1, amount);
+                statement.setString(2, key);
+                if (globalCap >= 0) {
+                    statement.setLong(3, amount);
+                    statement.setLong(4, globalCap);
+                }
+                if (statement.executeUpdate() == 0) {
+                    return false;
+                }
+            }
             try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE provouchers_code_uses SET uses = uses + ?, updated_at = ? WHERE code = ? AND player_uuid = ?"
                     + (perPlayerCap < 0 ? "" : " AND uses + ? <= ?"))) {
@@ -453,32 +495,20 @@ public final class VoucherStorage {
                     statement.setInt(5, amount);
                     statement.setInt(6, perPlayerCap);
                 }
-                if (statement.executeUpdate() == 0) {
-                    return false;
-                }
-            }
-            try (PreparedStatement statement = connection.prepareStatement(
-                "UPDATE provouchers_use_totals SET uses = uses + ? WHERE code = ?"
-                    + (globalCap < 0 ? "" : " AND uses + ? <= ?"))) {
-                statement.setLong(1, amount);
-                statement.setString(2, key);
-                if (globalCap >= 0) {
-                    statement.setLong(3, amount);
-                    statement.setLong(4, globalCap);
-                }
                 return statement.executeUpdate() > 0;
             }
         });
     }
 
     /**
-     * Takes {@code amount} off the player's count and the key's total in one transaction. Returns
+     * Takes {@code amount} off the key's total and then the player's count in one transaction. Returns
      * {@code false}, with nothing changed, when the player's count has fallen below {@code amount}
      * since it was read.
      */
     private static boolean subtractUses(Connection connection, String key, UUID player, int amount)
         throws SQLException {
         return inTransaction(connection, () -> {
+            subtractTotal(connection, key, amount);
             try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE provouchers_code_uses SET uses = uses - ?, updated_at = ? "
                     + "WHERE code = ? AND player_uuid = ? AND uses >= ?")) {
@@ -487,34 +517,27 @@ public final class VoucherStorage {
                 statement.setString(3, key);
                 statement.setString(4, player.toString());
                 statement.setInt(5, amount);
-                if (statement.executeUpdate() == 0) {
-                    return false;
-                }
+                return statement.executeUpdate() > 0;
             }
-            subtractTotal(connection, key, amount);
-            return true;
         });
     }
 
     /**
-     * Deletes the player's row only while it still holds {@code uses}, taking that many off the total in
-     * the same transaction. Returns {@code false}, with nothing changed, when a concurrent writer moved
-     * the count after it was read.
+     * Takes {@code uses} off the total and then deletes the player's row only while it still holds
+     * {@code uses}, in one transaction. Returns {@code false}, with nothing changed, when a concurrent writer
+     * moved the count after it was read.
      */
     private static boolean deletePlayerUses(Connection connection, String key, UUID player, int uses)
         throws SQLException {
         return inTransaction(connection, () -> {
+            subtractTotal(connection, key, uses);
             try (PreparedStatement statement = connection.prepareStatement(
                 "DELETE FROM provouchers_code_uses WHERE code = ? AND player_uuid = ? AND uses = ?")) {
                 statement.setString(1, key);
                 statement.setString(2, player.toString());
                 statement.setInt(3, uses);
-                if (statement.executeUpdate() == 0) {
-                    return false;
-                }
+                return statement.executeUpdate() > 0;
             }
-            subtractTotal(connection, key, uses);
-            return true;
         });
     }
 
