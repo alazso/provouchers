@@ -31,6 +31,12 @@ All notable changes to ProVouchers are documented here. This project follows
 - Resetting a voucher's or code's use counts with `/voucher resetuses` while two redeems of
   it are starting no longer makes one of them fail with a database error on MySQL, MariaDB
   or PostgreSQL.
+- On PostgreSQL, `/voucher resetuses <id>` no longer lets a redeem that overlaps it drop out
+  of the overall use count. A redeem by a player with no recorded uses of that voucher or
+  code, such as a first redeem or the first since their count was last reset, could keep its
+  use in that player's count only, so `max-uses` allowed more redemptions than configured.
+  A count that already fell behind is corrected by the next `/voucher resetuses <id>`, which
+  resets every count of it to zero.
 
 ### Added
 - `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed
