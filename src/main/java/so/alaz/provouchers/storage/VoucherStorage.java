@@ -45,6 +45,9 @@ public final class VoucherStorage {
      */
     private static final int MAX_ROLLBACK_ATTEMPTS = 4;
 
+    /** Characters the {@code code} column of the use-count tables holds. */
+    private static final int MAX_KEY_LENGTH = 64;
+
     /** MySQL and MariaDB error {@code ER_DUP_ENTRY}. */
     private static final int MYSQL_DUPLICATE_ENTRY = 1062;
 
@@ -389,8 +392,15 @@ public final class VoucherStorage {
         throw contended("release", key);
     }
 
-    /** Deletes every player's recorded uses of this key (a code, or {@code "voucher:<id>"}) and zeroes its total. */
+    /**
+     * Deletes every player's recorded uses of this key (a code, or {@code "voucher:<id>"}) and zeroes its total.
+     * A key longer than the {@value #MAX_KEY_LENGTH} characters the key column holds has no recorded uses, so
+     * clearing it does nothing.
+     */
     public void clearUses(String key) throws SQLException {
+        if (key.codePointCount(0, key.length()) > MAX_KEY_LENGTH) {
+            return;
+        }
         retryOnRollback(() -> {
             clearUsesOnce(key);
             return null;

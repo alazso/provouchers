@@ -185,7 +185,10 @@ final class UseReservationScenario {
             assertThat(storage.reserveUses(key, second, 10, UNCAPPED, 10))
                 .isEqualTo(new UseReservation(10, UseLimit.NONE));
 
-            // Only thread 0 clears the whole key: concurrent whole-key clears can deadlock on PostgreSQL.
+            String overlong = "voucher:" + "x".repeat(57);
+            storage.clearUses(overlong);
+            assertThat(storage.codeUsesTotal(overlong)).isZero();
+
             String busy = uniqueKey();
             UUID[] players = {UUID.randomUUID(), UUID.randomUUID()};
             concurrently(i -> () -> {
@@ -195,7 +198,7 @@ final class UseReservationScenario {
                         case 0 -> storage.clearUses(busy, player);
                         case 1 -> storage.releaseUses(busy, player, 1);
                         case 2 -> {
-                            if (i == 0) {
+                            if (i < 2) {
                                 storage.clearUses(busy);
                             } else {
                                 storage.reserveUses(busy, player, 1, UNCAPPED, UNCAPPED);
