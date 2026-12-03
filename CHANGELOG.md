@@ -13,6 +13,10 @@ All notable changes to ProVouchers are documented here. This project follows
   failed, a shutdown step that failed, and an integration that is installed but
   incompatible. `metrics.enabled: false` still submits nothing at all.
 - Updated the SQLite driver to 3.54.1.0.
+- Updated FastStats to 0.33.0. With `submitMetrics=false` in
+  `plugins/faststats/config.properties`, an error report now also carries the server details
+  and ProVouchers' chart values; add `submitAdditionalMetrics=false` to leave the chart values
+  out, or `submitErrors=false` to send no error reports.
 
 ### Fixed
 - A voucher can no longer be used on a mob, armor stand or other entity, where the game

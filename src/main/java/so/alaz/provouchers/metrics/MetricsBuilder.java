@@ -1,7 +1,8 @@
 package so.alaz.provouchers.metrics;
 
 import dev.faststats.ErrorTracker;
-import dev.faststats.bukkit.BukkitContext;
+import dev.faststats.FastStatsContext;
+import dev.faststats.bukkit.FastStatsBukkit;
 import dev.faststats.data.Metric;
 import org.bstats.charts.AdvancedPie;
 import org.bstats.charts.CustomChart;
@@ -15,6 +16,8 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /**
  * Accumulates provider ids and charts, then on {@link #start()} initializes each enabled backend and
@@ -66,9 +69,15 @@ public final class MetricsBuilder {
     public Metrics start() {
         org.bstats.bukkit.Metrics bStats = ids.containsKey(MetricProvider.BSTATS)
             ? startBStats(ids.get(MetricProvider.BSTATS)) : null;
-        BukkitContext fastStats = ids.containsKey(MetricProvider.FASTSTATS)
+        FastStatsStart fastStats = ids.containsKey(MetricProvider.FASTSTATS)
             ? startFastStats(ids.get(MetricProvider.FASTSTATS)) : null;
-        return new Metrics(bStats, fastStats);
+        return fastStats == null
+            ? new Metrics(bStats, null, false)
+            : new Metrics(bStats, fastStats.context(), fastStats.submissionStarted());
+    }
+
+    /** A FastStats context that was made ready, and whether it started submitting then. */
+    private record FastStatsStart(FastStatsContext context, boolean submissionStarted) {
     }
 
     @Nullable
@@ -86,9 +95,13 @@ public final class MetricsBuilder {
     }
 
     @Nullable
-    private BukkitContext startFastStats(String token) {
+    private FastStatsStart startFastStats(String token) {
+        AtomicBoolean madeReady = new AtomicBoolean();
+        AtomicBoolean submissionStarted = new AtomicBoolean();
+        ErrorTracker tracker = errorTracking ? defaultErrorTracker() : null;
         try {
-            BukkitContext.Factory factory = new BukkitContext.Factory(plugin, token)
+            FastStatsContext.Builder builder = FastStatsBukkit.builder(plugin)
+                .token(token)
                 .metrics(metricsFactory -> {
                     var built = metricsFactory;
                     List<CounterMark> counters = new ArrayList<>();
@@ -100,16 +113,47 @@ public final class MetricsBuilder {
                         built = built.onFlush(() -> counters.forEach(CounterMark::commit));
                     }
                     return built.create();
+                })
+                // Ready hooks run in the order they were added, so this runs after the platform's own hook. That hook
+                // starts submission unless the JVM-wide faststats.first-run property is set, which it sets itself when
+                // this context's builder created plugins/faststats/config.properties, and which a context made ready
+                // earlier on this boot may have set the same way.
+                .onReady(context -> {
+                    submissionStarted.set(!Boolean.getBoolean("faststats.first-run"));
+                    madeReady.set(true);
                 });
-            if (errorTracking) {
-                factory = factory.errorTrackerService(defaultErrorTracker());
+            if (tracker != null) {
+                builder = builder.errorTrackerService(tracker);
             }
-            BukkitContext context = factory.create();
+            FastStatsContext context = builder.build();
+            // A failed ready hook is logged by FastStats and leaves the context not ready instead of throwing.
             context.ready();
-            return context;
+            if (!madeReady.get()) {
+                ignoreEverything(tracker);
+                context.shutdown();
+                plugin.getLogger().warning("FastStats metrics failed to start; FastStats logged the cause above.");
+                return null;
+            }
+            if (!submissionStarted.get() || !context.getConfig().errorTracking()) {
+                ignoreEverything(tracker);
+            }
+            return new FastStatsStart(context, submissionStarted.get());
         } catch (RuntimeException ex) {
+            ignoreEverything(tracker);
             plugin.getLogger().warning("FastStats metrics failed to start: " + ex.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * Makes {@code tracker} drop every error it is given. FastStats holds a tracked error in memory until a
+     * submission sends it, and its Paper listener and uncaught-exception capture keep tracking errors for a context
+     * that never sends them, so such a tracker would otherwise hold every error until shutdown.
+     */
+    private static void ignoreEverything(@Nullable ErrorTracker tracker) {
+        if (tracker != null) {
+            // find() on an empty pattern matches every message, including an empty one.
+            tracker.ignoreError(Pattern.compile(""));
         }
     }
 

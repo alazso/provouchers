@@ -1,8 +1,8 @@
 package so.alaz.provouchers.metrics;
 
 import dev.faststats.Attributes;
+import dev.faststats.FastStatsContext;
 import dev.faststats.SdkInfo;
-import dev.faststats.bukkit.BukkitContext;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
@@ -20,12 +20,19 @@ import java.util.function.Predicate;
 public final class Metrics {
 
     @Nullable private final org.bstats.bukkit.Metrics bStats;
-    @Nullable private final BukkitContext fastStats;
+    @Nullable private final FastStatsContext fastStats;
+    private final boolean fastStatsSubmissionStarted;
     private final AtomicBoolean stopped = new AtomicBoolean();
 
-    Metrics(@Nullable org.bstats.bukkit.Metrics bStats, @Nullable BukkitContext fastStats) {
+    /**
+     * @param fastStatsSubmissionStarted whether the FastStats context started submitting when it was made ready,
+     *     which it skips while the JVM-wide {@code faststats.first-run} property is set
+     */
+    Metrics(@Nullable org.bstats.bukkit.Metrics bStats, @Nullable FastStatsContext fastStats,
+            boolean fastStatsSubmissionStarted) {
         this.bStats = bStats;
         this.fastStats = fastStats;
+        this.fastStatsSubmissionStarted = fastStatsSubmissionStarted;
     }
 
     /** Whether bStats submission started. */
@@ -55,26 +62,34 @@ public final class Metrics {
         return reads(context -> context.getConfig().enabled());
     }
 
-    /** Whether FastStats submits metrics: its metrics service was created and metrics are enabled. */
+    /**
+     * Whether FastStats submits metrics: submission started at enable, a metrics service exists and the
+     * server's FastStats config allows metrics.
+     */
     public boolean fastStatsSubmitting() {
-        return reads(context -> context.metrics().isPresent() && context.getConfig().submitMetrics());
+        return fastStatsSubmissionStarted
+            && reads(context -> context.metrics().isPresent() && context.getConfig().submitMetrics());
     }
 
-    /** Whether FastStats submits error reports: its error service was created and tracking is enabled. */
+    /**
+     * Whether FastStats submits error reports: submission started at enable, an error service exists and the
+     * server's FastStats config allows error reports.
+     */
     public boolean fastStatsErrorTracking() {
-        return reads(context -> context.errorTrackerService().isPresent()
-            && context.getConfig().errorTracking());
+        return fastStatsSubmissionStarted
+            && reads(context -> context.errorTrackerService().isPresent() && context.getConfig().errorTracking());
     }
 
     /**
      * Reports an error the plugin caught and handled, so it reaches the provider's error tracking.
      * Automatic capture only sees an error that escapes to the server or kills a thread, so an error
-     * handled here is invisible without this call. Does nothing without a provider, and never throws.
+     * handled here is invisible without this call. Does nothing while FastStats does not submit error reports,
+     * and never throws.
      *
      * @param source where the error was handled, as a short stable key
      */
     public void report(String source, Throwable error) {
-        if (fastStats == null) {
+        if (fastStats == null || !fastStatsErrorTracking()) {
             return;
         }
         try {
@@ -107,7 +122,7 @@ public final class Metrics {
                 // A bStats failure must not skip the FastStats shutdown below.
             }
         }
-        BukkitContext context = fastStats;
+        FastStatsContext context = fastStats;
         if (context == null) {
             return;
         }
@@ -135,7 +150,7 @@ public final class Metrics {
     }
 
     /** Reads one fact from the FastStats context, or {@code false} when it cannot be read. */
-    private boolean reads(Predicate<BukkitContext> fact) {
+    private boolean reads(Predicate<FastStatsContext> fact) {
         if (fastStats == null) {
             return false;
         }
