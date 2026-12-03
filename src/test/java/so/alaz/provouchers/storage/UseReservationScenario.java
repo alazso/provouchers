@@ -211,9 +211,9 @@ final class UseReservationScenario {
     }
 
     /**
-     * A new player's first reservation runs while a whole-key clear waits on a locked player row. Needs
-     * PostgreSQL, whose {@code pg_stat_activity} shows which statements wait on a lock, and a pool of at least
-     * four connections.
+     * A new player's first reservation runs while a whole-key clear of a key with a total waits on a locked
+     * player row. Needs PostgreSQL, whose {@code pg_stat_activity} shows which statements wait on a lock, and a
+     * pool of at least four connections.
      */
     static void firstUseDuringClearKeepsTotalsConsistent(StorageConfig config) throws Exception {
         withStorage(config, (storage, provider) -> {
@@ -221,41 +221,66 @@ final class UseReservationScenario {
             UUID earlier = UUID.randomUUID();
             UUID newcomer = UUID.randomUUID();
             assertThat(storage.reserveUses(key, earlier, 2, UNCAPPED, UNCAPPED).reserved()).isEqualTo(2);
+            reserveWhileClearWaits(storage, provider, key, earlier, newcomer);
+        });
+    }
 
-            ExecutorService pool = Executors.newFixedThreadPool(2);
-            try (Connection holder = provider.dataSource().getConnection()) {
-                holder.setAutoCommit(false);
-                try (PreparedStatement lock = holder.prepareStatement(
-                    "SELECT uses FROM provouchers_code_uses WHERE code = ? AND player_uuid = ? FOR UPDATE")) {
-                    lock.setString(1, key);
-                    lock.setString(2, earlier.toString());
-                    try (ResultSet result = lock.executeQuery()) {
-                        assertThat(result.next()).isTrue();
-                    }
+    /**
+     * A player whose row holds no uses reserves while a whole-key clear of a key with no total row waits on
+     * another locked player row. The newcomer's row exists before the clear starts, so the clear's player-row
+     * delete includes it. Same requirements as {@link #firstUseDuringClearKeepsTotalsConsistent}.
+     */
+    static void firstUseDuringClearWithoutATotalKeepsTotalsConsistent(StorageConfig config) throws Exception {
+        withStorage(config, (storage, provider) -> {
+            String key = uniqueKey();
+            UUID stalled = UUID.fromString("00000000-0000-0000-0000-000000000001");
+            UUID newcomer = UUID.fromString("00000000-0000-0000-0000-000000000002");
+            recordUsesDirectly(provider, key, stalled, 0);
+            recordUsesDirectly(provider, key, newcomer, 0);
+            reserveWhileClearWaits(storage, provider, key, stalled, newcomer);
+        });
+    }
+
+    /**
+     * Holds {@code stalled}'s row so a whole-key clear of {@code key} stops in its player-row delete, reserves
+     * three uses for {@code newcomer} until that reservation finishes or waits on the total, releases the row,
+     * and checks that the clear removed {@code stalled}'s uses and kept the total equal to the player counts.
+     */
+    private static void reserveWhileClearWaits(VoucherStorage storage, StorageProvider provider, String key,
+                                               UUID stalled, UUID newcomer) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try (Connection holder = provider.dataSource().getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement lock = holder.prepareStatement(
+                "SELECT uses FROM provouchers_code_uses WHERE code = ? AND player_uuid = ? FOR UPDATE")) {
+                lock.setString(1, key);
+                lock.setString(2, stalled.toString());
+                try (ResultSet result = lock.executeQuery()) {
+                    assertThat(result.next()).isTrue();
                 }
-
-                Future<?> clear = pool.submit(() -> {
-                    storage.clearUses(key);
-                    return null;
-                });
-                awaitLockWaitOrDone(provider, "DELETE FROM provouchers_code_uses", clear);
-                assertThat(clear).isNotDone();
-
-                Future<UseReservation> reservation = pool.submit(
-                    () -> storage.reserveUses(key, newcomer, 3, UNCAPPED, UNCAPPED));
-                awaitLockWaitOrDone(provider, "UPDATE provouchers_use_totals", reservation);
-
-                holder.rollback();
-                clear.get(60, TimeUnit.SECONDS);
-                assertThat(reservation.get(60, TimeUnit.SECONDS)).isEqualTo(new UseReservation(3, UseLimit.NONE));
-            } finally {
-                pool.shutdownNow();
             }
 
-            assertThat(storage.codeUsesByPlayer(key, earlier)).isZero();
-            assertThat(storage.codeUsesByPlayer(key, newcomer)).isEqualTo(3);
-            assertTotalMatchesPlayerCounts(storage, provider, key);
-        });
+            Future<?> clear = pool.submit(() -> {
+                storage.clearUses(key);
+                return null;
+            });
+            awaitLockWaitOrDone(provider, "DELETE FROM provouchers_code_uses", clear);
+            assertThat(clear).isNotDone();
+
+            Future<UseReservation> reservation = pool.submit(
+                () -> storage.reserveUses(key, newcomer, 3, UNCAPPED, UNCAPPED));
+            awaitLockWaitOrDone(provider, "UPDATE provouchers_use_totals", reservation);
+
+            holder.rollback();
+            clear.get(60, TimeUnit.SECONDS);
+            assertThat(reservation.get(60, TimeUnit.SECONDS)).isEqualTo(new UseReservation(3, UseLimit.NONE));
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(storage.codeUsesByPlayer(key, stalled)).isZero();
+        assertThat(storage.codeUsesByPlayer(key, newcomer)).isEqualTo(3);
+        assertTotalMatchesPlayerCounts(storage, provider, key);
     }
 
     /**
