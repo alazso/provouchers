@@ -323,6 +323,17 @@ class ConfigYmlProviderTest {
     }
 
     @Test
+    void warnsThatPreferLeavesAMariaDbConnectionUnencrypted() throws Exception {
+        ConfigValues values = provider.read().values();
+
+        assertThat(provider.validate(values.with("storage.backend", "mariadb")).warnings())
+            .extracting(ValidationIssue::path).containsExactly("storage.ssl-mode");
+        assertThat(provider.validate(values.with("storage.backend", "mariadb").with("storage.ssl-mode", "trust"))
+            .warnings()).isEmpty();
+        assertThat(provider.validate(values.with("storage.backend", "mysql")).warnings()).isEmpty();
+    }
+
+    @Test
     void warnsThatOneAndTwoStashRowsShowAsThree() throws Exception {
         ValidationResult result = provider.validate(provider.read().values().with("stash.rows", 2L));
 

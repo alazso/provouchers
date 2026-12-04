@@ -63,6 +63,17 @@ final class ConfigYmlSchema {
                 ConfigField.string("username").visibleWhen(NETWORKED_BACKEND).restartRequired(),
                 ConfigField.string("password").optional().writeOnly().visibleWhen(NETWORKED_BACKEND)
                     .restartRequired(),
+                ConfigField.enumeration("ssl-mode").label("SSL mode")
+                    .description("Encryption of the connection to the database server. Prefer connects to MariaDB "
+                        + "unencrypted, since its driver has no such mode.")
+                    .choice("disable", "Disable", "Not encrypted.")
+                    .choice("prefer", "Prefer", "Encrypted when the server offers TLS; the certificate is not "
+                        + "checked.")
+                    .choice("trust", "Trust", "Always encrypted; the certificate is not checked. Fails on a server "
+                        + "without TLS.")
+                    .choice("verify-full", "Verify", "Encrypted; the certificate and host name are checked against "
+                        + "Java's trust store.")
+                    .optional().visibleWhen(NETWORKED_BACKEND).restartRequired(),
                 ConfigField.integer("pool-size").label("Connection pool size")
                     .description("Most database connections ProVouchers keeps open at once.").min(1)
                     .unit("connections").visibleWhen(NETWORKED_BACKEND).restartRequired()),

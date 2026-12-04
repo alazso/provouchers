@@ -32,6 +32,9 @@ All notable changes to ProVouchers are documented here. This project follows
   ran this way has what it recorded in that time (use counts, cooldowns, Stash contents and
   the anti-dupe record) in `data.db`, so `storage.backend: sqlite` keeps using it. Anything
   recorded before then stays in the database the server used before.
+- With `storage.ssl-mode` set to `disable` or `prefer`, MySQL and MariaDB connections now
+  allow public key retrieval, so a MySQL 8 login with `caching_sha2_password` works without
+  TLS.
 
 ### Fixed
 - A line under `rewards:` written without quotes, such as `- heal: full`, is read by YAML
@@ -154,6 +157,17 @@ All notable changes to ProVouchers are documented here. This project follows
   refused or cancelled are logged, and the voucher is used up all the same. A `warp:` line
   fails at load with a hint to run the warp plugin's command instead, such as
   `command: warp <name> %player%`.
+- `storage.ssl-mode` in `config.yml` sets how the connection to a MySQL, MariaDB or
+  PostgreSQL server is encrypted: `disable`, `prefer` (the default), `trust` or
+  `verify-full`. `prefer` keeps what each driver did before: MySQL and PostgreSQL encrypt
+  when the server offers TLS, without checking its certificate, and MariaDB connects
+  unencrypted, since its driver has no such mode. `trust` always encrypts without checking
+  the certificate, and `verify-full` also checks the certificate and the host name against
+  Java's trust store, so `host` must be a name the certificate holds. An unknown value, or
+  connection options written into `storage.host` or `storage.database` such as
+  `provouchers?useSSL=false`, keeps ProVouchers disabled and logs why. An existing
+  `config.yml` does not get the key; add it to choose another mode. `/voucher doctor` shows
+  the mode next to the backend.
 
 ## [1.6.0] - 2026-10-28
 

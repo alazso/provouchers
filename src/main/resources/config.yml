@@ -26,6 +26,12 @@ storage:
   database: provouchers
   username: provouchers
   password: ""
+  # Encryption of the connection: disable | prefer | trust | verify-full
+  # prefer encrypts when the server offers TLS, without checking its certificate; on MariaDB
+  # it connects unencrypted, since that driver has no such mode. trust always encrypts without
+  # checking the certificate. verify-full also checks the certificate and the host name against
+  # Java's trust store, so host must be a name the certificate holds.
+  ssl-mode: prefer
   pool-size: 10
 
 # The settings in anti-dupe and redeem below, and the stash title, rows and overflow, apply as

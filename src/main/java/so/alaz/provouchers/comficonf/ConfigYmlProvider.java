@@ -103,6 +103,11 @@ final class ConfigYmlProvider implements ConfigProvider {
         if (!"sqlite".equals(proposed.getString("storage.backend", "sqlite"))) {
             requireText(proposed, "storage.host", "Enter the host of the database server.", rules);
             requireText(proposed, "storage.database", "Enter the name of the database.", rules);
+            if ("mariadb".equals(proposed.getString("storage.backend", "sqlite"))
+                && "prefer".equals(proposed.getString("storage.ssl-mode", "prefer"))) {
+                rules.warning("storage.ssl-mode", "MariaDB has no prefer mode, so this connection is not "
+                    + "encrypted. Use trust or verify-full to encrypt it.");
+            }
         }
         if (proposed.getLong("stash.rows", MIN_STASH_ROWS) < MIN_STASH_ROWS) {
             rules.warning("stash.rows", "The Stash menu has at least 3 rows, so this shows as 3.");
