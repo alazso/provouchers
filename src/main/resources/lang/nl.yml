@@ -62,6 +62,7 @@ command:
     descriptions:
       give: "Geef een voucher aan een speler"
       giveall: "Geef een voucher aan alle online spelers"
+      stashgive: "Plaats een voucher in de Stash van een speler"
       redeem: "Wissel een code in"
       preview: "Blader door vouchers in een menu"
       list: "Toon geladen vouchers en codes"

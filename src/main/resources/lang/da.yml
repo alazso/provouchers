@@ -62,6 +62,7 @@ command:
     descriptions:
       give: "Giv en voucher til en spiller"
       giveall: "Giv en voucher til alle online spillere"
+      stashgive: "Læg en voucher i en spillers Stash"
       redeem: "Indløs en kode"
       preview: "Gennemse vouchers i en menu"
       list: "Vis indlæste vouchers og koder"

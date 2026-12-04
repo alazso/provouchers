@@ -62,6 +62,7 @@ command:
     descriptions:
       give: "Dar un vale a un jugador"
       giveall: "Dar un vale a todos los jugadores conectados"
+      stashgive: "Guardar un vale en el Stash de un jugador"
       redeem: "Canjear un código"
       preview: "Explorar los vales en un menú"
       list: "Listar los vales y códigos cargados"

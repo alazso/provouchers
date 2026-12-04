@@ -70,6 +70,7 @@ command:
     descriptions:
       give: "Give a voucher to a player"
       giveall: "Give a voucher to every online player"
+      stashgive: "Put a voucher in a player's Stash"
       redeem: "Redeem a code"
       preview: "Browse vouchers in a GUI"
       list: "List loaded vouchers and codes"
