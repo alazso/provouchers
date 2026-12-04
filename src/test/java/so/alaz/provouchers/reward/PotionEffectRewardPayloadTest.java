@@ -154,6 +154,40 @@ class PotionEffectRewardPayloadTest {
     }
 
     @Test
+    void rejectsARandomDurationWithoutAUnitWithAHint() {
+        assertThatThrownBy(() -> PotionEffectRewardPayload.parse("speed %random:20-40% 2"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("effect duration '%random:20-40%' needs a unit after the placeholder, such as "
+                + "%random:20-40%s (the level follows the duration: 'speed 30s 2' is Speed II)");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%random:1-5%min", "{random:1-5}x", "%random:0-30%s", "%random:5--1:d%m"})
+    void rejectsARandomDurationThatCannotGiveAValidDuration(String duration) {
+        assertThatThrownBy(() -> PotionEffectRewardPayload.parse("speed " + duration))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%random:1-5%S", "{random:30-10:d}m", "%arg%", "%random:1-5%%arg%"})
+    void acceptsAPlaceholderDurationThatCanGiveAValidDuration(String duration) {
+        assertThat(PotionEffectRewardPayload.parse("speed " + duration).duration()).isEqualTo(duration);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%random:0-3%", "{random:1-256}", "%random:1-3%x"})
+    void rejectsARandomLevelThatCanRollOutsideOneTo255(String level) {
+        assertThatThrownBy(() -> PotionEffectRewardPayload.parse("speed 30s " + level))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void keepsALiteralLevelWithoutLeadingZeros() {
+        assertThat(PotionEffectRewardPayload.parse("speed 30s 007").level()).isEqualTo("7");
+        assertThat(PotionEffectRewardPayload.parse("speed 30s 01").level()).isEqualTo("1");
+    }
+
+    @Test
     void isDeferredOnlyForAPlaceholder() {
         assertThat(PotionEffectRewardPayload.isDeferred("%random:1-3%")).isTrue();
         assertThat(PotionEffectRewardPayload.isDeferred("{random:1-3}")).isTrue();

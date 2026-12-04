@@ -93,8 +93,8 @@ public final class RewardDescriber {
     }
 
     /**
-     * The effect name, then its level as the game writes it (none for level 1, a Roman numeral up to X, a
-     * number above), then the duration in brackets. A vanilla instant effect has no duration.
+     * The effect name, then its level (none for level 1, a Roman numeral from II to X, the plain number above
+     * X), then the duration in brackets. A vanilla instant effect has no duration.
      */
     private static String describeEffect(PotionEffectRewardPayload effect) {
         String key = effect.key();

@@ -185,7 +185,7 @@ public final class ConfigManager {
             }
             String key = PotionEffectRewardPayload.parse(reward.payload()).key();
             if (!PotionEffectRewardPayload.isDeferred(key) && !knownEffect.test(key)) {
-                throw new VoucherParseException("unknown potion effect '" + key + "' in reward 'effect: "
+                throw new VoucherParseException("unknown potion effect '" + key + "' in effect reward '"
                     + reward.payload() + "'" + PotionEffectHints.didYouMean(key, knownEffect));
             }
         }

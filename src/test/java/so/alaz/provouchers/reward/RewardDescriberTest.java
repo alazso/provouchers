@@ -76,6 +76,10 @@ class RewardDescriberTest {
             .isEqualTo("Strength 11 (1h)");
         assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "regeneration")))
             .isEqualTo("Regeneration (30s)");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "speed 30s 01")))
+            .isEqualTo("Speed (30s)");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "speed 30s 02")))
+            .isEqualTo("Speed II (30s)");
     }
 
     @Test

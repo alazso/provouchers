@@ -232,9 +232,8 @@ public final class RewardExecutor {
 
     /**
      * Adds the effect through {@link Player#addPotionEffect}, which fires {@code EntityPotionEffectEvent}. An
-     * instant effect lasts one tick, since a longer one applies again on every tick. A {@code false} result is
-     * not reported: the game returns it when the player already has the effect at a higher level or for longer,
-     * and when another plugin cancels the event.
+     * instant effect lasts one tick, since a longer one applies again on every tick. The result of
+     * {@code addPotionEffect} is not checked.
      */
     private static void applyEffect(Player player, String payload) {
         PotionEffectRewardPayload effect = PotionEffectRewardPayload.parse(payload);

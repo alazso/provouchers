@@ -35,6 +35,9 @@ public record PotionEffectRewardPayload(String key, String duration, String leve
     private static final String INFINITE = "infinite";
     private static final Pattern DURATION = Pattern.compile("(\\d{1,18})([smhd])", Pattern.CASE_INSENSITIVE);
     private static final Pattern WHOLE_NUMBER = Pattern.compile("\\d+");
+    /** A whole {@code %random:a-b%} or <code>{random:a-b}</code>, optionally named, then the letters after it. */
+    private static final Pattern RANDOM_TOKEN =
+        Pattern.compile("[%{]random:(-?\\d{1,18})-(-?\\d{1,18})(?::\\w+)?[%}]([a-zA-Z]*)");
     private static final long TICKS_PER_SECOND = 20;
 
     public PotionEffectRewardPayload {
@@ -82,16 +85,62 @@ public record PotionEffectRewardPayload(String key, String duration, String leve
                 }
             }
         }
-        PotionEffectRewardPayload parsed = new PotionEffectRewardPayload(key,
-            duration == null ? DEFAULT_DURATION : duration, level == null ? DEFAULT_LEVEL : level,
-            hideParticles, hideIcon, ambient);
-        if (!isDeferred(parsed.duration())) {
-            ticks(parsed.duration());
+        String durationText = duration == null ? DEFAULT_DURATION : duration;
+        if (isDeferred(durationText)) {
+            checkRandomDuration(durationText);
+        } else {
+            ticks(durationText);
         }
-        if (!isDeferred(parsed.level())) {
-            levelValue(parsed.level());
+        String levelText = level == null ? DEFAULT_LEVEL : level;
+        if (isDeferred(levelText)) {
+            checkRandomLevel(levelText);
+        } else {
+            levelText = Integer.toString(levelValue(levelText));
         }
-        return parsed;
+        return new PotionEffectRewardPayload(key, durationText, levelText, hideParticles, hideIcon, ambient);
+    }
+
+    /**
+     * Checks a duration that is a random placeholder and nothing else but a unit, such as {@code %random:10-30%s}:
+     * it always becomes a whole number, so it needs a unit, and every number it can give must be at least 1. Any
+     * other placeholder is left to {@link #resolveTicks()}.
+     */
+    private static void checkRandomDuration(String text) {
+        Matcher random = RANDOM_TOKEN.matcher(text);
+        if (!random.matches()) {
+            return;
+        }
+        String unit = random.group(3);
+        if (unit.isEmpty()) {
+            throw new IllegalArgumentException("effect duration '" + text + "' needs a unit after the placeholder,"
+                + " such as " + text + "s (the level follows the duration: 'speed 30s 2' is Speed II)");
+        }
+        if (!unit.matches("[smhdSMHD]")) {
+            throw new IllegalArgumentException("effect duration '" + text + "' is not valid: expected a whole"
+                + " number followed by s, m, h or d, or infinite");
+        }
+        if (Math.min(Long.parseLong(random.group(1)), Long.parseLong(random.group(2))) < 1) {
+            throw new IllegalArgumentException("effect duration '" + text + "' can roll a number below 1");
+        }
+    }
+
+    /**
+     * Checks a level that is a random placeholder alone, such as {@code %random:1-3%}: every number it can give
+     * must be a level from 1 to {@link #MAX_LEVEL}. Any other placeholder is left to {@link #resolveAmplifier()}.
+     */
+    private static void checkRandomLevel(String text) {
+        Matcher random = RANDOM_TOKEN.matcher(text);
+        if (!random.matches()) {
+            return;
+        }
+        if (!random.group(3).isEmpty()) {
+            throw new IllegalArgumentException("effect level '" + text + "' is not a number");
+        }
+        long first = Long.parseLong(random.group(1));
+        long second = Long.parseLong(random.group(2));
+        if (Math.min(first, second) < 1 || Math.max(first, second) > MAX_LEVEL) {
+            throw new IllegalArgumentException("effect level '" + text + "' can roll outside 1 to " + MAX_LEVEL);
+        }
     }
 
     /** Whether {@code token} holds a placeholder, so it is checked only once the placeholder is replaced. */

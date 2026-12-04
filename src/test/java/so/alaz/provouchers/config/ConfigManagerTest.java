@@ -71,8 +71,8 @@ class ConfigManagerTest {
               - "effect: sped 30s"
             """);
 
-        assertThat(manager.reload()).containsExactly("buff.yml: unknown potion effect 'sped' in reward "
-            + "'effect: sped 30s'");
+        assertThat(manager.reload()).containsExactly("buff.yml: unknown potion effect 'sped' in effect "
+            + "reward 'sped 30s'");
         assertThat(registry.getVoucher("buff")).isEmpty();
     }
 
@@ -85,8 +85,8 @@ class ConfigManagerTest {
                   - "potion: INCREASE_DAMAGE 1m 2"
             """);
 
-        assertThat(manager.reload()).containsExactly("buff.yml: unknown potion effect 'INCREASE_DAMAGE' in reward "
-            + "'effect: INCREASE_DAMAGE 1m 2' (did you mean 'strength'?)");
+        assertThat(manager.reload()).containsExactly("buff.yml: unknown potion effect 'INCREASE_DAMAGE' in effect "
+            + "reward 'INCREASE_DAMAGE 1m 2' (did you mean 'strength'?)");
         assertThat(registry.findCode("buff")).isNull();
     }
 
