@@ -80,6 +80,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.HashMap;
@@ -130,6 +133,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
     private VoucherPlaceholders placeholders;
     /** Where the placeholders are registered; null until registered. */
     private PlaceholderHooks.Registration placeholderRegistration;
+    /** Runs the storage reads behind the placeholder counts; null until the placeholders are created. */
+    private ExecutorService placeholderReads;
 
     @Override
     public void onEnable() {
@@ -280,7 +285,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         ErrorReports.install(metrics != null ? metrics::report : null);
 
         hookComfiConf();
-        registerPlaceholders(registry, cooldowns, scheduler, messages, counters, stashEnabled);
+        registerPlaceholders(registry, cooldowns, messages, counters, stashEnabled);
 
         getComponentLogger().info(text("ProVouchers enabled with " + registry.voucherCount()
             + " voucher(s) and " + registry.codeCount() + " code(s).", NamedTextColor.GOLD));
@@ -296,6 +301,11 @@ public final class ProVouchersPlugin extends JavaPlugin {
         }
         if (placeholders != null) {
             closeQuietly("clear the placeholder caches", placeholders::clear);
+        }
+        ExecutorService reads = placeholderReads;
+        if (reads != null) {
+            placeholderReads = null;
+            closeQuietly("stop the placeholder reads", reads::shutdownNow);
         }
         ComfiConfHook registration = comfiConf;
         if (registration != null) {
@@ -382,10 +392,19 @@ public final class ProVouchersPlugin extends JavaPlugin {
      * Registers ProVouchers' own placeholders with PlaceholderAPI and MiniPlaceholders while
      * {@code placeholders.enabled} is true. Runs on the server thread.
      */
-    private void registerPlaceholders(VoucherRegistry registry, CooldownService cooldowns, Scheduler scheduler,
-                                      Messages messages, MetricCounters counters, boolean stashEnabled) {
+    private void registerPlaceholders(VoucherRegistry registry, CooldownService cooldowns, Messages messages,
+                                      MetricCounters counters, boolean stashEnabled) {
         VoucherStorage store = storage;
         StashService stash = stashService;
+        // Two threads bound the reads in flight. Each cached key has at most one read queued or running.
+        ThreadPoolExecutor reads = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+            runnable -> {
+                Thread thread = new Thread(runnable, "provouchers-placeholders");
+                thread.setDaemon(true);
+                return thread;
+            });
+        reads.allowCoreThreadTimeOut(true);
+        placeholderReads = reads;
         placeholders = new VoucherPlaceholders(registry::getVoucher,
             new VoucherPlaceholders.Cooldowns() {
                 @Override
@@ -419,7 +438,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
                     return stash.cardCount(player);
                 }
             },
-            scheduler::async, messages::getForLocale, counters::recordPlaceholderRequest, stashEnabled, getLogger());
+            reads, messages::getForLocale, counters::recordPlaceholderRequest, stashEnabled, getLogger());
         placeholderRegistration = PlaceholderHooks.register(this, placeholders.placeholders(getLogger()),
             getConfig().getBoolean("placeholders.enabled", true));
         counters.placeholderBackends(placeholderRegistration.registeredWith());

@@ -6,7 +6,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import so.alaz.provouchers.placeholder.VoucherPlaceholders;
 
-/** Drops the cached placeholder values of a player who quits. */
+/** Drops the cached Stash count of a player who quits. */
 public final class PlaceholderQuitListener implements Listener {
 
     private final VoucherPlaceholders placeholders;

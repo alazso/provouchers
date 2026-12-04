@@ -36,9 +36,11 @@ import java.util.logging.Logger;
  * </ul>
  *
  * <p>An unknown voucher id gives no value, and so do {@code uses_<id>} and {@code total_<id>} for a voucher without
- * a use limit, since only those uses are recorded. A count is read from storage off the asking thread and cached
- * for {@link #TIME_TO_LIVE}, so it can lag a redeem by that long; while it is first loading, while storage is not
- * ready, and while a player's cooldowns are loading, the placeholder gives an empty text. The player-dependent
+ * a use limit, since only those uses are recorded. A count is read from storage off the asking thread. A request
+ * gets the last value read, and starts a new read when that value is {@link #TIME_TO_LIVE} old or more, so a count
+ * asked for often lags a redeem by about that long, while one asked for rarely can be older on its first request.
+ * While a count is first loading, while storage is not ready, and while a player's cooldowns are loading, the
+ * placeholder gives an empty text. The player-dependent
  * counts are offline placeholders as well as player ones, so PlaceholderAPI answers them for offline players too.
  *
  * <p>Thread-safe: handlers may run on any thread.

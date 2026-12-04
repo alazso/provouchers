@@ -37,6 +37,8 @@ public final class ConfigManager {
     private final ConditionRegistry conditions;
     private final ItemResolver items;
     private final Predicate<String> knownEffect;
+    /** Held by {@link #reload()} and {@link #reloadOne(String)}, so one never overwrites what the other loaded. */
+    private final Object loading = new Object();
 
     /**
      * @param knownEffect whether a potion effect key names an effect; an {@code effect} reward whose key it
@@ -58,12 +60,14 @@ public final class ConfigManager {
      * @return the per-file errors encountered; empty when every file loaded cleanly
      */
     public List<String> reload() {
-        VoucherRegistry loaded = new VoucherRegistry();
-        List<String> errors = new ArrayList<>();
-        loadVouchers(errors, loaded);
-        loadCodes(errors, loaded);
-        registry.replaceWith(loaded);
-        return errors;
+        synchronized (loading) {
+            VoucherRegistry loaded = new VoucherRegistry();
+            List<String> errors = new ArrayList<>();
+            loadVouchers(errors, loaded);
+            loadCodes(errors, loaded);
+            registry.replaceWith(loaded);
+            return errors;
+        }
     }
 
     /**
@@ -84,14 +88,16 @@ public final class ConfigManager {
         if (!voucherFile.isFile() && !codeFile.isFile()) {
             return null;
         }
-        List<String> errors = new ArrayList<>();
-        if (voucherFile.isFile()) {
-            loadVoucherFile(voucherFile, errors, registry);
+        synchronized (loading) {
+            List<String> errors = new ArrayList<>();
+            if (voucherFile.isFile()) {
+                loadVoucherFile(voucherFile, errors, registry);
+            }
+            if (codeFile.isFile()) {
+                loadCodeFile(codeFile, errors, registry);
+            }
+            return errors;
         }
-        if (codeFile.isFile()) {
-            loadCodeFile(codeFile, errors, registry);
-        }
-        return errors;
     }
 
     private void loadVouchers(List<String> errors, VoucherRegistry into) {

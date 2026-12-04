@@ -129,9 +129,12 @@ All notable changes to ProVouchers are documented here. This project follows
   the whole seconds left. `uses_<id>` and `uses_left_<id>` show the player's uses and what is
   left under `uses-per-player`, `total_<id>` and `total_left_<id>` the uses by all players
   and what is left under `max-uses`, and `stash` the cards waiting in the player's Stash.
-  A left count reads `Unlimited` when the voucher has no such limit. The counts come from
-  storage and are kept for 10 seconds, so they can lag a redeem by that long; `uses` and
-  `total` exist only for a voucher with a use limit, since only those uses are recorded.
+  A left count reads `Unlimited` when the voucher has no such limit. A count is read again
+  from storage in the background when it is asked for and its last read is 10 seconds old or
+  more; until that read finishes, the last value read is shown. So a scoreboard that
+  refreshes often lags a redeem by about 10 seconds, while a menu or hologram opened rarely
+  can show an older count the first time. `uses` and `total` exist only for a voucher with a
+  use limit, since only those uses are recorded.
   `Ready` and `Unlimited` are `placeholder.ready` and `placeholder.unlimited` in the
   language files. `placeholders.enabled: false` in `config.yml` registers none.
   `/voucher doctor` shows whether each one took the placeholders.
