@@ -123,6 +123,38 @@ class StorageSqliteTest {
     }
 
     @Test
+    void aDiscardedConnectionLeavesThePoolWithoutCommitting(@TempDir Path dir) throws Exception {
+        StorageProvider provider = new StorageProvider(StorageConfig.sqlite(dir.resolve("data.db").toString()));
+        provider.init().get(30, TimeUnit.SECONDS);
+        try {
+            try (Connection connection = provider.dataSource().getConnection();
+                 Statement statement = connection.createStatement()) {
+                statement.executeUpdate("CREATE TABLE t (v INTEGER)");
+            }
+            Connection discarded;
+            try (Connection connection = provider.dataSource().getConnection()) {
+                discarded = connection.unwrap(Connection.class);
+                connection.setAutoCommit(false);
+                try (Statement statement = connection.createStatement()) {
+                    statement.executeUpdate("INSERT INTO t VALUES (1)");
+                }
+                provider.discard(connection);
+            }
+            assertThat(discarded.isClosed()).isTrue();
+            try (Connection connection = provider.dataSource().getConnection();
+                 Statement statement = connection.createStatement();
+                 ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM t")) {
+                assertThat(connection.unwrap(Connection.class)).isNotSameAs(discarded);
+                assertThat(connection.getAutoCommit()).isTrue();
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isZero();
+            }
+        } finally {
+            provider.shutdown().get(30, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void refusesQueriesUntilMigratedAndAfterShutdown(@TempDir Path dir) throws Exception {
         StorageProvider provider = new StorageProvider(StorageConfig.sqlite(dir.resolve("data.db").toString()));
         VoucherStorage storage = new VoucherStorage(provider);

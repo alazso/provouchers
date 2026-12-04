@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -468,8 +469,8 @@ public final class VoucherStorage {
      * guarded by its cap when capped. Returns {@code false}, with nothing changed, when either update
      * matched no row: its cap no longer fits, or a concurrent clear deleted the row.
      */
-    private static boolean addUses(Connection connection, String key, UUID player, int amount,
-                                   int perPlayerCap, int globalCap) throws SQLException {
+    private boolean addUses(Connection connection, String key, UUID player, int amount,
+                            int perPlayerCap, int globalCap) throws SQLException {
         return inTransaction(connection, () -> {
             try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE provouchers_use_totals SET uses = uses + ? WHERE code = ?"
@@ -505,7 +506,7 @@ public final class VoucherStorage {
      * {@code false}, with nothing changed, when the player's count has fallen below {@code amount}
      * since it was read.
      */
-    private static boolean subtractUses(Connection connection, String key, UUID player, int amount)
+    private boolean subtractUses(Connection connection, String key, UUID player, int amount)
         throws SQLException {
         return inTransaction(connection, () -> {
             subtractTotal(connection, key, amount);
@@ -527,7 +528,7 @@ public final class VoucherStorage {
      * {@code uses}, in one transaction. Returns {@code false}, with nothing changed, when a concurrent writer
      * moved the count after it was read.
      */
-    private static boolean deletePlayerUses(Connection connection, String key, UUID player, int uses)
+    private boolean deletePlayerUses(Connection connection, String key, UUID player, int uses)
         throws SQLException {
         return inTransaction(connection, () -> {
             subtractTotal(connection, key, uses);
@@ -644,35 +645,51 @@ public final class VoucherStorage {
 
     /** A unit of transactional work: returns {@code true} to commit or {@code false} to roll back. */
     @FunctionalInterface
-    private interface TransactionBody {
+    interface TransactionBody {
         boolean run() throws SQLException;
+    }
+
+    private boolean inTransaction(Connection connection, TransactionBody body) throws SQLException {
+        return inTransaction(connection, provider::discard, body);
     }
 
     /**
      * Runs {@code body} in a transaction on {@code connection}, committing when it returns {@code true}
      * and rolling back when it returns {@code false} or throws. Returns what {@code body} returned.
+     *
+     * <p>When the rollback fails, the connection is handed to {@code discard} with auto-commit left off:
+     * switching auto-commit back on commits an open transaction, which would keep the part of {@code body}
+     * that ran.
      */
-    private static boolean inTransaction(Connection connection, TransactionBody body) throws SQLException {
+    static boolean inTransaction(Connection connection, Consumer<Connection> discard, TransactionBody body)
+        throws SQLException {
         boolean previousAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
+        boolean commit;
         try {
-            boolean commit = body.run();
+            commit = body.run();
             if (commit) {
                 connection.commit();
             } else {
                 connection.rollback();
             }
-            return commit;
         } catch (SQLException | RuntimeException ex) {
             try {
                 connection.rollback();
             } catch (SQLException rollbackFailure) {
                 ex.addSuppressed(rollbackFailure);
+                discard.accept(connection);
+                throw ex;
+            }
+            try {
+                connection.setAutoCommit(previousAutoCommit);
+            } catch (SQLException restoreFailure) {
+                ex.addSuppressed(restoreFailure);
             }
             throw ex;
-        } finally {
-            connection.setAutoCommit(previousAutoCommit);
         }
+        connection.setAutoCommit(previousAutoCommit);
+        return commit;
     }
 
     /** The failure raised when a use-count write keeps losing to concurrent writers. */
