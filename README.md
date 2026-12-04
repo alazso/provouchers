@@ -62,6 +62,7 @@ Create vouchers and redeemable codes backed by a **powerful ecosystem of integra
 - **Per-player cooldowns** that survive restarts, with **permission-based tiers** so VIPs wait less.
 - **Expiry**: a fixed date (`2026-07-01`), a date-time, or relative (`30d` from when it was given).
 - **Active-from**: not redeemable until a chosen date.
+- **Placeholders** for scoreboards and holograms, through PlaceholderAPI or MiniPlaceholders: a player's cooldown, uses and uses left, the server-wide uses left, and the Stash count.
 
 **Security and control**
 - **Soulbound**: block dropping, storing, and trading independently; optionally bind to whoever picks it up.

@@ -127,6 +127,11 @@ soulbound:
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} probeerde een duplicaat van '{voucher}' in te wisselen in {world}."   # {player} {voucher} {world}
 
+# ---- Eigen placeholders van ProVouchers (platte tekst: geen {prefix} en geen tags) ------
+placeholder:
+  ready: "Klaar"          # cooldown_<id> als de speler geen cooldown heeft
+  unlimited: "Onbeperkt"  # uses_left_<id> en total_left_<id> als de voucher zo'n limiet niet heeft
+
 # ---- Standaard weigeringsberichten van voorwaarden ("deny:" op de voucher gaat voor) --
 condition:
   permission: "<red>Je hebt hier geen toestemming voor."

@@ -122,6 +122,22 @@ All notable changes to ProVouchers are documented here. This project follows
   items whose durability ItemsAdder or Oraxen keep are left as they are.
 - `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed
   from the loaded vouchers. Going back from that menu opens the full browser.
+- Placeholders for scoreboards, tab lists, holograms and menus, registered with
+  PlaceholderAPI (`%provouchers_cooldown_daily%`) and MiniPlaceholders
+  (`<provouchers_cooldown:daily>`) when either is installed. `cooldown_<id>` shows the time
+  left on the player's cooldown, such as `2h 14m`, or `Ready`, and `cooldown_seconds_<id>`
+  the whole seconds left. `uses_<id>` and `uses_left_<id>` show the player's uses and what is
+  left under `uses-per-player`, `total_<id>` and `total_left_<id>` the uses by all players
+  and what is left under `max-uses`, and `stash` the cards waiting in the player's Stash.
+  A left count reads `Unlimited` when the voucher has no such limit. A count is read again
+  from storage in the background when it is asked for and its last read is 10 seconds old or
+  more; until that read finishes, the last value read is shown. So a scoreboard that
+  refreshes often lags a redeem by about 10 seconds, while a menu or hologram opened rarely
+  can show an older count the first time. `uses` and `total` exist only for a voucher with a
+  use limit, since only those uses are recorded.
+  `Ready` and `Unlimited` are `placeholder.ready` and `placeholder.unlimited` in the
+  language files. `placeholders.enabled: false` in `config.yml` registers none.
+  `/voucher doctor` shows whether each one took the placeholders.
 
 ## [1.6.0] - 2026-10-28
 

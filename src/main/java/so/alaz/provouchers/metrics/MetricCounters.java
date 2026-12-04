@@ -3,8 +3,11 @@ package so.alaz.provouchers.metrics;
 import so.alaz.provouchers.reward.RewardType;
 
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
@@ -25,6 +28,9 @@ public final class MetricCounters {
     private final LongAdder stashClaims = new LongAdder();
     private final LongAdder stashExpired = new LongAdder();
     private final Map<RewardType, LongAdder> rewardsGranted = new EnumMap<>(RewardType.class);
+    private final LongAdder placeholderRequests = new LongAdder();
+    private final Set<String> placeholdersRequested = ConcurrentHashMap.newKeySet();
+    private volatile List<String> placeholderBackends = List.of();
 
     public MetricCounters() {
         for (RewardType type : RewardType.values()) {
@@ -70,6 +76,17 @@ public final class MetricCounters {
         stashExpired.add(count);
     }
 
+    /** Records a request for one of ProVouchers' own placeholders, by its name or prefix. */
+    public void recordPlaceholderRequest(String name) {
+        placeholderRequests.increment();
+        placeholdersRequested.add(name);
+    }
+
+    /** Sets the backends ProVouchers' placeholders are registered with, such as {@code PlaceholderAPI}. */
+    public void placeholderBackends(List<String> backends) {
+        placeholderBackends = List.copyOf(backends);
+    }
+
     public long totalRedemptions() {
         return voucherRedemptions.sum() + codeRedemptions.sum();
     }
@@ -100,6 +117,20 @@ public final class MetricCounters {
 
     public long stashExpired() {
         return stashExpired.sum();
+    }
+
+    public long placeholderRequests() {
+        return placeholderRequests.sum();
+    }
+
+    /** The placeholder names asked for since enable, sorted. */
+    public List<String> placeholdersRequested() {
+        return placeholdersRequested.stream().sorted().toList();
+    }
+
+    /** The backends ProVouchers' placeholders are registered with. */
+    public List<String> placeholderBackends() {
+        return placeholderBackends;
     }
 
     /** The reward type granted most often this session, or {@code "none"} before any grant. */

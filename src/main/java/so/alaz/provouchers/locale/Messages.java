@@ -88,8 +88,11 @@ public final class Messages {
         return getForLocale(viewer == null ? null : viewer.locale(), key, placeholders);
     }
 
-    /** Like {@link #get}, but resolves by {@code locale}. */
-    String getForLocale(@Nullable Locale locale, String key, Object... placeholders) {
+    /**
+     * Like {@link #get}, but resolves by {@code locale}, or the default language when it is {@code null}. Safe on any
+     * thread.
+     */
+    public String getForLocale(@Nullable Locale locale, String key, Object... placeholders) {
         List<Map<String, String>> chain = resolutionChain(locale);
         String template = lookup(chain, key);
         if (template == null) {

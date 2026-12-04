@@ -53,7 +53,10 @@ class VoucherMetricsTest {
             "top_reward_granted:STRING",
             "stashed:COUNTER",
             "stash_claims:COUNTER",
-            "stash_expired:COUNTER");
+            "stash_expired:COUNTER",
+            "placeholder_backends:STRING_LIST",
+            "placeholder_requests:COUNTER",
+            "placeholders_requested:STRING_LIST");
     }
 
     @Test

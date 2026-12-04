@@ -95,6 +95,12 @@ stash:
   expire-after: ""           # entries lapse after this (e.g. 30d); blank = never
   overflow: drop             # when a give does not fit: drop the items, or stash them
 
+# ProVouchers' own placeholders for scoreboards, tab lists and holograms:
+# %provouchers_...% with PlaceholderAPI, <provouchers_...> with MiniPlaceholders.
+# Changing this needs a restart.
+placeholders:
+  enabled: true
+
 metrics:
   # Submit pseudonymous usage statistics (bStats and FastStats).
   # Set to false to opt out entirely.

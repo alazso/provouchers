@@ -127,6 +127,11 @@ soulbound:
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} forsøgte at indløse en duplikeret '{voucher}' i {world}."   # {player} {voucher} {world}
 
+# ---- ProVouchers' egne pladsholdere (ren tekst: ingen {prefix} og ingen tags) ------
+placeholder:
+  ready: "Klar"            # cooldown_<id> når spilleren ikke har nogen cooldown
+  unlimited: "Ubegrænset"  # uses_left_<id> og total_left_<id> når voucheren ikke har en sådan grænse
+
 # ---- Standard-afvisninger for betingelser (voucherens "deny:" tilsidesætter disse) ---
 condition:
   permission: "<red>Du har ikke tilladelse."

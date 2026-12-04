@@ -127,6 +127,11 @@ soulbound:
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} a tenté d'utiliser un duplicata de '{voucher}' dans {world}."   # {player} {voucher} {world}
 
+# ---- Placeholders propres à ProVouchers (texte brut : pas de {prefix} ni de balises) ------
+placeholder:
+  ready: "Prêt"          # cooldown_<id> quand le joueur n'a pas de délai
+  unlimited: "Illimité"  # uses_left_<id> et total_left_<id> quand le bon n'a pas cette limite
+
 # ---- Messages de refus par défaut des conditions ("deny:" du bon les remplace) ----
 condition:
   permission: "<red>Vous n'avez pas la permission."
