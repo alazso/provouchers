@@ -62,6 +62,7 @@ command:
     descriptions:
       give: "Einem Spieler einen Gutschein geben"
       giveall: "Allen Online-Spielern einen Gutschein geben"
+      stashgive: "Einen Gutschein im Stash eines Spielers hinterlegen"
       redeem: "Einen Code einlösen"
       preview: "Gutscheine in einem Menü durchstöbern"
       list: "Geladene Gutscheine und Codes auflisten"

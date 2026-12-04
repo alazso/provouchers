@@ -104,32 +104,34 @@ public final class RewardExecutor {
         // namedRolls is shared across the rewards, so %random:a-b:name% has the same value in each.
         String payload = Placeholders.apply(reward.payload(), player.getName(), arg,
             ThreadLocalRandom.current(), namedRolls);
-        switch (reward.type()) {
-            case CONSOLE_COMMAND -> scheduler.global(() ->
+        // A switch expression, so the compiler rejects a RewardType without a case here.
+        Runnable action = switch (reward.type()) {
+            case CONSOLE_COMMAND -> () -> scheduler.global(() ->
                 Bukkit.dispatchCommand(Bukkit.getConsoleSender(), payload));
-            case PLAYER_COMMAND -> scheduler.entity(player, () -> player.performCommand(payload),
+            case PLAYER_COMMAND -> () -> scheduler.entity(player, () -> player.performCommand(payload),
                 () -> warn(source, reward.type().name().toLowerCase(Locale.ROOT), payload,
                     "the player logged out before the command ran"));
-            case MESSAGE -> player.sendMessage(text.render(payload, player));
-            case BROADCAST -> {
+            case MESSAGE -> () -> player.sendMessage(text.render(payload, player));
+            case BROADCAST -> () -> {
                 Component message = text.render(payload, player);
                 scheduler.global(() -> Bukkit.broadcast(message));
-            }
-            case TITLE -> {
+            };
+            case TITLE -> () -> {
                 String[] parts = payload.split("\\|", 2);
                 Component title = text.render(parts[0], player);
                 Component subtitle = parts.length > 1 ? text.render(parts[1], player) : Component.empty();
                 player.showTitle(Title.title(title, subtitle, TITLE_TIMES));
-            }
-            case ACTIONBAR -> player.sendActionBar(text.render(payload, player));
-            case SOUND -> Sounds.play(player, payload);
-            case ITEM -> giveItem(player, source, payload, definedItems);
-            case CURRENCY -> applyCurrency(player, payload);
-            case XP -> giveXp(player, payload);
-            case GROUP -> applyGroup(player, source, payload);
-            case PERMISSION -> applyPermission(player, source, payload);
-            case DISCORD -> postDiscord(player, source, payload, arg, namedRolls, webhooks);
-        }
+            };
+            case ACTIONBAR -> () -> player.sendActionBar(text.render(payload, player));
+            case SOUND -> () -> Sounds.play(player, payload);
+            case ITEM -> () -> giveItem(player, source, payload, definedItems);
+            case CURRENCY -> () -> applyCurrency(player, payload);
+            case XP -> () -> giveXp(player, payload);
+            case GROUP -> () -> applyGroup(player, source, payload);
+            case PERMISSION -> () -> applyPermission(player, source, payload);
+            case DISCORD -> () -> postDiscord(player, source, payload, arg, namedRolls, webhooks);
+        };
+        action.run();
     }
 
     private void postDiscord(Player player, String source, String payload, @Nullable String arg,
@@ -246,7 +248,7 @@ public final class RewardExecutor {
     private static boolean isFeedbackOnly(RewardType type) {
         return switch (type) {
             case MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, DISCORD -> true;
-            default -> false;
+            case CONSOLE_COMMAND, PLAYER_COMMAND, ITEM, CURRENCY, XP, GROUP, PERMISSION -> false;
         };
     }
 

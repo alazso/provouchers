@@ -89,6 +89,9 @@ All notable changes to ProVouchers are documented here. This project follows
 - On servers whose system language is Turkish or Azerbaijani, the `region` condition now
   matches WorldGuard regions with an uppercase I in their name, which it used to deny, and
   reward warnings spell the reward type with a plain i (`item`, not `ıtem`).
+- `/voucher help` now shows a description for `/voucher stashgive`, where it used to show
+  `missing:command.help.descriptions.stashgive`. Language files already in the plugin's
+  `lang` folder are not updated, so they show it in English.
 
 ### Added
 - `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed

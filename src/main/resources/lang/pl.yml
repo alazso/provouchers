@@ -62,6 +62,7 @@ command:
     descriptions:
       give: "Daj voucher graczowi"
       giveall: "Daj voucher wszystkim graczom online"
+      stashgive: "Schowaj voucher w Stashu gracza"
       redeem: "Zrealizuj kod"
       preview: "Przeglądaj vouchery w menu"
       list: "Wyświetl wczytane vouchery i kody"

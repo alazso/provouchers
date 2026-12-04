@@ -123,7 +123,7 @@ class RewardLineParserTest {
 
     @Test
     void rejectsUnknownType() {
-        assertThatThrownBy(() -> RewardLineParser.parse("teleport: spawn"))
+        assertThatThrownBy(() -> RewardLineParser.parse("not-a-reward: spawn"))
             .isInstanceOf(IllegalArgumentException.class);
     }
 

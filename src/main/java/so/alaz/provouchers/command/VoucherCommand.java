@@ -98,6 +98,11 @@ public final class VoucherCommand {
         new Sub("doctor", "doctor", PERM_DOCTOR),
         new Sub("help", "help", null));
 
+    /** The subcommand names the help listing shows, in display order. */
+    static List<String> helpNames() {
+        return HELP.stream().map(Sub::name).toList();
+    }
+
     private final VoucherRegistry registry;
     private final VoucherGiveService giveService;
     private final RedeemHandler redeemHandler;

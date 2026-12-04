@@ -62,6 +62,7 @@ command:
     descriptions:
       give: "Donner un bon à un joueur"
       giveall: "Donner un bon à tous les joueurs en ligne"
+      stashgive: "Placer un bon dans le Stash d'un joueur"
       redeem: "Utiliser un code"
       preview: "Parcourir les bons dans un menu"
       list: "Lister les bons et codes chargés"

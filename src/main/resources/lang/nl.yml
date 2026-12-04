@@ -62,6 +62,7 @@ command:
     descriptions:
       give: "Geef een voucher aan een speler"
       giveall: "Geef een voucher aan alle online spelers"
+      stashgive: "Plaats een voucher in de Stash van een speler"
       redeem: "Wissel een code in"
       preview: "Blader door vouchers in een menu"
       list: "Toon geladen vouchers en codes"
@@ -109,7 +110,7 @@ stash:
   already-claimed: "<red>Die beloning is niet meer beschikbaar."
   not-configured: "<red>De voucher van die beloning bestaat niet meer."
   empty: "<gray>Je Stash is leeg."
-  notify: "{prefix}<gold>Je hebt <yellow>{count}</yellow> beloning(en) in je Stash. <gray>Open het met <yellow>/stash</yellow>."  # {count}
+  notify: "{prefix}<gold>Je hebt <yellow>{count}</yellow> beloning(en) in je Stash. <gray>Open hem met <yellow>/stash</yellow>."  # {count}
   claim-all: "<green>Alles claimen"
   close: "<red>Sluiten"
   claimed-all: "<green><yellow>{count}</yellow> beloning(en) geclaimd."  # {count}

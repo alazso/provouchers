@@ -333,7 +333,7 @@ class VoucherParserTest {
             item:
               material: PAPER
             rewards:
-              - "teleport: spawn"
+              - "not-a-reward: spawn"
             """);
         assertThatThrownBy(() -> VoucherParser.parseVoucher(config, "bad"))
             .isInstanceOf(VoucherParseException.class);
