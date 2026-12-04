@@ -64,7 +64,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -470,7 +469,7 @@ public final class RedeemHandler {
                     if (retry.start()) {
                         releaseClaim(player, voucher, claim, owner, failedAttempts + 1);
                     }
-                }, delay.toMillis(), TimeUnit.MILLISECONDS);
+                }, delay);
                 return;
             } catch (RuntimeException ex) {
                 // Scheduling fails while the plugin disables.
@@ -511,10 +510,14 @@ public final class RedeemHandler {
      */
     public void settleForShutdown(Duration wait) {
         int running = verifications.close(wait);
-        int gaveBack = handOffs.settleAll(
-            ex -> logger.warn("Could not give back an undelivered redeem during shutdown", ex));
-        int retried = claimRetries.settleAll(
-            ex -> logger.warn("Could not retry a stamp claim give-back during shutdown", ex));
+        int gaveBack = handOffs.settleAll(failure -> {
+            logger.warn("Could not give back an undelivered redeem during shutdown", failure);
+            ErrorReports.report("shutdown.give-back", failure);
+        });
+        int retried = claimRetries.settleAll(failure -> {
+            logger.warn("Could not retry a stamp claim give-back during shutdown", failure);
+            ErrorReports.report("shutdown.claim-retry", failure);
+        });
         if (running > 0) {
             logger.warn("Gave back {} undelivered redeem(s) and retried {} stamp claim give-back(s) during "
                     + "shutdown, but {} redeem verification(s) were still running after {} ms. Each gives back "

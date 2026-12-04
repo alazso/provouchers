@@ -4,6 +4,7 @@ import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.metrics.ErrorReports;
 import so.alaz.provouchers.stash.StashService;
 import so.alaz.provouchers.stash.StashSource;
 import so.alaz.provouchers.voucher.Voucher;
@@ -87,8 +88,10 @@ public final class VoucherGiveService {
      * Stash when that is enabled, and otherwise logged.
      */
     public void settleForShutdown() {
-        int settled = deliveries.settleAll(
-            ex -> logger.warn("Could not settle an undelivered give during shutdown", ex));
+        int settled = deliveries.settleAll(failure -> {
+            logger.warn("Could not settle an undelivered give during shutdown", failure);
+            ErrorReports.report("shutdown.give", failure);
+        });
         if (settled > 0) {
             logger.info("Settled {} give(s) that had not reached their target during shutdown.", settled);
         }

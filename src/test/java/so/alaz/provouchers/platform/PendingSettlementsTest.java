@@ -54,7 +54,7 @@ class PendingSettlementsTest {
     void aFailingSettlementDoesNotStopTheRest() {
         PendingSettlements settlements = new PendingSettlements();
         AtomicInteger settled = new AtomicInteger();
-        List<RuntimeException> failures = new ArrayList<>();
+        List<Throwable> failures = new ArrayList<>();
         settlements.track(settled::incrementAndGet);
         settlements.track(() -> {
             throw new IllegalStateException("storage is gone");
@@ -64,6 +64,30 @@ class PendingSettlementsTest {
         assertThat(settlements.settleAll(failures::add)).isEqualTo(3);
         assertThat(settled).hasValue(2);
         assertThat(failures).singleElement().isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void anErrorInOneSettlementOrInTheFailureCallbackDoesNotStopTheRest() {
+        PendingSettlements settlements = new PendingSettlements();
+        AtomicInteger settled = new AtomicInteger();
+        List<Throwable> failures = new ArrayList<>();
+        settlements.track(settled::incrementAndGet);
+        settlements.track(() -> {
+            throw new NoClassDefFoundError("so/alaz/provouchers/Missing");
+        });
+        settlements.track(() -> {
+            throw new IllegalStateException("storage is gone");
+        });
+        settlements.track(settled::incrementAndGet);
+
+        assertThat(settlements.settleAll(failure -> {
+            failures.add(failure);
+            throw new IllegalStateException("logger failed");
+        })).isEqualTo(4);
+        assertThat(settled).hasValue(2);
+        assertThat(failures).hasSize(2)
+            .anyMatch(NoClassDefFoundError.class::isInstance)
+            .anyMatch(IllegalStateException.class::isInstance);
     }
 
     @Test

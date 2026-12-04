@@ -9,7 +9,6 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Per-player, per-voucher cooldowns that survive restarts. An in-memory
@@ -44,11 +43,17 @@ public final class CooldownService {
         return memory.remaining(key(player, voucherId));
     }
 
-    /** Starts a cooldown of {@code seconds} and persists it off-thread. */
+    /**
+     * Starts a cooldown of {@code seconds}, which must be positive, and persists it off-thread. A cooldown that
+     * reaches past the end of the millisecond clock's range lasts until that end.
+     */
     public void apply(UUID player, String voucherId, long seconds) {
-        long millis = seconds * 1000L;
-        memory.setMillis(key(player, voucherId), millis);
-        long expiresAt = System.currentTimeMillis() + millis;
+        long now = System.currentTimeMillis();
+        memory.set(key(player, voucherId), Duration.ofSeconds(seconds));
+        long millis = seconds > Long.MAX_VALUE / 1000L ? Long.MAX_VALUE : seconds * 1000L;
+        long sum = now + millis;
+        // The sum wraps to a value below now when it passes Long.MAX_VALUE.
+        long expiresAt = sum < now ? Long.MAX_VALUE : sum;
         scheduler.async(() -> {
             try {
                 storage.setCooldown(player, voucherId, expiresAt);
@@ -104,13 +109,13 @@ public final class CooldownService {
             ErrorReports.report("cooldown.load", ex);
             Duration delay = readiness.fail(load);
             if (delay != null) {
-                scheduler.delayedAsync(() -> attemptLoad(load), delay.toMillis(), TimeUnit.MILLISECONDS);
+                scheduler.delayedAsync(() -> attemptLoad(load), delay);
             }
             return;
         }
         // Extends, so a cooldown applied during the load is never shortened.
         readiness.succeed(load, () -> active.forEach((voucherId, expiresAt) ->
-            memory.extendMillis(key(player, voucherId), expiresAt - now)));
+            memory.extend(key(player, voucherId), Duration.ofMillis(expiresAt - now))));
     }
 
     private static String key(UUID player, String voucherId) {
