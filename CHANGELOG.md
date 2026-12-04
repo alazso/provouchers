@@ -25,6 +25,9 @@ All notable changes to ProVouchers are documented here. This project follows
   its default, which turned on metrics that were switched off and, on a MySQL, MariaDB or
   PostgreSQL server, opened an empty local SQLite database instead, so use limits,
   cooldowns and Stash contents looked reset and single-use codes could be redeemed again.
+- ProVouchers now also stays disabled, and logs why, when `storage.backend` in `config.yml`
+  is not one of `sqlite`, `mysql`, `mariadb` or `postgres`, such as a misspelled `mysql`. It
+  used to log a warning and open an empty local SQLite database instead.
 
 ### Fixed
 - When a use-count change failed part way and the database then failed to roll it back,

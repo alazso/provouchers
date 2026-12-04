@@ -133,11 +133,17 @@ public final class ProVouchersPlugin extends JavaPlugin {
             disableWith("config.yml could not be read: " + reason + (reason.endsWith(".") ? "" : "."));
             return;
         }
+        String backendName = getConfig().getString("storage.backend", "sqlite");
+        Backend backend = Backend.named(backendName);
+        if (backend == null) {
+            disableWith("storage.backend in config.yml is '" + backendName + "', which is not one of sqlite, mysql, "
+                + "mariadb or postgres.");
+            return;
+        }
         liveSettings.set(LiveSettings.from(getConfig()));
         saveResourceIfMissing("vouchers/example.yml");
         saveResourceIfMissing("codes/example.yml");
 
-        Backend backend = parseBackend(getConfig().getString("storage.backend", "sqlite"));
         storage = new VoucherStorage(new StorageProvider(buildStorageConfig(backend)));
         storage.init().whenComplete((ignored, error) -> {
             if (error != null) {
@@ -453,16 +459,6 @@ public final class ProVouchersPlugin extends JavaPlugin {
                 "provouchers-postgres");
             default -> StorageConfig.sqlite(new File(getDataFolder(), "data.db").getAbsolutePath());
         };
-    }
-
-    private Backend parseBackend(String name) {
-        try {
-            return Backend.valueOf(name.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException ex) {
-            getComponentLogger().warn(text("Unknown storage backend '" + name + "', falling back to "
-                + "SQLite.", NamedTextColor.YELLOW));
-            return Backend.SQLITE;
-        }
     }
 
     private static int defaultPort(Backend backend) {
