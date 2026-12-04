@@ -127,6 +127,11 @@ soulbound:
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} próbował zrealizować duplikat '{voucher}' w {world}."   # {player} {voucher} {world}
 
+# ---- Własne placeholdery ProVouchers (zwykły tekst: bez {prefix} i bez tagów) ------
+placeholder:
+  ready: "Gotowe"          # cooldown_<id>, gdy gracz nie ma odnowienia
+  unlimited: "Bez limitu"  # uses_left_<id> i total_left_<id>, gdy voucher nie ma takiego limitu
+
 # ---- Domyślne komunikaty odmowy warunków ("deny:" przy voucherze je nadpisuje) ------
 condition:
   permission: "<red>Nie masz uprawnień."

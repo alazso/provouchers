@@ -127,6 +127,11 @@ soulbound:
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} hat versucht, ein Duplikat von '{voucher}' in {world} einzulösen."   # {player} {voucher} {world}
 
+# ---- Eigene Platzhalter von ProVouchers (reiner Text: kein {prefix} und keine Tags) ------
+placeholder:
+  ready: "Bereit"          # cooldown_<id>, wenn der Spieler keine Abklingzeit hat
+  unlimited: "Unbegrenzt"  # uses_left_<id> und total_left_<id>, wenn der Gutschein kein solches Limit hat
+
 # ---- Standard-Ablehnungen der Bedingungen ("deny:" am Gutschein überschreibt) ----
 condition:
   permission: "<red>Dir fehlt die Berechtigung."

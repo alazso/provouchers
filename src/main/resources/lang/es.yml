@@ -127,6 +127,11 @@ soulbound:
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} intentó canjear un duplicado de '{voucher}' en {world}."   # {player} {voucher} {world}
 
+# ---- Marcadores propios de ProVouchers (texto plano: sin {prefix} ni etiquetas) ------
+placeholder:
+  ready: "Listo"          # cooldown_<id> cuando el jugador no tiene enfriamiento
+  unlimited: "Ilimitado"  # uses_left_<id> y total_left_<id> cuando el vale no tiene ese límite
+
 # ---- Mensajes de denegación por defecto (el "deny:" del vale los reemplaza) -------
 condition:
   permission: "<red>No tienes permiso."
