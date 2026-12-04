@@ -35,6 +35,7 @@ public final class ConfigFile {
             return problem(file, e);
         }
     }
+
     /**
      * The {@code .yml} files in {@code folder}, sorted by name in character-code order (every uppercase letter before
      * every lowercase one), leaving out every name that starts with a dot, such as the {@code ._<name>.yml} files
