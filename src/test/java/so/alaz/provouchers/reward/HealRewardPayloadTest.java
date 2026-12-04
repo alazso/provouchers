@@ -13,7 +13,7 @@ class HealRewardPayloadTest {
         assertThat(HealRewardPayload.parse("6").healthToAdd(10, 20)).isEqualTo(6);
         assertThat(HealRewardPayload.parse("6").healthToAdd(18, 20)).isEqualTo(2);
         assertThat(HealRewardPayload.parse("full").healthToAdd(3, 20)).isEqualTo(17);
-        assertThat(HealRewardPayload.parse("").healthToAdd(3, 24)).isEqualTo(21);
+        assertThat(HealRewardPayload.parse("FULL").healthToAdd(3, 24)).isEqualTo(21);
         assertThat(HealRewardPayload.parse("50%").healthToAdd(5, 20)).isEqualTo(10);
         assertThat(HealRewardPayload.parse("50%").healthToAdd(19, 20)).isCloseTo(1, within(1e-9));
     }
@@ -35,7 +35,8 @@ class HealRewardPayloadTest {
 
     @Test
     void rejectsABadAmountAtLoad() {
-        assertThatThrownBy(() -> HealRewardPayload.parse("lots")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> HealRewardPayload.parse("0")).isInstanceOf(IllegalArgumentException.class);
+        for (String text : new String[] {"lots", "0", "0%", "x%", "-5%", "50%%", ""}) {
+            assertThatThrownBy(() -> HealRewardPayload.parse(text)).as(text).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 }

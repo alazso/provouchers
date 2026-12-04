@@ -1,7 +1,7 @@
 package so.alaz.provouchers.reward;
 
 /**
- * The payload of a {@code heal} reward: {@code full} (the default), a number of health points (two points are
+ * The payload of a {@code heal} reward: {@code full}, a number of health points (two points are
  * one heart) or a percent of the player's maximum health, such as {@code 50%}. A payload with a placeholder,
  * such as {@code %random:2-8%}, is accepted at load and checked once the placeholder is filled in.
  */

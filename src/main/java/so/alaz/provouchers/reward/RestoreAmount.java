@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 /**
  * How much of something a reward restores: all of it, a number of points, or a percent of the maximum.
- * Written as {@code full} (or nothing), {@code <points>} or {@code <percent>%}, where the number is a plain
+ * Written as {@code full}, {@code <points>} or {@code <percent>%}, where the number is a plain
  * decimal such as {@code 6} or {@code 2.5}.
  */
 public record RestoreAmount(Kind kind, double value) {
@@ -32,14 +32,17 @@ public record RestoreAmount(Kind kind, double value) {
     }
 
     /**
-     * Parses {@code text}: blank or {@code full} (any case), a positive number of points, or a positive number
-     * followed by {@code %}.
+     * Parses {@code text}: {@code full} (any case), a positive number of points, or a positive number followed
+     * by {@code %}.
      *
-     * @throws IllegalArgumentException naming {@code what} when {@code text} is none of these
+     * @throws IllegalArgumentException naming {@code what} when {@code text} is blank or none of these
      */
     public static RestoreAmount parse(String text, String what) {
         String trimmed = text.strip();
-        if (trimmed.isEmpty() || trimmed.toLowerCase(Locale.ROOT).equals("full")) {
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException(what + " is empty");
+        }
+        if (trimmed.toLowerCase(Locale.ROOT).equals("full")) {
             return FULL;
         }
         boolean percent = trimmed.endsWith("%");
@@ -55,16 +58,12 @@ public record RestoreAmount(Kind kind, double value) {
     }
 
     /**
-     * Whether {@code text} holds a placeholder that is only filled in at redeem time: a {@code {}, or a
-     * {@code %} other than the one that ends a percent.
+     * Whether {@code text} is a placeholder that is only filled in at redeem time, which is when it starts with
+     * {@code %} or <code>{</code>.
      */
     public static boolean isDeferred(String text) {
         String trimmed = text.strip();
-        if (trimmed.indexOf('{') >= 0) {
-            return true;
-        }
-        int percent = trimmed.indexOf('%');
-        return percent >= 0 && percent != trimmed.length() - 1;
+        return trimmed.startsWith("%") || trimmed.startsWith("{");
     }
 
     /** The amount out of {@code maximum}: all of it, the points, or the percent of it. */

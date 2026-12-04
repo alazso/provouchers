@@ -6,11 +6,11 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * The payload of a {@code feed} reward: {@code full} (the default), or {@code <food> [<saturation>]}. Full sets
- * food and saturation to 20 and clears exhaustion. Otherwise the food points are added, up to 20, and the
- * saturation points, when given, are added up to the new food level, which is the most vanilla allows; without
- * them saturation is left as it is. A payload with a placeholder is accepted at load and checked once the
- * placeholder is filled in.
+ * The payload of a {@code feed} reward: {@code full}, or {@code <food> [<saturation>]}. Full sets food and
+ * saturation to 20 and clears exhaustion. Otherwise the food points are added, up to 20, and the saturation
+ * points, when given, are added up to the new food level, which is the most vanilla allows; without them
+ * saturation is kept, but no higher than the new food level. A number that holds a placeholder is checked once
+ * the placeholder is filled in; the rest of the payload is checked at load.
  */
 public record FeedRewardPayload(String text) {
 
@@ -30,13 +30,16 @@ public record FeedRewardPayload(String text) {
         }
     }
 
-    /** Parses and, unless it holds a placeholder, checks {@code payload}. */
+    /** Parses {@code payload} and checks every part of it that holds no placeholder. */
     public static FeedRewardPayload parse(String payload) {
         FeedRewardPayload parsed = new FeedRewardPayload(payload.strip());
-        if (!RestoreAmount.isDeferred(parsed.text) && parsed.text.indexOf('%') < 0) {
-            parsed.amounts();
-        } else if (!RestoreAmount.isDeferred(parsed.text)) {
-            throw new IllegalArgumentException("feed amount '" + parsed.text + "' cannot be a percent");
+        String[] parts = parsed.parts();
+        checkShape(parsed.text, parts);
+        if (!isFull(parts) && !RestoreAmount.isDeferred(parts[0])) {
+            food(parts[0]);
+        }
+        if (parts.length == 2 && !RestoreAmount.isDeferred(parts[1])) {
+            saturation(parts[1]);
         }
         return parsed;
     }
@@ -62,30 +65,56 @@ public record FeedRewardPayload(String text) {
 
     /** The food and saturation points, or {@code null} for full. */
     private @Nullable Amounts amounts() {
-        String[] parts = text.isEmpty() ? new String[0] : text.split("\\s+");
-        if (parts.length == 0 || (parts.length == 1 && parts[0].toLowerCase(Locale.ROOT).equals("full"))) {
+        String[] parts = parts();
+        checkShape(text, parts);
+        if (isFull(parts)) {
             return null;
         }
-        if (parts.length > 2) {
+        return new Amounts(food(parts[0]), parts.length == 2 ? saturation(parts[1]) : null);
+    }
+
+    private String[] parts() {
+        return text.isEmpty() ? new String[0] : text.split("\\s+");
+    }
+
+    private static boolean isFull(String[] parts) {
+        return parts.length == 1 && parts[0].toLowerCase(Locale.ROOT).equals("full");
+    }
+
+    private static void checkShape(String text, String[] parts) {
+        if (parts.length == 0) {
+            throw new IllegalArgumentException("feed amount is empty");
+        }
+        if (parts.length > 2 || (parts.length == 2 && parts[0].toLowerCase(Locale.ROOT).equals("full"))) {
             throw new IllegalArgumentException("feed '" + text + "' is not 'full' or '<food> [<saturation>]'");
         }
-        if (!FOOD.matcher(parts[0]).matches()) {
-            throw new IllegalArgumentException("feed food '" + parts[0] + "' is not 'full' or a whole number");
+    }
+
+    private static long food(String text) {
+        if (text.endsWith("%")) {
+            throw new IllegalArgumentException("feed food '" + text + "' cannot be a percent");
         }
-        long food = Long.parseLong(parts[0]);
+        if (!FOOD.matcher(text).matches()) {
+            throw new IllegalArgumentException("feed food '" + text + "' is not 'full' or a whole number");
+        }
+        long food = Long.parseLong(text);
         if (food <= 0) {
-            throw new IllegalArgumentException("feed food must be more than 0, was '" + parts[0] + "'");
+            throw new IllegalArgumentException("feed food must be more than 0, was '" + text + "'");
         }
-        Double saturation = null;
-        if (parts.length == 2) {
-            if (!SATURATION.matcher(parts[1]).matches()) {
-                throw new IllegalArgumentException("feed saturation '" + parts[1] + "' is not a number");
-            }
-            saturation = Double.parseDouble(parts[1]);
-            if (saturation <= 0) {
-                throw new IllegalArgumentException("feed saturation must be more than 0, was '" + parts[1] + "'");
-            }
+        return food;
+    }
+
+    private static double saturation(String text) {
+        if (text.endsWith("%")) {
+            throw new IllegalArgumentException("feed saturation '" + text + "' cannot be a percent");
         }
-        return new Amounts(food, saturation);
+        if (!SATURATION.matcher(text).matches()) {
+            throw new IllegalArgumentException("feed saturation '" + text + "' is not a number");
+        }
+        double saturation = Double.parseDouble(text);
+        if (saturation <= 0) {
+            throw new IllegalArgumentException("feed saturation must be more than 0, was '" + text + "'");
+        }
+        return saturation;
     }
 }

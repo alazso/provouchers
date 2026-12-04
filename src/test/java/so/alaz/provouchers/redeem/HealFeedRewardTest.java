@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class HealFeedRewardTest {
 
@@ -38,6 +39,16 @@ class HealFeedRewardTest {
         calls.clear();
         RewardExecutor.feed(player, "full");
         assertThat(calls).containsExactly("setFoodLevel 20", "setSaturation 20.0", "setExhaustion 0.0");
+    }
+
+    @Test
+    void failsWithoutChangingThePlayerWhenAPlaceholderLeftTheAmountEmpty() {
+        List<String> calls = new ArrayList<>();
+        Player player = player(Map.of("getHealth", 12.0, "isDead", false, "getFoodLevel", 10, "getSaturation", 3f),
+            calls);
+        assertThatThrownBy(() -> RewardExecutor.heal(player, 20, "")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RewardExecutor.feed(player, " ")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(calls).isEmpty();
     }
 
     /** A player answering the named getters from {@code values} and recording every heal and food setter call. */

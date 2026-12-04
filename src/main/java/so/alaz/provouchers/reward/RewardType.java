@@ -6,8 +6,9 @@ import java.util.Locale;
 
 /**
  * The kinds of reward action a voucher can run. Each reward line in config is
- * written as {@code "<type>: <payload>"}; the leading keyword, or one of its
- * aliases, maps to one of these values.
+ * written as {@code "<type>: <payload>"}, or as the keyword alone for a type with a
+ * {@link #defaultValue()}; the leading keyword, or one of its aliases, maps to one
+ * of these values.
  */
 public enum RewardType {
 
@@ -69,14 +70,14 @@ public enum RewardType {
     }
 
     /**
-     * Whether a line may name this type with no value, written as just its keyword or as {@code "<keyword>:"}
-     * with nothing after the colon.
+     * The value a line of this type stands for when it gives none, written as just its keyword or as
+     * {@code "<keyword>:"} with nothing after the colon, or {@code null} when the type needs a value.
      */
-    public boolean allowsEmptyValue() {
+    public @Nullable String defaultValue() {
         return switch (this) {
-            case HEAL, FEED -> true;
+            case HEAL, FEED -> "full";
             case CONSOLE_COMMAND, PLAYER_COMMAND, MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, ITEM, CURRENCY, XP,
-                 GROUP, PERMISSION, DISCORD -> false;
+                 GROUP, PERMISSION, DISCORD -> null;
         };
     }
 
