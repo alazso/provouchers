@@ -10,6 +10,7 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Consumer;
 
 /**
  * Applies {@link Migration}s in version order, tracking the highest applied version in a single-row
@@ -48,14 +49,19 @@ public final class MigrationRunner {
         return CompletableFuture.supplyAsync(() -> {
             try (Connection connection = storage.dataSource().getConnection()) {
                 ensureVersionTable(connection);
-                return applyPending(connection);
+                return applyPending(connection, storage::discard);
             } catch (SQLException ex) {
                 throw new RuntimeException("Migration failed", ex);
             }
         }, executor);
     }
 
-    private int applyPending(Connection connection) throws SQLException {
+    /**
+     * Applies each migration above the stored version, committing it with its version. When a migration fails and
+     * the rollback fails too, the connection is handed to {@code discard} with auto-commit left off: switching
+     * auto-commit back on commits an open transaction, which would keep the part of the migration that ran.
+     */
+    int applyPending(Connection connection, Consumer<Connection> discard) throws SQLException {
         int current = readVersion(connection);
         int applied = 0;
         boolean previousAutoCommit = connection.getAutoCommit();
@@ -71,15 +77,22 @@ public final class MigrationRunner {
                 applied++;
             }
         } catch (Exception ex) {
+            RuntimeException failure = new RuntimeException("Migration failed at version > " + current, ex);
             try {
                 connection.rollback();
-            } catch (SQLException ignored) {
-                // The migration's failure is rethrown below.
+            } catch (SQLException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+                discard.accept(connection);
+                throw failure;
             }
-            throw new RuntimeException("Migration failed at version > " + current, ex);
-        } finally {
-            connection.setAutoCommit(previousAutoCommit);
+            try {
+                connection.setAutoCommit(previousAutoCommit);
+            } catch (SQLException restoreFailure) {
+                failure.addSuppressed(restoreFailure);
+            }
+            throw failure;
         }
+        connection.setAutoCommit(previousAutoCommit);
         return applied;
     }
 

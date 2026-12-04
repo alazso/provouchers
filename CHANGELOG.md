@@ -19,6 +19,12 @@ All notable changes to ProVouchers are documented here. This project follows
   out, or `submitErrors=false` to send no error reports.
 
 ### Fixed
+- When a use-count change failed part way and the database then failed to roll it back,
+  the part already written could still be committed, leaving a player's count and the
+  overall count out of step. The connection is now closed and dropped from the pool
+  instead, so nothing of the change is kept. A database upgrade step that fails at startup
+  is handled the same way, though MySQL and MariaDB keep any table change the step already
+  made, as they commit those as they run.
 - A voucher can no longer be used on a mob, armor stand or other entity, where the game
   could spend it with no reward: a voucher made from a name tag named the target, one made
   from a lead, saddle, dye or breeding food was used up the same way, and an armor stand

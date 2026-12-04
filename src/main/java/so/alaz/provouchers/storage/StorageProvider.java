@@ -6,6 +6,8 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.sql.DataSource;
 import java.io.File;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -85,6 +87,25 @@ public final class StorageProvider {
             throw new IllegalStateException("StorageProvider not initialised; call init() first");
         }
         return current;
+    }
+
+    /**
+     * Closes a borrowed connection and removes it from the pool, so it is never handed out again. None of the
+     * supported drivers commits a transaction left open on a connection it closes. The pool is left alone once it
+     * has closed.
+     */
+    void discard(Connection connection) {
+        // Closes the database connection on this thread instead of leaving it to the thread Hikari closes
+        // evicted connections on.
+        try {
+            connection.unwrap(Connection.class).close();
+        } catch (SQLException ignored) {
+            // The eviction still removes it from the pool.
+        }
+        HikariDataSource current = dataSource;
+        if (current != null) {
+            current.evictConnection(connection);
+        }
     }
 
     public MigrationRunner migrations() {
