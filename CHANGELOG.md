@@ -20,6 +20,11 @@ All notable changes to ProVouchers are documented here. This project follows
   out, or `submitErrors=false` to send no error reports.
 - A step that fails while ProVouchers shuts down is now logged as `Failed to <step> during
   shutdown` at warning level with its stack trace, instead of a red one-line message.
+- ProVouchers now stays disabled, and logs why, when `config.yml` cannot be loaded at
+  startup, for example because it is not valid YAML. It used to start with every setting at
+  its default, which turned on metrics that were switched off and, on a MySQL, MariaDB or
+  PostgreSQL server, opened an empty local SQLite database instead, so use limits,
+  cooldowns and Stash contents looked reset and single-use codes could be redeemed again.
 
 ### Fixed
 - When a use-count change failed part way and the database then failed to roll it back,

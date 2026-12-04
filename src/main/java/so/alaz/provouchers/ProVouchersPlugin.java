@@ -127,6 +127,12 @@ public final class ProVouchersPlugin extends JavaPlugin {
             return;
         }
         saveDefaultConfig();
+        String unreadable = ConfigFile.unreadableReason(new File(getDataFolder(), "config.yml"));
+        if (unreadable != null) {
+            String reason = unreadable.strip();
+            disableWith("config.yml could not be read: " + reason + (reason.endsWith(".") ? "" : "."));
+            return;
+        }
         liveSettings.set(LiveSettings.from(getConfig()));
         saveResourceIfMissing("vouchers/example.yml");
         saveResourceIfMissing("codes/example.yml");
