@@ -106,9 +106,11 @@ All notable changes to ProVouchers are documented here. This project follows
 - `/voucher help` now shows a description for `/voucher stashgive`, where it used to show
   `missing:command.help.descriptions.stashgive`. Language files already in the plugin's
   `lang` folder are not updated, so they show it in English.
-- A code's argument is no longer read as a `%random%` placeholder: randoms are rolled in the
-  configured text before `%player%` and `%arg%` are inserted, so a player can no longer
-  choose the value of a named random roll used by another reward line.
+- A code's argument is no longer read as one of ProVouchers' own placeholders: one that
+  holds `%random:9-9:k%` stays that text, so a player can no longer choose the value of a
+  named random roll used by another reward line, and one that holds `{arg}` is no longer
+  expanded again. A whole-number argument can still set a random's bounds, as in
+  `%random:1-%arg%%`.
 
 ### Added
 - `heal` and `feed` rewards. `heal: full` restores all health, `heal: 6` adds 6 health

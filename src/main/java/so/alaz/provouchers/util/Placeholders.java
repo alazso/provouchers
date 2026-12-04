@@ -19,8 +19,9 @@ import java.util.regex.Pattern;
  * occurrence rolls and caches under that name, and later occurrences with the same name
  * reuse the value. The deprecated curly-brace forms ({@code {player}}, {@code {arg}},
  * {@code {random:min-max}}) are also accepted; the config loader warns when it sees them.
- * Randoms are rolled in the text as written, before the player's name and the argument are
- * inserted, so an argument that holds a random placeholder stays literal text.
+ * Randoms are rolled before the player's name is inserted, and before the argument unless it is
+ * a whole number: a numeric argument can set a random's bounds ({@code %random:1-%arg%%}),
+ * while an argument that holds a random placeholder stays literal text.
  *
  * <p>These are ProVouchers' own placeholders, distinct from PlaceholderAPI. MiniMessage
  * markup and PlaceholderAPI placeholders are left for the text renderer to resolve.
@@ -29,6 +30,12 @@ public final class Placeholders {
 
     /** Random placeholder, with an optional capture name: {@code %random:a-b%} or {@code %random:a-b:name%}. */
     private static final Pattern RANDOM = Pattern.compile("[%{]random:(-?\\d+)-(-?\\d+)(?::(\\w+))?[%}]");
+
+    /** The argument placeholder in either form. */
+    private static final Pattern ARG = Pattern.compile("%arg%|\\{arg\\}");
+
+    /** An argument inserted before randoms roll; it holds no character that can form a placeholder. */
+    private static final Pattern WHOLE_NUMBER = Pattern.compile("-?\\d+");
 
     /** The expiry token, valid in a voucher's display name and lore, resolved at build time. */
     public static final String EXPIRY = "%expiry%";
@@ -71,11 +78,20 @@ public final class Placeholders {
             return input;
         }
         String argValue = arg == null ? "" : arg;
-        return applyRandom(input, random, namedRolls)
+        boolean wholeNumber = WHOLE_NUMBER.matcher(argValue).matches();
+        String text = wholeNumber ? insertArg(input, argValue) : input;
+        text = applyRandom(text, random, namedRolls)
             .replace("%player%", playerName)
-            .replace("{player}", playerName)
-            .replace("%arg%", argValue)
-            .replace("{arg}", argValue);
+            .replace("{player}", playerName);
+        return wholeNumber ? text : insertArg(text, argValue);
+    }
+
+    /** Replaces both argument forms in one pass, so the inserted value is never read again. */
+    private static String insertArg(String input, String argValue) {
+        if (input.indexOf("arg") < 0) {
+            return input;
+        }
+        return ARG.matcher(input).replaceAll(Matcher.quoteReplacement(argValue));
     }
 
     /**

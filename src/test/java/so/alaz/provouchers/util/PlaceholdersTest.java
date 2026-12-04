@@ -66,6 +66,19 @@ class PlaceholdersTest {
     }
 
     @Test
+    void aWholeNumberArgumentCanSetARandomsBounds() {
+        assertThat(Placeholders.apply("%random:7-%arg%%", "Steve", "7")).isEqualTo("7");
+        assertThat(Placeholders.apply("{random:%arg%--3}", "Steve", "-3")).isEqualTo("-3");
+        assertThat(Placeholders.apply("%random:1-%arg%%", "Steve", "x")).isEqualTo("%random:1-x%");
+    }
+
+    @Test
+    void anArgumentIsInsertedOnceAndNotReadAgain() {
+        assertThat(Placeholders.apply("%arg% {arg}", "Steve", "a{arg}%arg%%player%"))
+            .isEqualTo("a{arg}%arg%%player% a{arg}%arg%%player%");
+    }
+
+    @Test
     void blankArgBecomesEmptyString() {
         assertThat(Placeholders.apply("reward {arg}", "Steve", null)).isEqualTo("reward ");
     }
