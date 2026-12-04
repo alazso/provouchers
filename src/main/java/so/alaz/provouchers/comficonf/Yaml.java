@@ -11,12 +11,15 @@ import java.nio.charset.StandardCharsets;
 
 final class Yaml {
 
+    private static final String BYTE_ORDER_MARK = "﻿";
+
     private Yaml() {
     }
 
     /**
-     * Parses YAML bytes with comments kept, so the document can be saved again without losing them. A
-     * {@link YamlConfiguration} is not thread-safe: every callback parses its own.
+     * Parses YAML bytes with comments kept, so the document can be saved again without losing them. Its line width
+     * is {@link Integer#MAX_VALUE}, so saving it writes every text without a line break on one line, whatever its
+     * length. A {@link YamlConfiguration} is not thread-safe: every callback parses its own.
      *
      * <p>Decoding is strict. A lossy decoder would turn every byte that is not UTF-8 into U+FFFD, and saving
      * would then write those replacement characters over the comments and values they came from.
@@ -26,6 +29,7 @@ final class Yaml {
     static YamlConfiguration parse(byte[] content) throws IOException, InvalidConfigurationException {
         YamlConfiguration yaml = new YamlConfiguration();
         yaml.options().parseComments(true);
+        yaml.options().width(Integer.MAX_VALUE);
         yaml.loadFromString(decode(content));
         return yaml;
     }
@@ -43,12 +47,21 @@ final class Yaml {
     }
 
     /**
-     * Encodes an emitted document with the line endings of the file it replaces. YAML emission always writes LF,
-     * which would otherwise rewrite every line of a file saved with CRLF.
+     * Encodes an emitted document with the line endings and the leading byte order mark of the file it replaces.
+     * YAML emission always writes LF and no byte order mark, which would otherwise rewrite every line of a file saved
+     * with CRLF and drop the mark of a file that starts with one.
      */
     static byte[] encodeLike(String yaml, byte[] original) {
         String text = usesCarriageReturns(original) ? yaml.replace("\r\n", "\n").replace("\n", "\r\n") : yaml;
+        if (startsWithByteOrderMark(original) && !text.startsWith(BYTE_ORDER_MARK)) {
+            text = BYTE_ORDER_MARK + text;
+        }
         return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static boolean startsWithByteOrderMark(byte[] content) {
+        return content.length >= 3 && (content[0] & 0xFF) == 0xEF && (content[1] & 0xFF) == 0xBB
+            && (content[2] & 0xFF) == 0xBF;
     }
 
     /** Whether most of the line breaks in {@code content} are CRLF. */

@@ -43,6 +43,10 @@ All notable changes to ProVouchers are documented here. This project follows
   players are never affected.
 - Stopping or restarting the server no longer waits on a stalled connection to the metrics
   service: the final metrics send now gets at most 5 seconds.
+- Stopping or restarting the server waits at most 5 seconds for a `discord` reward's webhook
+  post that is still in flight. A post cut off this way is logged as failed.
+- Saving `config.yml` from the ComfiConf web editor no longer folds a long text in the file
+  onto several lines, and keeps the byte order mark of a file that starts with one.
 - Resetting a voucher's or code's use counts with `/voucher resetuses` while two redeems of
   it are starting no longer makes one of them fail with a database error on MySQL, MariaDB
   or PostgreSQL.

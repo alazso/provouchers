@@ -120,6 +120,45 @@ class ConfigYmlProviderTest {
     }
 
     @Test
+    void keepsTheByteOrderMarkOfAFileThatStartsWithOne() throws Exception {
+        byte[] marked = withText(ConfigYmlMappingTest.shippedConfig(), text -> "﻿" + text);
+        Files.write(file, marked);
+        ConfigSnapshot current = provider.read();
+
+        ApplyResult result = provider.apply(TestApplyContext.changing(current.revision(), current.values(),
+            "stash.overflow", "stash", ApplyMode.LIVE));
+
+        assertThat(result.status()).isEqualTo(ApplyStatus.APPLIED);
+        String written = Files.readString(file);
+        assertThat(written).startsWith("﻿").doesNotStartWith("﻿﻿").contains("overflow: stash");
+        assertThat(loaded.get().getString("stash.overflow")).isEqualTo("stash");
+    }
+
+    @Test
+    void savesAFileWithoutAByteOrderMarkWithoutOne() throws Exception {
+        ConfigSnapshot current = provider.read();
+
+        provider.apply(TestApplyContext.changing(current.revision(), current.values(), "stash.overflow", "stash",
+            ApplyMode.LIVE));
+
+        assertThat(Files.readString(file)).doesNotStartWith("﻿");
+    }
+
+    @Test
+    void keepsALongTextOnOneLine() throws Exception {
+        String note = "a note the owner keeps in config.yml that runs well past eighty characters, "
+            + "so a YAML writer with the default line width would fold it onto several lines";
+        Files.write(file, withText(ConfigYmlMappingTest.shippedConfig(), text -> text + "\nowner-note: " + note + "\n"));
+        ConfigSnapshot current = provider.read();
+
+        ApplyResult result = provider.apply(TestApplyContext.changing(current.revision(), current.values(),
+            "stash.overflow", "stash", ApplyMode.LIVE));
+
+        assertThat(result.status()).isEqualTo(ApplyStatus.APPLIED);
+        assertThat(Files.readAllLines(file)).contains("owner-note: " + note);
+    }
+
+    @Test
     void readsBackTheValuesOfAFileSavedWithCarriageReturns() throws Exception {
         Files.write(file, withCarriageReturns(ConfigYmlMappingTest.shippedConfig()));
         ConfigSnapshot current = provider.read();
