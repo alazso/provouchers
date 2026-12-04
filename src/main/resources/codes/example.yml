@@ -39,6 +39,7 @@ rewards:
   - "message: <green>Welcome aboard! Here is a starter reward."
   - "command: give %player% cooked_beef 16"
   # - "currency: give 500"                            # Vault
+  # - "effect: haste 5m 2"                             # potion effect, duration, level (Haste II)
   # - "broadcast: <gold>%player% <yellow>redeemed a code!"
 
 # ---- Random rewards: one weighted set is rolled, on top of rewards ----------

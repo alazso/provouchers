@@ -4,8 +4,11 @@ import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.condition.ConditionRegistry;
+import so.alaz.provouchers.reward.PotionEffectHints;
+import so.alaz.provouchers.reward.PotionEffectRewardPayload;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
+import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.voucher.CustomItemRef;
 import so.alaz.provouchers.voucher.ItemResolver;
 import so.alaz.provouchers.voucher.Voucher;
@@ -17,6 +20,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Loads voucher and code definitions from the plugin data folder into a
@@ -32,13 +36,19 @@ public final class ConfigManager {
     private final VoucherRegistry registry;
     private final ConditionRegistry conditions;
     private final ItemResolver items;
+    private final Predicate<String> knownEffect;
 
+    /**
+     * @param knownEffect whether a potion effect key names an effect; an {@code effect} reward whose key it
+     *     rejects fails its file at load
+     */
     public ConfigManager(File dataFolder, VoucherRegistry registry, ConditionRegistry conditions,
-                         ItemResolver items) {
+                         ItemResolver items, Predicate<String> knownEffect) {
         this.dataFolder = dataFolder;
         this.registry = registry;
         this.conditions = conditions;
         this.items = items;
+        this.knownEffect = knownEffect;
     }
 
     /**
@@ -97,6 +107,7 @@ public final class ConfigManager {
         try {
             Voucher voucher = VoucherParser.parseVoucher(yaml, id);
             requireKnownConditions(voucher.conditionMaps());
+            requireKnownEffects(voucher.rewards(), voucher.randomRewards());
             registry.register(voucher);
             warnUnavailableProvider(file.getName(), voucher.item().customItem(), errors);
             warnVoucherPlaceholders(file.getName(), voucher, errors);
@@ -123,6 +134,7 @@ public final class ConfigManager {
         try {
             VoucherCode code = VoucherParser.parseCode(yaml, id);
             requireKnownConditions(code.conditionMaps());
+            requireKnownEffects(code.rewards(), code.randomRewards());
             registry.register(code);
             warnCodePlaceholders(file.getName(), code, errors);
         } catch (VoucherParseException ex) {
@@ -154,6 +166,27 @@ public final class ConfigManager {
         for (Map<String, Object> condition : conditionMaps) {
             if (condition.get("type") instanceof String type && !conditions.isRegistered(type)) {
                 throw new VoucherParseException("unknown condition type '" + type + "'");
+            }
+        }
+    }
+
+    /**
+     * Throws {@link VoucherParseException} for an {@code effect} reward whose key names no effect, so a
+     * mistyped effect fails the load. A key holding a placeholder is checked when the reward runs.
+     */
+    private void requireKnownEffects(List<RewardLine> rewards, List<RewardSet> random) {
+        List<RewardLine> all = new ArrayList<>(rewards);
+        for (RewardSet set : random) {
+            all.addAll(set.rewards());
+        }
+        for (RewardLine reward : all) {
+            if (reward.type() != RewardType.POTION_EFFECT) {
+                continue;
+            }
+            String key = PotionEffectRewardPayload.parse(reward.payload()).key();
+            if (!PotionEffectRewardPayload.isDeferred(key) && !knownEffect.test(key)) {
+                throw new VoucherParseException("unknown potion effect '" + key + "' in reward 'effect: "
+                    + reward.payload() + "'" + PotionEffectHints.didYouMean(key, knownEffect));
             }
         }
     }

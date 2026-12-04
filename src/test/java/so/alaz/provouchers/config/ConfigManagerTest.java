@@ -11,6 +11,8 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -33,6 +35,7 @@ class ConfigManagerTest {
         rewards:
           - "message: hi
         """;
+    private static final Set<String> EFFECTS = Set.of("speed", "strength", "jump_boost");
     private static final String TAB_PROBLEM =
         "found character '\\t(TAB)' that cannot start any token. (Do not use \\t(TAB) for indentation)";
 
@@ -51,7 +54,52 @@ class ConfigManagerTest {
         registry = new VoucherRegistry();
         HookRegistry hooks = new HookRegistry();
         manager = new ConfigManager(data.toFile(), registry, new ConditionRegistry(new Text(), hooks),
-            new ItemResolver(hooks));
+            new ItemResolver(hooks), ConfigManagerTest::knownEffect);
+    }
+
+    private static boolean knownEffect(String key) {
+        String name = key.toLowerCase(Locale.ROOT);
+        return EFFECTS.contains(name.startsWith("minecraft:") ? name.substring("minecraft:".length()) : name);
+    }
+
+    @Test
+    void failsAVoucherWithAnUnknownEffectAndNamesTheReward() throws Exception {
+        Files.writeString(vouchers.resolve("buff.yml"), """
+            item:
+              material: PAPER
+            rewards:
+              - "effect: sped 30s"
+            """);
+
+        assertThat(manager.reload()).containsExactly("buff.yml: unknown potion effect 'sped' in reward "
+            + "'effect: sped 30s'");
+        assertThat(registry.getVoucher("buff")).isEmpty();
+    }
+
+    @Test
+    void suggestsTheCurrentKeyForAnOldBukkitName() throws Exception {
+        Files.writeString(codes.resolve("buff.yml"), """
+            random-rewards:
+              - weight: 1
+                rewards:
+                  - "potion: INCREASE_DAMAGE 1m 2"
+            """);
+
+        assertThat(manager.reload()).containsExactly("buff.yml: unknown potion effect 'INCREASE_DAMAGE' in reward "
+            + "'effect: INCREASE_DAMAGE 1m 2' (did you mean 'strength'?)");
+        assertThat(registry.findCode("buff")).isNull();
+    }
+
+    @Test
+    void loadsAKnownEffectAndLeavesAPlaceholderKeyForRedeem() throws Exception {
+        Files.writeString(codes.resolve("buff.yml"), """
+            rewards:
+              - "effect: minecraft:SPEED 2m 2"
+              - "effect: %arg% 30s"
+            """);
+
+        assertThat(manager.reload()).isEmpty();
+        assertThat(registry.findCode("buff").rewards()).hasSize(2);
     }
 
     @Test

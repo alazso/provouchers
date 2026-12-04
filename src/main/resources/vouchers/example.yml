@@ -144,6 +144,8 @@ rewards:
   # - "xp: 30 levels"                                   # experience; amount [levels|points]
   # - "heal: full"                                     # health: full, points (2 = one heart) or a percent such as 50%
   # - "feed: 6 4"                                      # food: full, or food points [saturation points], up to 20
+  # - "effect: speed 2m 2"                             # potion effect [duration, default 30s, or infinite] [level, default 1]
+  # - "effect: night_vision infinite 1 hide-particles" # options: hide-particles, hide-icon, ambient
   # - "group: add vip 7d"                              # LuckPerms; add|remove, optional duration
   # - "permission: add essentials.fly"                 # LuckPerms; add|deny|remove|set <node> [true|false]
   # - "discord: @announce %player% hit the rare reward!"   # webhook named above (content)

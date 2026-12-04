@@ -65,6 +65,35 @@ class RewardDescriberTest {
     }
 
     @Test
+    void describesAnEffectAsTheGameNamesIt() {
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "speed 30s 2")))
+            .isEqualTo("Speed II (30s)");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "minecraft:NIGHT_VISION infinite")))
+            .isEqualTo("Night Vision (infinite)");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "haste 2M 10 hide-icon")))
+            .isEqualTo("Haste X (2m)");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "strength 1h 11")))
+            .isEqualTo("Strength 11 (1h)");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "regeneration")))
+            .isEqualTo("Regeneration (30s)");
+    }
+
+    @Test
+    void describesAnInstantEffectWithoutADuration() {
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "instant_health 1s 2")))
+            .isEqualTo("Instant Health II");
+    }
+
+    @Test
+    void describesAnEffectPlaceholderAsARange() {
+        assertThat(RewardDescriber.describe(
+            new RewardLine(RewardType.POTION_EFFECT, "jump_boost %random:10-30:j%s %random:1-3%")))
+            .isEqualTo("Jump Boost 1-3 (10-30s)");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "%arg%")))
+            .isEqualTo("%arg% (30s)");
+    }
+
+    @Test
     void describeAllFiltersNonLoot() {
         List<RewardLine> rewards = List.of(
             new RewardLine(RewardType.MESSAGE, "hi"),

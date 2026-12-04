@@ -101,6 +101,14 @@ All notable changes to ProVouchers are documented here. This project follows
   saturation points, up to 20 food and saturation no higher than food. Either can be
   written as just `heal` or `feed` to mean `full`, and the amounts accept placeholders such
   as `%random:2-8%`.
+- An `effect` reward (aliases `potion-effect` and `potion`) that gives the player a potion
+  effect: `effect: speed 2m 2` is Speed II for two minutes. The duration takes s, m, h or d,
+  or `infinite`, and defaults to 30 seconds; the level counts from 1 and defaults to 1. The
+  options `hide-particles`, `hide-icon` and `ambient` change how it shows. An instant effect
+  such as `instant_health` is applied once. Giving an effect the player already has follows
+  vanilla: the stronger or longer one stays, and durations do not add up. An unknown effect
+  fails the file at `/voucher reload`, suggesting the current name for an old Bukkit one such
+  as `INCREASE_DAMAGE`. The reward preview lists it as, for example, "Speed II (2m)".
 - `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed
   from the loaded vouchers. Going back from that menu opens the full browser.
 

@@ -59,6 +59,7 @@ import so.alaz.provouchers.metrics.ErrorReports;
 import so.alaz.provouchers.metrics.VoucherMetrics;
 import so.alaz.provouchers.platform.CooldownManager;
 import so.alaz.provouchers.platform.DiscordWebhook;
+import so.alaz.provouchers.platform.PotionEffects;
 import so.alaz.provouchers.platform.Scheduler;
 import so.alaz.provouchers.platform.Text;
 import so.alaz.provouchers.redeem.RedeemHandler;
@@ -173,7 +174,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
         HookRegistry hooks = buildHooks();
         ItemResolver itemResolver = new ItemResolver(hooks);
         ConditionRegistry conditionRegistry = new ConditionRegistry(text, hooks);
-        ConfigManager configManager = new ConfigManager(getDataFolder(), registry, conditionRegistry, itemResolver);
+        ConfigManager configManager = new ConfigManager(getDataFolder(), registry, conditionRegistry, itemResolver,
+            PotionEffects::isKnown);
         reportErrors(configManager.reload());
 
         Scheduler scheduler = new Scheduler(this);
