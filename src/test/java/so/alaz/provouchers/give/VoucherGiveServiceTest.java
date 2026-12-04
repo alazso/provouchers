@@ -394,7 +394,7 @@ class VoucherGiveServiceTest {
     }
 
     @Test
-    void stashesTheOtherGrantsWhenOneStashFailsAndRethrowsTheFailure() {
+    void logsTheGrantWhoseStashFailsAndStashesTheOthersWhenTheTargetLogsOut() {
         service.overflowPolicy((target, voucherId, amount, source) -> {
             if (voucherId.equals("crate")) {
                 throw new IllegalStateException("storage failed");
@@ -403,9 +403,18 @@ class VoucherGiveServiceTest {
         }, () -> true);
 
         service.give(player, List.of(grant("crate", 1), grant("gem", 2)));
+        hops.getFirst().retired().run();
+        removed.set(true);
+        service.give(player, List.of(grant("crate", 3), grant("fails", 1), grant("gem", 4)));
 
-        assertThatThrownBy(() -> hops.getFirst().retired().run()).hasMessage("storage failed");
-        assertThat(calls).containsExactly("stash gem 2 OFFLINE_GIVE");
+        assertThat(calls).containsExactly("stash gem 2 OFFLINE_GIVE", "stash gem 4 OFFLINE_GIVE");
+        assertThat(logs).containsExactly(
+            "warn Could not stash {}x voucher '{}' for {} [1, crate, Steve, java.lang.IllegalStateException:"
+                + " storage failed]",
+            "warn Failed to give {} to {} [1x voucher 'fails', Steve, java.lang.IllegalStateException: skull lookup"
+                + " failed]",
+            "warn Could not stash {}x voucher '{}' for {} [3, crate, Steve, java.lang.IllegalStateException:"
+                + " storage failed]");
     }
 
     @Test

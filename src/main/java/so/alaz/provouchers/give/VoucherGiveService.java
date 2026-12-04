@@ -60,7 +60,7 @@ public final class VoucherGiveService {
     private final ItemSource items;
     private final Scheduler scheduler;
     private final ComponentLogger logger;
-    /** Gives that have neither been delivered nor handled as undelivered yet, including those still building. */
+    /** Gives with a grant built or still building that have neither been delivered nor handled as undelivered. */
     private final PendingSettlements deliveries = new PendingSettlements();
     @Nullable private StashSink stash;
     private BooleanSupplier overflowToStash = () -> false;
@@ -77,7 +77,7 @@ public final class VoucherGiveService {
 
     /**
      * Configures overflow: {@code stashService} receives the leftovers when {@code overflowToStash}
-     * reports {@code true} at delivery time. The supplier is read on every give.
+     * reports {@code true} at delivery time. The supplier is read at most once per give, at its first leftover.
      */
     public void overflowPolicy(StashService stashService, BooleanSupplier overflowToStash) {
         overflowPolicy((player, voucherId, amount, source) ->
@@ -161,8 +161,14 @@ public final class VoucherGiveService {
                     },
                     () -> {
                         if (pending.start()) {
-                            undelivered(target, undeliveredGrants(requested, outcomes),
-                                "they logged out or the plugin disabled before delivery");
+                            // Runs inline when the target is gone or the plugin is disabled; undelivered has logged
+                            // each grant it could not stash, so the failure is only reported here.
+                            try {
+                                undelivered(target, undeliveredGrants(requested, outcomes),
+                                    "they logged out or the plugin disabled before delivery");
+                            } catch (RuntimeException ex) {
+                                ErrorReports.report("give.undelivered", ex);
+                            }
                         }
                     });
             })
@@ -173,7 +179,7 @@ public final class VoucherGiveService {
     }
 
     /**
-     * Settles every give whose hop to the target never ran, including one whose items are still building. Call it from
+     * Settles every give with a grant built or still building whose hop to the target never ran. Call it from
      * {@code onDisable}, once the plugin is no longer enabled and before the Stash settles and storage
      * closes. Each give is handled on the calling thread as if its target had logged out: queued in the
      * Stash when that is enabled, and otherwise logged.
@@ -222,7 +228,8 @@ public final class VoucherGiveService {
     /**
      * Runs instead of {@link #deliver} when the target logged out or the plugin disabled first. It may run
      * off the region thread, so it touches neither the world nor an inventory: the amount of each grant is
-     * queued in the Stash when that is enabled, and otherwise logged with {@code reason}.
+     * queued in the Stash when that is enabled, and otherwise logged with {@code reason}. A grant whose stash fails is
+     * logged, the others are still stashed, and the first failure is rethrown.
      */
     private void undelivered(Player target, List<Grant> grants, String reason) {
         StashSink sink = stash;
@@ -241,6 +248,7 @@ public final class VoucherGiveService {
                         count, voucherId, target.getName(), reason);
                 }
             } catch (RuntimeException ex) {
+                logger.warn("Could not stash {}x voucher '{}' for {}", count, voucherId, target.getName(), ex);
                 failure = first(failure, ex);
             }
         }
@@ -252,7 +260,7 @@ public final class VoucherGiveService {
     /**
      * The grants of a give that did not reach its target: a built grant at the amount of its built items, a grant
      * still building at its requested amount, and none for a grant whose build failed. A grant still building is
-     * claimed here, so its build no longer delivers or logs it as failed.
+     * claimed here, so its build no longer delivers it or reports it as a failed give.
      */
     private static List<Grant> undeliveredGrants(List<Grant> requested,
                                                  AtomicReferenceArray<Optional<Built>> outcomes) {
