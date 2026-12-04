@@ -1,5 +1,6 @@
 package so.alaz.provouchers.command;
 
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +27,12 @@ class HelpDescriptionsTest {
 
         List<String> missing = new ArrayList<>();
         for (Path file : files) {
-            YamlConfiguration lang = YamlConfiguration.loadConfiguration(file.toFile());
+            YamlConfiguration lang = new YamlConfiguration();
+            try {
+                lang.load(file.toFile());
+            } catch (InvalidConfigurationException e) {
+                throw new AssertionError(file.getFileName() + " is not valid YAML: " + e.getMessage(), e);
+            }
             for (String name : VoucherCommand.helpNames()) {
                 String key = "command.help.descriptions." + name;
                 if (!lang.isString(key)) {
