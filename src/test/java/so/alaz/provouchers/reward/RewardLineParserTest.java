@@ -188,6 +188,24 @@ class RewardLineParserTest {
     }
 
     @Test
+    void parsesATeleportWithItsAliasAndChecksIt() {
+        assertThat(RewardLineParser.parse("teleport: world 100.5 64 -200.5"))
+            .isEqualTo(new RewardLine(RewardType.TELEPORT, "world 100.5 64 -200.5"));
+        assertThat(RewardLineParser.parse("tp: @arena")).isEqualTo(new RewardLine(RewardType.TELEPORT, "@arena"));
+        assertThatThrownBy(() -> RewardLineParser.parse("teleport")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RewardLineParser.parse("teleport: world 1 2"))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aWarpLineSaysToRunTheWarpPluginsCommand() {
+        assertThatThrownBy(() -> RewardLineParser.parse("warp: arena"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Unknown reward type 'warp' in 'warp: arena'; run the warp plugin's command instead, such as"
+                + " command: warp <name> %player%");
+    }
+
+    @Test
     void parseOrNullSwallowsErrors() {
         assertThat(RewardLineParser.parseOrNull("bogus line")).isNull();
         assertThat(RewardLineParser.parseOrNull("sound: minecraft:entity.player.levelup")).isNotNull();

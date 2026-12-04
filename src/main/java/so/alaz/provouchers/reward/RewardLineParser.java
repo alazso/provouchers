@@ -10,8 +10,8 @@ import so.alaz.provouchers.voucher.Materials;
  * {@link RewardLine}s. The keyword is everything before the first colon; the
  * payload is the remainder, with a single leading space trimmed. A provider
  * keyword (such as {@code itemsadder}) is folded into the item reference. Item,
- * currency, XP, group, permission, Discord, heal, feed, effect and repair payloads are
- * validated, so a bad value fails at load. A type with a
+ * currency, XP, group, permission, Discord, heal, feed, effect, repair and teleport payloads
+ * are validated, so a bad value fails at load. A type with a
  * {@link RewardType#defaultValue()}, such as {@code heal}, can also be written as
  * its keyword alone or with nothing after the colon, and the line then holds that
  * value.
@@ -44,8 +44,10 @@ public final class RewardLineParser {
         String keyword = line.substring(0, colon);
         RewardType type = RewardType.fromKeyword(keyword);
         if (type == null) {
+            String hint = keyword.trim().equalsIgnoreCase("warp")
+                ? "; run the warp plugin's command instead, such as command: warp <name> %player%" : "";
             throw new IllegalArgumentException("Unknown reward type '" + keyword.trim() + "' in '" + line
-                + "'");
+                + "'" + hint);
         }
         String payload = line.substring(colon + 1);
         if (payload.startsWith(" ")) {
@@ -70,6 +72,7 @@ public final class RewardLineParser {
             case FEED -> FeedRewardPayload.parse(payload);
             case POTION_EFFECT -> PotionEffectRewardPayload.parse(payload);
             case REPAIR -> RepairRewardPayload.parse(payload);
+            case TELEPORT -> TeleportRewardPayload.parse(payload);
             default -> { /* other reward types have free-form payloads */ }
         }
         return new RewardLine(type, payload);

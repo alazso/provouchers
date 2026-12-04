@@ -62,6 +62,7 @@ class RewardDescriberTest {
         assertThat(RewardDescriber.describe(new RewardLine(RewardType.MESSAGE, "hi"))).isNull();
         assertThat(RewardDescriber.describe(new RewardLine(RewardType.CONSOLE_COMMAND, "say hi"))).isNull();
         assertThat(RewardDescriber.describe(new RewardLine(RewardType.SOUND, "minecraft:x"))).isNull();
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.TELEPORT, "spawn"))).isNull();
     }
 
     @Test

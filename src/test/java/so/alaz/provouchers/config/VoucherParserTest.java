@@ -2,6 +2,7 @@ package so.alaz.provouchers.config;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.reward.LocationSpec;
 import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherCode;
@@ -337,6 +338,130 @@ class VoucherParserTest {
             """);
         assertThatThrownBy(() -> VoucherParser.parseVoucher(config, "bad"))
             .isInstanceOf(VoucherParseException.class);
+    }
+
+    @Test
+    void parsesLocationsInTextAndSectionFormAndTheirRefs() throws Exception {
+        YamlConfiguration config = yaml("""
+            item:
+              material: PAPER
+            locations:
+              Arena: "world 100.5 64 -200.5 90 0"
+              lobby:
+                world: world
+                x: 0.5
+                y: 80
+                z: 10000000.5
+                pitch: -10
+            rewards:
+              - "message: off you go"
+              - "teleport: @arena"
+            random-rewards:
+              - rewards:
+                  - "message: lucky"
+            """);
+        Voucher voucher = VoucherParser.parseVoucher(config, "arena");
+
+        assertThat(voucher.locations()).containsOnlyKeys("arena", "lobby");
+        assertThat(voucher.locations().get("arena")).isEqualTo(new LocationSpec("world", 100.5, 64, -200.5, 90f, 0f));
+        assertThat(voucher.locations().get("lobby"))
+            .isEqualTo(new LocationSpec("world", 0.5, 80, 10_000_000.5, null, -10f));
+        assertThat(voucher.refs().locations()).isEqualTo(voucher.locations());
+    }
+
+    @Test
+    void rejectsABadOrUndefinedLocation() throws Exception {
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            rewards:
+              - "teleport: @missing"
+            """), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("undefined location 'missing'");
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            locations:
+              arena: "world 1 2"
+            """), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("location 'arena'");
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            locations:
+              arena:
+                world: world
+                x: 1
+                z: 3
+            """), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("needs world, x, y and z");
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            locations: "world 1 2 3"
+            """), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("locations must be a map");
+    }
+
+    @Test
+    void aNamedLocationWithAPlaceholderIsCheckedOnlyWhenItRuns() throws Exception {
+        VoucherCode code = VoucherParser.parseCode(yaml("""
+            has-argument: true
+            rewards:
+              - "teleport: @%arg%"
+            """), "warpto");
+
+        assertThat(code.locations()).isEmpty();
+        assertThat(code.refs().locations()).isEmpty();
+    }
+
+    @Test
+    void aRedeemTeleportsOnlyOnce() throws Exception {
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            rewards:
+              - "teleport: spawn"
+              - "tp: world 0 64 0"
+            """), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("rewards hold 2 teleport lines");
+        assertThatThrownBy(() -> VoucherParser.parseCode(yaml("""
+            rewards:
+              - "teleport: spawn"
+            random-rewards:
+              - rewards:
+                  - "message: none"
+              - rewards:
+                  - "teleport: spawn world_nether"
+            """), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("random-rewards[2] holds a teleport line, but rewards already teleport");
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            random-rewards:
+              - rewards:
+                  - "teleport: spawn"
+                  - "teleport: spawn"
+            """), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("random-rewards[1] holds 2 teleport lines");
+
+        Voucher eachSetOnce = VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            random-rewards:
+              - rewards:
+                  - "teleport: spawn"
+              - rewards:
+                  - "teleport: spawn world_nether"
+            """), "ok");
+        assertThat(eachSetOnce.randomRewards()).hasSize(2);
     }
 
     @Test

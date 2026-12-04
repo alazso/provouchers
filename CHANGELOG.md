@@ -138,6 +138,18 @@ All notable changes to ProVouchers are documented here. This project follows
   `Ready` and `Unlimited` are `placeholder.ready` and `placeholder.unlimited` in the
   language files. `placeholders.enabled: false` in `config.yml` registers none.
   `/voucher doctor` shows whether each one took the placeholders.
+- A `teleport` reward (alias `tp`) that sends the player to coordinates,
+  `teleport: world 100.5 64 -200.5`, optionally followed by a yaw and pitch, to a place named
+  in the file's new `locations:` map, `teleport: @arena`, or to a world's spawn point,
+  `teleport: spawn` or `teleport: spawn world_nether`. Coordinates, world names and location
+  names may hold placeholders such as `%arg%`. The teleport runs after the other rewards of
+  the redeem, and a redeem teleports at most once: a file whose rewards could teleport twice
+  fails at `/voucher reload`. Rewards the server runs on a later tick (`command:`,
+  `broadcast:`, `player-command:`, `group:`, `permission:` and `item: @name`) are not ordered
+  against it. A world that is not loaded, a height outside the world and a teleport that
+  another plugin cancels are logged, and the voucher is used up all the same. A `warp:` line
+  fails at load with a hint to run the warp plugin's command instead, such as
+  `command: warp <name> %player%`.
 
 ## [1.6.0] - 2026-10-28
 

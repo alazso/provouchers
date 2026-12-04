@@ -4,10 +4,13 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
@@ -18,6 +21,7 @@ import so.alaz.provouchers.reward.CurrencyRewardPayload;
 import so.alaz.provouchers.reward.DiscordRewardPayload;
 import so.alaz.provouchers.reward.FeedRewardPayload;
 import so.alaz.provouchers.reward.HealRewardPayload;
+import so.alaz.provouchers.reward.LocationSpec;
 import so.alaz.provouchers.reward.WebhookPayload;
 import so.alaz.provouchers.reward.WebhookSpec;
 import so.alaz.provouchers.reward.GroupRewardPayload;
@@ -27,7 +31,9 @@ import so.alaz.provouchers.reward.PotionEffectRewardPayload;
 import so.alaz.provouchers.reward.RepairRewardPayload;
 import so.alaz.provouchers.reward.RewardItemPayload;
 import so.alaz.provouchers.reward.RewardLine;
+import so.alaz.provouchers.reward.RewardRefs;
 import so.alaz.provouchers.reward.RewardType;
+import so.alaz.provouchers.reward.TeleportRewardPayload;
 import so.alaz.provouchers.reward.XpRewardPayload;
 import so.alaz.provouchers.util.Placeholders;
 import so.alaz.provouchers.hook.EconomyHook;
@@ -47,6 +53,7 @@ import so.alaz.provouchers.voucher.ItemResolver;
 import so.alaz.provouchers.voucher.VoucherItemFactory;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -56,8 +63,8 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Runs reward actions for a player. Must be called on the player's region thread: messages, titles,
- * action bars, sounds, item grants, health, food, potion effects and repairs act on the player directly, while
- * console commands and broadcasts are routed through the scheduler to stay Folia-safe. Placeholders such as
+ * action bars, sounds, item grants, health, food, potion effects, repairs and teleports act on the player
+ * directly, while console commands and broadcasts are routed through the scheduler to stay Folia-safe. Placeholders such as
  * {@code %player%}, {@code %arg%}, and {@code %random:min-max%} are substituted first, then
  * MiniMessage and PlaceholderAPI are resolved by the text renderer.
  *
@@ -94,17 +101,16 @@ public final class RewardExecutor {
     }
 
     /**
-     * Runs every reward line for {@code player}, substituting {@code arg}. A reward
-     * that fails is logged against {@code source} (the voucher or code) and skipped.
-     * {@code definedItems} resolves {@code item: @name} references.
+     * Runs every reward line for {@code player}, substituting {@code arg}, in the order given except that a
+     * teleport runs last. A reward that fails is logged against {@code source} (the voucher or code) and skipped.
+     * {@code refs} resolves the {@code @name} references.
      */
     public void execute(Player player, String source, List<RewardLine> rewards, @Nullable String arg,
-                        boolean quiet, Map<String, DefinedItem> definedItems,
-                        Map<String, WebhookSpec> webhooks) {
+                        boolean quiet, RewardRefs refs) {
         Map<String, Long> namedRolls = new HashMap<>();
-        for (RewardLine reward : rewards) {
+        for (RewardLine reward : inRunOrder(rewards)) {
             try {
-                execute(player, source, reward, arg, quiet, namedRolls, definedItems, webhooks);
+                execute(player, source, reward, arg, quiet, namedRolls, refs);
             } catch (RuntimeException ex) {
                 warn(source, reward.type().name().toLowerCase(Locale.ROOT), reward.payload(), ex.getMessage());
                 ErrorReports.report("reward." + reward.type().name().toLowerCase(Locale.ROOT), ex);
@@ -112,9 +118,19 @@ public final class RewardExecutor {
         }
     }
 
+    /** The lines in the order they run: as given, with each teleport moved to the end. */
+    static List<RewardLine> inRunOrder(List<RewardLine> rewards) {
+        List<RewardLine> ordered = new ArrayList<>(rewards.size());
+        List<RewardLine> teleports = new ArrayList<>(1);
+        for (RewardLine reward : rewards) {
+            (reward.type() == RewardType.TELEPORT ? teleports : ordered).add(reward);
+        }
+        ordered.addAll(teleports);
+        return ordered;
+    }
+
     private void execute(Player player, String source, RewardLine reward, @Nullable String arg, boolean quiet,
-                         Map<String, Long> namedRolls, Map<String, DefinedItem> definedItems,
-                         Map<String, WebhookSpec> webhooks) {
+                         Map<String, Long> namedRolls, RewardRefs refs) {
         if (quiet && isFeedbackOnly(reward.type())) {
             return;
         }
@@ -141,19 +157,69 @@ public final class RewardExecutor {
             };
             case ACTIONBAR -> () -> player.sendActionBar(text.render(payload, player));
             case SOUND -> () -> Sounds.play(player, payload);
-            case ITEM -> () -> giveItem(player, source, payload, definedItems);
+            case ITEM -> () -> giveItem(player, source, payload, refs.items());
             case CURRENCY -> () -> applyCurrency(player, payload);
             case XP -> () -> giveXp(player, payload);
             case GROUP -> () -> applyGroup(player, source, payload);
             case PERMISSION -> () -> applyPermission(player, source, payload);
-            case DISCORD -> () -> postDiscord(player, source, payload, arg, namedRolls, webhooks);
+            case DISCORD -> () -> postDiscord(player, source, payload, arg, namedRolls, refs.webhooks());
             case HEAL -> () -> heal(player, maxHealth(player), payload);
             case FEED -> () -> feed(player, payload);
             case POTION_EFFECT -> () -> applyEffect(player, payload);
             case REPAIR -> () -> repair(player, RepairRewardPayload.parse(reward.payload()).withAmount(raw ->
                 Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(), namedRolls)));
+            case TELEPORT -> () -> teleport(player, source, payload, refs.locations());
         };
         action.run();
+    }
+
+    /**
+     * Starts the teleport. A world that is not loaded, a y outside the world's height or an unknown location name
+     * throws; a teleport that another plugin cancels or that fails later is logged.
+     */
+    private void teleport(Player player, String source, String payload, Map<String, LocationSpec> locations) {
+        TeleportRewardPayload spec = TeleportRewardPayload.parse(payload);
+        Location target = switch (spec.kind()) {
+            case COORDINATES -> location(spec.location(), player);
+            case NAMED -> {
+                LocationSpec named = locations.get(spec.target());
+                if (named == null) {
+                    throw new IllegalArgumentException("no location named '" + spec.target() + "'");
+                }
+                yield location(named, player);
+            }
+            case SPAWN -> {
+                World world = spec.target() == null ? Bukkit.getWorlds().getFirst() : loadedWorld(spec.target());
+                yield world.getSpawnLocation().add(0.5, 0, 0.5);
+            }
+        };
+        player.teleportAsync(target, PlayerTeleportEvent.TeleportCause.PLUGIN).whenComplete((moved, error) -> {
+            if (error != null) {
+                warn(source, "teleport", payload, "the teleport failed (" + reason(error) + ")");
+            } else if (!Boolean.TRUE.equals(moved)) {
+                warn(source, "teleport", payload, "the teleport was cancelled");
+            }
+        });
+    }
+
+    private static Location location(LocationSpec spec, Player player) {
+        World world = loadedWorld(spec.world());
+        if (spec.y() < world.getMinHeight() || spec.y() > world.getMaxHeight()) {
+            throw new IllegalArgumentException("y " + spec.y() + " is outside world '" + world.getName() + "' ("
+                + world.getMinHeight() + " to " + world.getMaxHeight() + ")");
+        }
+        Location current = player.getLocation();
+        return new Location(world, spec.x(), spec.y(), spec.z(),
+            spec.yaw() != null ? spec.yaw() : current.getYaw(),
+            spec.pitch() != null ? spec.pitch() : current.getPitch());
+    }
+
+    private static World loadedWorld(String name) {
+        World world = Bukkit.getWorld(name);
+        if (world == null) {
+            throw new IllegalArgumentException("world '" + name + "' is not loaded");
+        }
+        return world;
     }
 
     private void postDiscord(Player player, String source, String payload, @Nullable String arg,
@@ -359,7 +425,7 @@ public final class RewardExecutor {
         return switch (type) {
             case MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, DISCORD -> true;
             case CONSOLE_COMMAND, PLAYER_COMMAND, ITEM, CURRENCY, XP, GROUP, PERMISSION, HEAL, FEED,
-                 POTION_EFFECT, REPAIR -> false;
+                 POTION_EFFECT, REPAIR, TELEPORT -> false;
         };
     }
 

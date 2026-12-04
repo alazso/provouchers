@@ -1,7 +1,9 @@
 package so.alaz.provouchers.voucher;
 
 import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.reward.LocationSpec;
 import so.alaz.provouchers.reward.RewardLine;
+import so.alaz.provouchers.reward.RewardRefs;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.WebhookSpec;
 
@@ -42,6 +44,7 @@ import java.util.Map;
  * @param soulbound     transfer restrictions binding the item to its player, or {@code null}
  * @param enabled       if {@code false} the voucher loads but cannot be redeemed (an admin toggle)
  * @param discordWebhooks named Discord webhook targets for {@code discord: @name} rewards, keyed by lower-cased name
+ * @param locations     named places for {@code teleport: @name} rewards, keyed by lower-cased name
  */
 public record Voucher(
     String id,
@@ -67,7 +70,8 @@ public record Voucher(
     @Nullable VoucherEffects effects,
     @Nullable SoulboundSpec soulbound,
     boolean enabled,
-    Map<String, WebhookSpec> discordWebhooks
+    Map<String, WebhookSpec> discordWebhooks,
+    Map<String, LocationSpec> locations
 ) implements so.alaz.provouchers.api.Voucher {
 
     public Voucher {
@@ -80,6 +84,7 @@ public record Voucher(
         randomRewards = List.copyOf(randomRewards);
         definedItems = Map.copyOf(definedItems);
         discordWebhooks = Map.copyOf(discordWebhooks);
+        locations = Map.copyOf(locations);
         if (cooldownSeconds < 0) {
             throw new IllegalArgumentException("Voucher '" + id + "' cooldown must not be negative");
         }
@@ -89,6 +94,11 @@ public record Voucher(
         if (usesPerPlayer == 0 || usesPerPlayer < -1) {
             throw new IllegalArgumentException("Voucher '" + id + "' uses-per-player must be -1 or at least 1");
         }
+    }
+
+    /** The named entries this file's reward lines refer to with {@code @name}. */
+    public RewardRefs refs() {
+        return new RewardRefs(definedItems, discordWebhooks, locations);
     }
 
     public boolean hasRewards() {

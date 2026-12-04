@@ -26,13 +26,12 @@ import so.alaz.provouchers.api.event.VoucherCodeRedeemEvent;
 import so.alaz.provouchers.api.event.VoucherPreRedeemEvent;
 import so.alaz.provouchers.api.event.VoucherRedeemEvent;
 import so.alaz.provouchers.reward.RewardLine;
+import so.alaz.provouchers.reward.RewardRefs;
 import so.alaz.provouchers.reward.RewardSelection;
 import so.alaz.provouchers.reward.RewardSet;
-import so.alaz.provouchers.reward.WebhookSpec;
 import so.alaz.provouchers.storage.VoucherStorage;
 import so.alaz.provouchers.storage.VoucherStorage.UseLimit;
 import so.alaz.provouchers.storage.VoucherStorage.UseReservation;
-import so.alaz.provouchers.voucher.DefinedItem;
 import so.alaz.provouchers.voucher.FireworkSpec;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherCode;
@@ -649,8 +648,7 @@ public final class RedeemHandler {
     private void grantRewards(Player player, Voucher voucher, @Nullable String uid, @Nullable String arg,
                               boolean quiet) {
         String source = "voucher '" + voucher.id() + "'";
-        grant(player, source, voucher.rewards(), voucher.randomRewards(), arg, quiet,
-            voucher.definedItems(), voucher.discordWebhooks());
+        grant(player, source, voucher.rewards(), voucher.randomRewards(), arg, quiet, voucher.refs());
         if (!quiet) {
             playEffects(player, source, voucher.effects());
         }
@@ -834,8 +832,7 @@ public final class RedeemHandler {
                 }
                 String source = "code '" + code.code() + "'";
                 handOff(player, () -> {
-                    grant(player, source, code.rewards(), code.randomRewards(),
-                        argument, false, code.definedItems(), code.discordWebhooks());
+                    grant(player, source, code.rewards(), code.randomRewards(), argument, false, code.refs());
                     playEffects(player, source, code.effects());
                     counters.recordCodeRedemption();
                     new VoucherCodeRedeemEvent(player, code, argument).callEvent();
@@ -848,14 +845,12 @@ public final class RedeemHandler {
     }
 
     private void grant(Player player, String source, List<RewardLine> always, List<RewardSet> random,
-                       @Nullable String argument, boolean quiet,
-                       java.util.Map<String, DefinedItem> definedItems,
-                       java.util.Map<String, WebhookSpec> discordWebhooks) {
+                       @Nullable String argument, boolean quiet, RewardRefs refs) {
         List<RewardLine> granted = RewardSelection.gather(always, random, ThreadLocalRandom.current());
         for (RewardLine line : granted) {
             counters.recordRewardGranted(line.type());
         }
-        rewardExecutor.execute(player, source, granted, argument, quiet, definedItems, discordWebhooks);
+        rewardExecutor.execute(player, source, granted, argument, quiet, refs);
     }
 
     private ConditionResult evaluate(List<java.util.Map<String, Object>> conditionMaps, Player player) {
