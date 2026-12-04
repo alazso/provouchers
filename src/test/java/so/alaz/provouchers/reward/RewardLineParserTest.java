@@ -149,6 +149,28 @@ class RewardLineParserTest {
     }
 
     @Test
+    void parsesAnEffectWithItsAliases() {
+        assertThat(RewardLineParser.parse("effect: speed 2m 2"))
+            .isEqualTo(new RewardLine(RewardType.POTION_EFFECT, "speed 2m 2"));
+        assertThat(RewardLineParser.parse("potion-effect: minecraft:night_vision infinite"))
+            .isEqualTo(new RewardLine(RewardType.POTION_EFFECT, "minecraft:night_vision infinite"));
+        assertThat(RewardLineParser.parse("Potion: haste").type()).isEqualTo(RewardType.POTION_EFFECT);
+    }
+
+    @Test
+    void rejectsABadEffectValueAtLoad() {
+        assertThatThrownBy(() -> RewardLineParser.parse("effect: speed 30 1"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("needs a unit");
+        assertThatThrownBy(() -> RewardLineParser.parse("effect:"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("effect reward is missing an effect");
+        assertThatThrownBy(() -> RewardLineParser.parse("effect"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("separator");
+    }
+
+    @Test
     void rejectsUnknownType() {
         assertThatThrownBy(() -> RewardLineParser.parse("not-a-reward: spawn"))
             .isInstanceOf(IllegalArgumentException.class);

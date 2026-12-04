@@ -5,18 +5,23 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Renders rewards as short, player-facing preview text. Only loot rewards (items, currency given, XP,
- * ranks added) are described; every other reward returns {@code null} and is skipped. Pure and
- * server-independent: amounts are formatted from the raw payload, so a {@code %random:1-3%} amount
+ * ranks added, potion effects) are described; every other reward returns {@code null} and is skipped. Pure
+ * and server-independent: amounts are formatted from the raw payload, so a {@code %random:1-3%} amount
  * shows as the range {@code 1-3}.
  */
 public final class RewardDescriber {
 
     private static final Pattern RANDOM = Pattern.compile("[%{]random:(-?\\d+)-(-?\\d+)(?::\\w+)?[%}]");
+
+    private static final Pattern RANDOM_WITH_UNIT = Pattern.compile(RANDOM.pattern() + "([a-zA-Z]+)");
+    private static final Set<String> INSTANT_EFFECTS = Set.of("instant_health", "instant_damage", "saturation");
+    private static final String[] NUMERALS = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
 
     private RewardDescriber() {
     }
@@ -44,6 +49,7 @@ public final class RewardDescriber {
                 yield group.action() == GroupRewardPayload.Action.ADD
                     ? group.group() + " rank" + (group.isTemporary() ? " (temporary)" : "") : null;
             }
+            case POTION_EFFECT -> describeEffect(PotionEffectRewardPayload.parse(reward.payload()));
             default -> null;
         };
     }
@@ -84,6 +90,36 @@ public final class RewardDescriber {
         } catch (IllegalArgumentException ex) {
             return null;
         }
+    }
+
+    /**
+     * The effect name, then its level (none for level 1, a Roman numeral from II to X, the plain number above
+     * X), then the duration in brackets. A vanilla instant effect has no duration.
+     */
+    private static String describeEffect(PotionEffectRewardPayload effect) {
+        String key = effect.key();
+        String name = key.substring(key.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT);
+        StringBuilder out = new StringBuilder(PotionEffectRewardPayload.isDeferred(key) ? key : humanize(name));
+        String level = amount(effect.level());
+        if (!level.equals("1")) {
+            out.append(' ').append(level.matches("[1-9]|10") ? NUMERALS[Integer.parseInt(level) - 1] : level);
+        }
+        if (!INSTANT_EFFECTS.contains(name)) {
+            out.append(" (").append(effectDuration(effect)).append(')');
+        }
+        return out.toString();
+    }
+
+    /** {@code infinite}, the duration in lower case, or a {@code %random:10-30%s} duration as {@code 10-30s}. */
+    private static String effectDuration(PotionEffectRewardPayload effect) {
+        if (effect.isInfinite()) {
+            return "infinite";
+        }
+        String duration = effect.duration().trim();
+        Matcher matcher = RANDOM_WITH_UNIT.matcher(duration);
+        return matcher.matches()
+            ? matcher.group(1) + "-" + matcher.group(2) + matcher.group(3).toLowerCase(Locale.ROOT)
+            : duration.toLowerCase(Locale.ROOT);
     }
 
     /** A placeholder amount like {@code %random:1-3%} becomes {@code "1-3"}; a literal passes through. */

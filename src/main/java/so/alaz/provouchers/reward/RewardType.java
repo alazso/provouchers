@@ -41,7 +41,9 @@ public enum RewardType {
     /** Restore health: all of it, a number of points, or a percent of the player's maximum. */
     HEAL,
     /** Restore food and saturation. */
-    FEED;
+    FEED,
+    /** Apply a potion effect to the player. */
+    POTION_EFFECT;
 
     /**
      * Resolves a reward keyword (case-insensitive) to its type, or {@code null}
@@ -65,6 +67,7 @@ public enum RewardType {
             case "discord" -> DISCORD;
             case "heal", "health" -> HEAL;
             case "feed", "food", "hunger" -> FEED;
+            case "effect", "potion-effect", "potion" -> POTION_EFFECT;
             default -> null;
         };
     }
@@ -77,7 +80,7 @@ public enum RewardType {
         return switch (this) {
             case HEAL, FEED -> "full";
             case CONSOLE_COMMAND, PLAYER_COMMAND, MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, ITEM, CURRENCY, XP,
-                 GROUP, PERMISSION, DISCORD -> null;
+                 GROUP, PERMISSION, DISCORD, POTION_EFFECT -> null;
         };
     }
 
