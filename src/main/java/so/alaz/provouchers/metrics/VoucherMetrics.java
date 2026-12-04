@@ -51,7 +51,7 @@ public final class VoucherMetrics {
      */
     @Nullable
     public static Metrics start(JavaPlugin plugin, VoucherRegistry registry, MetricCounters counters,
-                                Supplier<String> backend) {
+                                Supplier<String> backend, Supplier<String> sslMode) {
         if (!plugin.getConfig().getBoolean("metrics.enabled", true)) {
             return null;
         }
@@ -69,19 +69,21 @@ public final class VoucherMetrics {
         if (!anyProvider) {
             return null;
         }
-        charts(registry, counters, backend, plugin::getConfig).forEach(builder::addChart);
+        charts(registry, counters, backend, sslMode, plugin::getConfig).forEach(builder::addChart);
         return builder.start();
     }
 
     /**
-     * Every chart ProVouchers reports, in the order it registers them. {@code config} supplies the configuration in
-     * effect when a chart is polled.
+     * Every chart ProVouchers reports, in the order it registers them. {@code backend} and {@code sslMode} give the
+     * storage the server started with, {@code sslMode} reading {@code none} for SQLite. {@code config} supplies the
+     * configuration in effect when a chart is polled.
      */
     static List<MetricChart> charts(VoucherRegistry registry, MetricCounters counters, Supplier<String> backend,
-                                    Supplier<? extends Configuration> config) {
+                                    Supplier<String> sslMode, Supplier<? extends Configuration> config) {
         return List.of(
             // Environment
             MetricChart.string("storage_backend", backend),
+            MetricChart.string("storage_ssl_mode", sslMode),
             MetricChart.stringList("active_integrations", VoucherMetrics::activeIntegrations),
             // Configuration shape
             MetricChart.number("loaded_vouchers", registry::voucherCount),

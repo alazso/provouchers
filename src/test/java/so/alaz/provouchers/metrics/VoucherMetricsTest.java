@@ -21,12 +21,13 @@ class VoucherMetricsTest {
         "plugin_version", "server_type", "platform_version");
 
     private final List<MetricChart> charts = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
-        () -> "sqlite", YamlConfiguration::new);
+        () -> "sqlite", () -> "none", YamlConfiguration::new);
 
     @Test
     void reportsEveryChartUnderItsIdAndType() {
         assertThat(charts).extracting(chart -> chart.id + ":" + chart.type).containsExactly(
             "storage_backend:STRING",
+            "storage_ssl_mode:STRING",
             "active_integrations:STRING_LIST",
             "loaded_vouchers:NUMBER",
             "loaded_codes:NUMBER",
@@ -71,7 +72,7 @@ class VoucherMetricsTest {
     void readsTheStashSettingsFromTheConfigurationInEffectAtEachPoll() {
         YamlConfiguration[] current = {new YamlConfiguration()};
         List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
-            () -> "sqlite", () -> current[0]);
+            () -> "sqlite", () -> "none", () -> current[0]);
         assertThat(chart(configured, "stash_overflow").stringSupplier.get()).isEqualTo("drop");
         assertThat(chart(configured, "uses_stash_expiry").boolSupplier.get()).isFalse();
 

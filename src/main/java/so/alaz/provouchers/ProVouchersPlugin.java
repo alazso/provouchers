@@ -68,6 +68,7 @@ import so.alaz.provouchers.placeholder.VoucherPlaceholders;
 import so.alaz.provouchers.redeem.RedeemHandler;
 import so.alaz.provouchers.redeem.RewardExecutor;
 import so.alaz.provouchers.storage.Backend;
+import so.alaz.provouchers.storage.SslMode;
 import so.alaz.provouchers.storage.StorageConfig;
 import so.alaz.provouchers.storage.StorageProvider;
 import so.alaz.provouchers.storage.VoucherStorage;
@@ -164,11 +165,23 @@ public final class ProVouchersPlugin extends JavaPlugin {
             disableWith(reason);
             return;
         }
+        SslMode sslMode = SslMode.PREFER;
+        if (backend != Backend.SQLITE) {
+            try {
+                sslMode = SslMode.fromConfig(getConfig().get("storage.ssl-mode"));
+                StorageConfig.requireValidServer(getConfig().getString("storage.host", "localhost"),
+                    getConfig().getString("storage.database", "provouchers"));
+            } catch (IllegalArgumentException problem) {
+                disableWith(problem.getMessage());
+                return;
+            }
+        }
+        String storageSslMode = backend == Backend.SQLITE ? "none" : sslMode.configName();
         liveSettings.set(LiveSettings.from(getConfig()));
         saveResourceIfMissing("vouchers/example.yml");
         saveResourceIfMissing("codes/example.yml");
 
-        storage = new VoucherStorage(new StorageProvider(buildStorageConfig(backend)));
+        storage = new VoucherStorage(new StorageProvider(buildStorageConfig(backend, sslMode)));
         storage.init().whenComplete((ignored, error) -> {
             if (error != null) {
                 getComponentLogger().error(text("Failed to open ProVouchers storage; duplicate and code "
@@ -266,8 +279,10 @@ public final class ProVouchersPlugin extends JavaPlugin {
         getServer().getOnlinePlayers().forEach(player -> cooldowns.hydrate(player.getUniqueId()));
         // The metrics handle is read live, since metrics start after the command is registered.
         Diagnostics diagnostics = new Diagnostics(this, storage, registry, hooks, messages,
-            () -> backend.name().toLowerCase(Locale.ROOT), () -> metrics, this::comfiConfStatus,
-            this::placeholderStatus, getConfig().getBoolean("metrics.enabled", true));
+            () -> backend.name().toLowerCase(Locale.ROOT)
+                + (backend == Backend.SQLITE ? "" : ", ssl-mode " + storageSslMode),
+            () -> metrics, this::comfiConfStatus, this::placeholderStatus,
+            getConfig().getBoolean("metrics.enabled", true));
         FromhandGui fromhandGui = new FromhandGui(guiManager, configManager, messages, text, getDataFolder());
         MigrationService migrationService = new MigrationService(
             new CrazyVouchersMigrator(getDataFolder(), registry));
@@ -281,7 +296,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             ServicePriority.Normal);
 
         metrics = VoucherMetrics.start(this, registry, counters,
-            () -> backend.name().toLowerCase(Locale.ROOT));
+            () -> backend.name().toLowerCase(Locale.ROOT), () -> storageSslMode);
         ErrorReports.install(metrics != null ? metrics::report : null);
 
         hookComfiConf();
@@ -549,7 +564,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         return new CooldownTiers(tiers);
     }
 
-    private StorageConfig buildStorageConfig(Backend backend) {
+    private StorageConfig buildStorageConfig(Backend backend, SslMode sslMode) {
         if (backend == Backend.SQLITE) {
             return StorageConfig.sqlite(new File(getDataFolder(), SQLITE_FILE).getAbsolutePath());
         }
@@ -560,11 +575,11 @@ public final class ProVouchersPlugin extends JavaPlugin {
         String password = getConfig().getString("storage.password", "");
         int poolSize = getConfig().getInt("storage.pool-size", 10);
         return switch (backend) {
-            case MYSQL -> StorageConfig.mysql(host, port, database, username, password, poolSize,
+            case MYSQL -> StorageConfig.mysql(host, port, database, username, password, sslMode, poolSize,
                 "provouchers-mysql");
-            case MARIADB -> StorageConfig.mariadb(host, port, database, username, password, poolSize,
+            case MARIADB -> StorageConfig.mariadb(host, port, database, username, password, sslMode, poolSize,
                 "provouchers-mariadb");
-            case POSTGRES -> StorageConfig.postgres(host, port, database, username, password, poolSize,
+            case POSTGRES -> StorageConfig.postgres(host, port, database, username, password, sslMode, poolSize,
                 "provouchers-postgres");
             default -> StorageConfig.sqlite(new File(getDataFolder(), SQLITE_FILE).getAbsolutePath());
         };

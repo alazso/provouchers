@@ -17,6 +17,8 @@ import com.comficonf.api.schema.ApplyMode;
 import com.comficonf.api.schema.ConfigSchema;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.storage.StorageConfig;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -103,6 +106,13 @@ final class ConfigYmlProvider implements ConfigProvider {
         if (!"sqlite".equals(proposed.getString("storage.backend", "sqlite"))) {
             requireText(proposed, "storage.host", "Enter the host of the database server.", rules);
             requireText(proposed, "storage.database", "Enter the name of the database.", rules);
+            requireServerName(proposed, "storage.host", StorageConfig::hostProblem, rules);
+            requireServerName(proposed, "storage.database", StorageConfig::databaseProblem, rules);
+            if ("mariadb".equals(proposed.getString("storage.backend", "sqlite"))
+                && "prefer".equals(proposed.getString("storage.ssl-mode", "prefer"))) {
+                rules.warning("storage.ssl-mode", "MariaDB has no prefer mode, so this connection is not "
+                    + "encrypted. Use trust or verify-full to encrypt it.");
+            }
         }
         if (proposed.getLong("stash.rows", MIN_STASH_ROWS) < MIN_STASH_ROWS) {
             rules.warning("stash.rows", "The Stash menu has at least 3 rows, so this shows as 3.");
@@ -164,6 +174,16 @@ final class ConfigYmlProvider implements ConfigProvider {
                 + "effect after a server restart; all other changes are active.", waiting);
         }
         return ApplyResult.applied(newRevision);
+    }
+
+    /** Refuses a non-blank value that {@code problem} rejects, as the plugin refuses it at startup. */
+    private static void requireServerName(ConfigValues proposed, String path,
+                                          Function<String, @Nullable String> problem, ValidationResult.Builder rules) {
+        String value = proposed.getString(path, "");
+        String message = value.isBlank() ? null : problem.apply(value);
+        if (message != null) {
+            rules.error(path, message);
+        }
     }
 
     private static void requireText(ConfigValues proposed, String path, String message,

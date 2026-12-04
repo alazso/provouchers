@@ -323,6 +323,29 @@ class ConfigYmlProviderTest {
     }
 
     @Test
+    void warnsThatPreferLeavesAMariaDbConnectionUnencrypted() throws Exception {
+        ConfigValues values = provider.read().values();
+
+        assertThat(provider.validate(values.with("storage.backend", "mariadb")).warnings())
+            .extracting(ValidationIssue::path).containsExactly("storage.ssl-mode");
+        assertThat(provider.validate(values.with("storage.backend", "mariadb").with("storage.ssl-mode", "trust"))
+            .warnings()).isEmpty();
+        assertThat(provider.validate(values.with("storage.backend", "mysql")).warnings()).isEmpty();
+    }
+
+    @Test
+    void refusesAHostOrDatabaseThePluginRefusesAtStartup() throws Exception {
+        ConfigValues mysql = provider.read().values().with("storage.backend", "mysql");
+
+        assertThat(provider.validate(mysql.with("storage.host", "db.example.net")).isValid()).isTrue();
+        assertThat(provider.validate(mysql.with("storage.host", "(host=db,sslMode=DISABLED),x")
+            .with("storage.database", "provouchers?useSSL=false")).errors())
+            .extracting(ValidationIssue::path).containsExactlyInAnyOrder("storage.host", "storage.database");
+        assertThat(provider.validate(provider.read().values().with("storage.database", "a;b")).isValid())
+            .as("ignored while the backend is sqlite").isTrue();
+    }
+
+    @Test
     void warnsThatOneAndTwoStashRowsShowAsThree() throws Exception {
         ValidationResult result = provider.validate(provider.read().values().with("stash.rows", 2L));
 

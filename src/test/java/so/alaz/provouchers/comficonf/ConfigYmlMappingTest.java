@@ -82,8 +82,11 @@ class ConfigYmlMappingTest {
         assertThat(values.getLong("stash.rows")).isEqualTo(6L);
         assertThat(values.get("storage.password")).isNull();
         assertThat(values.get("stash.expire-after")).isNull();
+        assertThat(values.getString("storage.ssl-mode")).isEqualTo("prefer");
         assertThat(SchemaConformance.problems(MAPPER.schema(), values)).isEmpty();
         assertThat(MAPPER.validate(values).isValid()).isTrue();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("storage.ssl-mode", "verify")))
+            .containsExactly("storage.ssl-mode: not one of the choices");
     }
 
     @Test
@@ -91,6 +94,7 @@ class ConfigYmlMappingTest {
         ConfigValues values = MAPPER.read(Yaml.parse(CONFIG_0_1_0.getBytes(StandardCharsets.UTF_8)));
         assertThat(values.get("locale.default")).isNull();
         assertThat(values.get("stash.enabled")).isNull();
+        assertThat(values.get("storage.ssl-mode")).isNull();
         assertThat(SchemaConformance.problems(MAPPER.schema(), values)).isEmpty();
     }
 

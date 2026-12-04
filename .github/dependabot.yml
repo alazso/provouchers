@@ -34,10 +34,6 @@ updates:
       - dependency-name: "io.papermc.paper:paper-api"
       # Pinned to the WorldEdit version WorldGuard is built against; bumped by hand with WorldGuard.
       - dependency-name: "com.sk89q.worldedit:*"
-      # 4.0.0 defaults sslMode to verify-full; ProVouchers builds JDBC URLs without it, so every plain
-      # connection would fail. Held until config.yml can set the SSL mode.
-      - dependency-name: "org.mariadb.jdbc:mariadb-java-client"
-        update-types: ["version-update:semver-major"]
     groups:
       # compileOnly plugin APIs - low urgency w/ one collective PR.
       integration-apis:
@@ -52,8 +48,11 @@ updates:
           - "com.github.Arcaniax-Development:*"
           - "com.sk89q.worldguard:*"
           - "com.sk89q.worldedit:*"
-      # Runtime-loaded pool and JDBC drivers; bump together.
+      # Runtime-loaded pool and JDBC drivers; bump together. A major version comes as its own PR.
       jdbc:
+        update-types:
+          - "minor"
+          - "patch"
         patterns:
           - "com.zaxxer:*"
           - "org.xerial:*"

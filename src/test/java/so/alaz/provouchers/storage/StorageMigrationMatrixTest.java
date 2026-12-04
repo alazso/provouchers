@@ -27,76 +27,76 @@ class StorageMigrationMatrixTest {
     void mysqlMigratesAndRoundTrips() throws Exception {
         StorageScenario.migrateAndRoundTrip(StorageConfig.mysql(
             MYSQL.getHost(), MYSQL.getFirstMappedPort(), MYSQL.getDatabaseName(),
-            MYSQL.getUsername(), MYSQL.getPassword(), 3, "test-mysql"));
+            MYSQL.getUsername(), MYSQL.getPassword(), SslMode.PREFER, 3, "test-mysql"));
     }
 
     @Test
     void mariadbMigratesAndRoundTrips() throws Exception {
         StorageScenario.migrateAndRoundTrip(StorageConfig.mariadb(
             MARIADB.getHost(), MARIADB.getFirstMappedPort(), MARIADB.getDatabaseName(),
-            MARIADB.getUsername(), MARIADB.getPassword(), 3, "test-mariadb"));
+            MARIADB.getUsername(), MARIADB.getPassword(), SslMode.PREFER, 3, "test-mariadb"));
     }
 
     @Test
     void postgresMigratesAndRoundTrips() throws Exception {
         StorageScenario.migrateAndRoundTrip(StorageConfig.postgres(
             POSTGRES.getHost(), POSTGRES.getFirstMappedPort(), POSTGRES.getDatabaseName(),
-            POSTGRES.getUsername(), POSTGRES.getPassword(), 3, "test-postgres"));
+            POSTGRES.getUsername(), POSTGRES.getPassword(), SslMode.PREFER, 3, "test-postgres"));
     }
 
     @Test
     void mysqlStashDeliversClaimsAndRestoresExactly() throws Exception {
         StashStorageScenario.deliverClaimAndRestore(StorageConfig.mysql(
             MYSQL.getHost(), MYSQL.getFirstMappedPort(), MYSQL.getDatabaseName(),
-            MYSQL.getUsername(), MYSQL.getPassword(), 3, "test-mysql-stash"));
+            MYSQL.getUsername(), MYSQL.getPassword(), SslMode.PREFER, 3, "test-mysql-stash"));
     }
 
     @Test
     void mariadbStashDeliversClaimsAndRestoresExactly() throws Exception {
         StashStorageScenario.deliverClaimAndRestore(StorageConfig.mariadb(
             MARIADB.getHost(), MARIADB.getFirstMappedPort(), MARIADB.getDatabaseName(),
-            MARIADB.getUsername(), MARIADB.getPassword(), 3, "test-mariadb-stash"));
+            MARIADB.getUsername(), MARIADB.getPassword(), SslMode.PREFER, 3, "test-mariadb-stash"));
     }
 
     @Test
     void postgresStashDeliversClaimsAndRestoresExactly() throws Exception {
         StashStorageScenario.deliverClaimAndRestore(StorageConfig.postgres(
             POSTGRES.getHost(), POSTGRES.getFirstMappedPort(), POSTGRES.getDatabaseName(),
-            POSTGRES.getUsername(), POSTGRES.getPassword(), 3, "test-postgres-stash"));
+            POSTGRES.getUsername(), POSTGRES.getPassword(), SslMode.PREFER, 3, "test-postgres-stash"));
     }
 
     @Test
     void mysqlReservesUsesAtomically() throws Exception {
         UseReservationScenario.runShared(StorageConfig.mysql(
             MYSQL.getHost(), MYSQL.getFirstMappedPort(), MYSQL.getDatabaseName(),
-            MYSQL.getUsername(), MYSQL.getPassword(), 3, "test-mysql-uses"));
+            MYSQL.getUsername(), MYSQL.getPassword(), SslMode.PREFER, 3, "test-mysql-uses"));
     }
 
     @Test
     void mariadbReservesUsesAtomically() throws Exception {
         UseReservationScenario.runShared(StorageConfig.mariadb(
             MARIADB.getHost(), MARIADB.getFirstMappedPort(), MARIADB.getDatabaseName(),
-            MARIADB.getUsername(), MARIADB.getPassword(), 3, "test-mariadb-uses"));
+            MARIADB.getUsername(), MARIADB.getPassword(), SslMode.PREFER, 3, "test-mariadb-uses"));
     }
 
     @Test
     void postgresReservesUsesAtomically() throws Exception {
         UseReservationScenario.runShared(StorageConfig.postgres(
             POSTGRES.getHost(), POSTGRES.getFirstMappedPort(), POSTGRES.getDatabaseName(),
-            POSTGRES.getUsername(), POSTGRES.getPassword(), 3, "test-postgres-uses"));
+            POSTGRES.getUsername(), POSTGRES.getPassword(), SslMode.PREFER, 3, "test-postgres-uses"));
     }
 
     @Test
     void postgresFirstUseDuringClearKeepsTotalsConsistent() throws Exception {
         UseReservationScenario.firstUseDuringClearKeepsTotalsConsistent(StorageConfig.postgres(
             POSTGRES.getHost(), POSTGRES.getFirstMappedPort(), POSTGRES.getDatabaseName(),
-            POSTGRES.getUsername(), POSTGRES.getPassword(), 4, "test-postgres-clear-race"));
+            POSTGRES.getUsername(), POSTGRES.getPassword(), SslMode.PREFER, 4, "test-postgres-clear-race"));
     }
 
     @Test
     void postgresFirstUseDuringClearWithoutATotalKeepsTotalsConsistent() throws Exception {
         UseReservationScenario.firstUseDuringClearWithoutATotalKeepsTotalsConsistent(StorageConfig.postgres(
             POSTGRES.getHost(), POSTGRES.getFirstMappedPort(), POSTGRES.getDatabaseName(),
-            POSTGRES.getUsername(), POSTGRES.getPassword(), 4, "test-postgres-clear-race-no-total"));
+            POSTGRES.getUsername(), POSTGRES.getPassword(), SslMode.PREFER, 4, "test-postgres-clear-race-no-total"));
     }
 }
