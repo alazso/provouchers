@@ -10,9 +10,11 @@ import so.alaz.provouchers.platform.ItemBuilder;
 import so.alaz.provouchers.platform.Sounds;
 import so.alaz.provouchers.util.Colors;
 import so.alaz.provouchers.util.Expiry;
+import so.alaz.provouchers.reward.LocationSpec;
 import so.alaz.provouchers.reward.RewardItemPayload;
 import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.reward.DiscordRewardPayload;
+import so.alaz.provouchers.reward.TeleportRewardPayload;
 import so.alaz.provouchers.reward.WebhookSpec;
 import so.alaz.provouchers.voucher.CustomItemRef;
 import so.alaz.provouchers.voucher.DefinedItem;
@@ -26,6 +28,7 @@ import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherEffects;
 import so.alaz.provouchers.voucher.VoucherItem;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -72,6 +75,9 @@ public final class VoucherParser {
         List<RewardSet> randomRewards = parseRandomRewards(section, voucherId);
         validateItemRefs(rewards, randomRewards, definedItems, voucherId);
         validateWebhookRefs(rewards, randomRewards, discordWebhooks, voucherId);
+        Map<String, LocationSpec> locations = parseLocations(section, voucherId);
+        validateLocationRefs(rewards, randomRewards, locations, voucherId);
+        validateOneTeleport(rewards, randomRewards, voucherId);
         int maxUses = parseLimit(section, "max-uses", voucherId);
         int usesPerPlayer = parseLimit(section, "uses-per-player", voucherId);
         // The use-counter column holds 64 characters, so "voucher:" + id must fit in it.
@@ -104,7 +110,8 @@ public final class VoucherParser {
             parseEffects(section, voucherId),
             parseSoulbound(section),
             section.getBoolean("enabled", true),
-            discordWebhooks
+            discordWebhooks,
+            locations
         );
     }
 
@@ -179,6 +186,9 @@ public final class VoucherParser {
         List<RewardSet> randomRewards = parseRandomRewards(section, code);
         validateItemRefs(rewards, randomRewards, definedItems, code);
         validateWebhookRefs(rewards, randomRewards, discordWebhooks, code);
+        Map<String, LocationSpec> locations = parseLocations(section, code);
+        validateLocationRefs(rewards, randomRewards, locations, code);
+        validateOneTeleport(rewards, randomRewards, code);
         return new VoucherCode(
             code,
             section.getBoolean("case-sensitive", false),
@@ -193,7 +203,8 @@ public final class VoucherParser {
             section.getBoolean("has-argument", false),
             section.getBoolean("enabled", true),
             parseEffects(section, code),
-            discordWebhooks
+            discordWebhooks,
+            locations
         );
     }
 
@@ -306,6 +317,106 @@ public final class VoucherParser {
                     + "' references content-only webhook '" + payload.namedRef() + "', so it needs a message");
             }
         }
+    }
+
+    /**
+     * The {@code locations:} map of named places for {@code teleport: @name}, keyed by lower-cased name. Each is
+     * written as {@code "<world> <x> <y> <z> [<yaw> <pitch>]"}, or as a section with {@code world}, {@code x},
+     * {@code y} and {@code z} and an optional {@code yaw} and {@code pitch}.
+     */
+    private static Map<String, LocationSpec> parseLocations(ConfigurationSection section, String id) {
+        if (!section.isSet("locations")) {
+            return Map.of();
+        }
+        ConfigurationSection locations = section.getConfigurationSection("locations");
+        if (locations == null) {
+            throw new VoucherParseException("'" + id + "': locations must be a map of names to places");
+        }
+        Map<String, LocationSpec> result = new LinkedHashMap<>();
+        for (String name : locations.getKeys(false)) {
+            try {
+                ConfigurationSection entry = locations.getConfigurationSection(name);
+                LocationSpec location = entry != null
+                    ? locationSection(entry) : LocationSpec.parse(locations.getString(name, ""));
+                if (location.world().indexOf('%') >= 0 || location.world().indexOf('{') >= 0) {
+                    throw new IllegalArgumentException("the world cannot hold a placeholder here; placeholders work"
+                        + " in the teleport line, such as teleport: %arg% 0 64 0");
+                }
+                result.put(name.toLowerCase(Locale.ROOT), location);
+            } catch (IllegalArgumentException ex) {
+                throw new VoucherParseException("'" + id + "': location '" + name + "': " + ex.getMessage());
+            }
+        }
+        return result;
+    }
+
+    private static LocationSpec locationSection(ConfigurationSection entry) {
+        String world = entry.getString("world");
+        if (world == null || !entry.isSet("x") || !entry.isSet("y") || !entry.isSet("z")) {
+            throw new IllegalArgumentException("needs world, x, y and z");
+        }
+        return new LocationSpec(world,
+            LocationSpec.number("x", numberText(entry.get("x"))),
+            LocationSpec.number("y", numberText(entry.get("y"))),
+            LocationSpec.number("z", numberText(entry.get("z"))),
+            entry.isSet("yaw") ? (float) LocationSpec.number("yaw", numberText(entry.get("yaw"))) : null,
+            entry.isSet("pitch") ? (float) LocationSpec.number("pitch", numberText(entry.get("pitch"))) : null);
+    }
+
+    /** A YAML value as number text; a Double such as {@code 1.0E7} is written out in full. */
+    private static String numberText(@Nullable Object value) {
+        if (value instanceof Double || value instanceof Float) {
+            double number = ((Number) value).doubleValue();
+            return Double.isFinite(number) ? new BigDecimal(value.toString()).toPlainString() : value.toString();
+        }
+        return String.valueOf(value);
+    }
+
+    /** Rejects a {@code teleport: @name} reward whose name is not in the {@code locations:} map. */
+    private static void validateLocationRefs(List<RewardLine> rewards, List<RewardSet> randomRewards,
+                                             Map<String, LocationSpec> locations, String id) {
+        List<RewardLine> all = new ArrayList<>(rewards);
+        for (RewardSet set : randomRewards) {
+            all.addAll(set.rewards());
+        }
+        for (RewardLine line : all) {
+            if (line.type() != RewardType.TELEPORT) {
+                continue;
+            }
+            TeleportRewardPayload payload = TeleportRewardPayload.parse(line.payload());
+            if (payload.kind() == TeleportRewardPayload.Kind.NAMED && !payload.namesAPlaceholder()
+                && !locations.containsKey(payload.target())) {
+                throw new VoucherParseException("'" + id + "': reward '" + line.payload()
+                    + "' references undefined location '" + payload.target() + "'");
+            }
+        }
+    }
+
+    /**
+     * Rejects a file whose redeem could teleport more than once: {@code rewards:} holds at most one teleport, and a
+     * random set holds one only when {@code rewards:} has none.
+     */
+    private static void validateOneTeleport(List<RewardLine> rewards, List<RewardSet> randomRewards, String id) {
+        long always = teleports(rewards);
+        if (always > 1) {
+            throw new VoucherParseException("'" + id + "': rewards hold " + always
+                + " teleport lines, but a redeem can teleport only once");
+        }
+        for (int i = 0; i < randomRewards.size(); i++) {
+            long random = teleports(randomRewards.get(i).rewards());
+            if (random > 1) {
+                throw new VoucherParseException("'" + id + "': random-rewards[" + (i + 1) + "] holds " + random
+                    + " teleport lines, but a redeem can teleport only once");
+            }
+            if (random == 1 && always == 1) {
+                throw new VoucherParseException("'" + id + "': random-rewards[" + (i + 1) + "] holds a teleport line,"
+                    + " but rewards already teleport, and a redeem can teleport only once");
+            }
+        }
+    }
+
+    private static long teleports(List<RewardLine> lines) {
+        return lines.stream().filter(line -> line.type() == RewardType.TELEPORT).count();
     }
 
     /** A use limit: {@code -1} (unlimited, the default) or a positive count. */

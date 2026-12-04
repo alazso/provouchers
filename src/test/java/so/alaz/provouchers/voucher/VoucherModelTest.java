@@ -13,7 +13,7 @@ class VoucherModelTest {
     private static Voucher voucher(String id, long cooldown) {
         return new Voucher(id, id, List.of(), new VoucherItem("PAPER", null, null, false, null, Map.of(), null, false, null, null, false, null),
             List.of(), List.of(), List.of(), Map.of(), false, false, cooldown, -1, -1, null, null,
-            false, true, false, false, null, null, null, true, Map.of());
+            false, true, false, false, null, null, null, true, Map.of(), Map.of());
     }
 
     @Test
@@ -47,7 +47,7 @@ class VoucherModelTest {
     void globalLimitFlag() {
         assertThat(code("x", false).hasGlobalLimit()).isFalse();
         VoucherCode capped = new VoucherCode("y", false, 5, 1, null, null,
-            List.of(), List.of(), List.of(), Map.of(), false, true, null, Map.of());
+            List.of(), List.of(), List.of(), Map.of(), false, true, null, Map.of(), Map.of());
         assertThat(capped.hasGlobalLimit()).isTrue();
     }
 
@@ -90,6 +90,6 @@ class VoucherModelTest {
 
     private static VoucherCode code(String value, boolean caseSensitive) {
         return new VoucherCode(value, caseSensitive, -1, 1, null, null,
-            List.<Map<String, Object>>of(), List.of(), List.of(), Map.of(), false, true, null, Map.of());
+            List.<Map<String, Object>>of(), List.of(), List.of(), Map.of(), false, true, null, Map.of(), Map.of());
     }
 }
