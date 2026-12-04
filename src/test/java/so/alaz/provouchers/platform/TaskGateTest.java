@@ -31,6 +31,50 @@ class TaskGateTest {
     }
 
     @Test
+    void anExitWithNoTaskAdmittedDoesNothing() {
+        TaskGate gate = new TaskGate();
+        gate.exit();
+        assertThat(gate.enter()).isTrue();
+
+        assertThat(gate.close(Duration.ZERO)).isEqualTo(1);
+    }
+
+    @Test
+    void aRefusedEntryIsNeverCountedAsRunning() throws Exception {
+        int refusers = 4;
+        ExecutorService pool = Executors.newFixedThreadPool(refusers);
+        try {
+            for (int round = 0; round < 50; round++) {
+                TaskGate gate = new TaskGate();
+                assertThat(gate.enter()).isTrue();
+                assertThat(gate.close(Duration.ZERO)).isEqualTo(1);
+                AtomicBoolean stop = new AtomicBoolean();
+                AtomicBoolean admitted = new AtomicBoolean();
+                List<Future<?>> runs = new ArrayList<>();
+                for (int i = 0; i < refusers; i++) {
+                    runs.add(pool.submit(() -> {
+                        while (!stop.get()) {
+                            if (gate.enter()) {
+                                admitted.set(true);
+                            }
+                        }
+                    }));
+                }
+                for (int check = 0; check < 200; check++) {
+                    assertThat(gate.close(Duration.ZERO)).isEqualTo(1);
+                }
+                stop.set(true);
+                for (Future<?> run : runs) {
+                    run.get(30, TimeUnit.SECONDS);
+                }
+                assertThat(admitted).isFalse();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void closeWaitsForTheAdmittedTasks() throws Exception {
         TaskGate gate = new TaskGate();
         CountDownLatch finish = new CountDownLatch(1);

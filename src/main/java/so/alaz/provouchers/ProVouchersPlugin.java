@@ -205,7 +205,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
                 getServer().getPluginManager().registerEvents(
                     new StashJoinListener(stashService, scheduler, text, messages), this);
             }
-            scheduler.repeatingAsync(stashService::pruneExpired, 60, 600, TimeUnit.SECONDS);
+            scheduler.repeatingAsync(stashService::pruneExpired, Duration.ofMinutes(1), Duration.ofMinutes(10));
             // The overflow policy is read on every give, so /voucher reload applies a change.
             giveService.overflowPolicy(stashService,
                 () -> "stash".equalsIgnoreCase(getConfig().getString("stash.overflow", "drop")));

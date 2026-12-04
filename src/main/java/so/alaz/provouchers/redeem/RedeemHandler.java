@@ -64,7 +64,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -470,7 +469,7 @@ public final class RedeemHandler {
                     if (retry.start()) {
                         releaseClaim(player, voucher, claim, owner, failedAttempts + 1);
                     }
-                }, delay.toMillis(), TimeUnit.MILLISECONDS);
+                }, delay);
                 return;
             } catch (RuntimeException ex) {
                 // Scheduling fails while the plugin disables.

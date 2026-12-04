@@ -5,6 +5,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -93,15 +94,21 @@ public final class Scheduler {
     }
 
     /**
-     * Runs {@code task} once on an async thread after {@code delay}. Paper cancels it when the plugin
-     * disables, so a task not yet due by then never runs, and scheduling throws while the plugin disables.
+     * Runs {@code task} once on an async thread after {@code delay}, which is passed to Paper in whole
+     * milliseconds. Paper cancels it when the plugin disables, so a task not yet due by then never runs, and
+     * scheduling throws while the plugin disables.
      */
-    public void delayedAsync(Runnable task, long delay, TimeUnit unit) {
-        Bukkit.getAsyncScheduler().runDelayed(plugin, scheduled -> task.run(), delay, unit);
+    public void delayedAsync(Runnable task, Duration delay) {
+        Bukkit.getAsyncScheduler().runDelayed(plugin, scheduled -> task.run(), delay.toMillis(),
+            TimeUnit.MILLISECONDS);
     }
 
-    /** Runs {@code task} on an async thread after {@code delay}, then every {@code period} thereafter. */
-    public void repeatingAsync(Runnable task, long delay, long period, TimeUnit unit) {
-        Bukkit.getAsyncScheduler().runAtFixedRate(plugin, scheduled -> task.run(), delay, period, unit);
+    /**
+     * Runs {@code task} on an async thread after {@code initialDelay}, then every {@code period} thereafter,
+     * both passed to Paper in whole milliseconds.
+     */
+    public void repeatingAsync(Runnable task, Duration initialDelay, Duration period) {
+        Bukkit.getAsyncScheduler().runAtFixedRate(plugin, scheduled -> task.run(), initialDelay.toMillis(),
+            period.toMillis(), TimeUnit.MILLISECONDS);
     }
 }
