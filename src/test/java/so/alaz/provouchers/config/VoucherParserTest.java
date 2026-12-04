@@ -5,12 +5,14 @@ import org.junit.jupiter.api.Test;
 import so.alaz.provouchers.reward.LocationSpec;
 import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.voucher.Voucher;
+import so.alaz.provouchers.voucher.VoucherBundle;
 import so.alaz.provouchers.voucher.VoucherCode;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class VoucherParserTest {
 
@@ -827,5 +829,74 @@ class VoucherParserTest {
             assertThat(VoucherParser.parseCodes(yaml(text), "spring", text).codes()).as(text)
                 .extracting(VoucherCode::code).containsExactly("spring");
         }
+    }
+
+    @Test
+    void parsesABundleOfBareIdsAndIdsWithAmounts() throws Exception {
+        VoucherBundle bundle = VoucherParser.parseBundle(yaml("""
+            display-name: "<gold>Starter Pack"
+            vouchers:
+              - welcome_crate
+              - "crate_key   3"
+              - "08"
+              - vip_trial 2304
+            """), "starter");
+
+        assertThat(bundle.id()).isEqualTo("starter");
+        assertThat(bundle.displayName()).isEqualTo("<gold>Starter Pack");
+        assertThat(bundle.enabled()).isTrue();
+        assertThat(bundle.entries()).containsExactly(
+            new VoucherBundle.Entry("welcome_crate", 1),
+            new VoucherBundle.Entry("crate_key", 3),
+            new VoucherBundle.Entry("08", 1),
+            new VoucherBundle.Entry("vip_trial", 2304));
+    }
+
+    @Test
+    void sumsTheEntriesOfOneVoucherIgnoringCaseIntoTheFirst() throws Exception {
+        VoucherBundle bundle = VoucherParser.parseBundle(yaml("""
+            vouchers: [crate_key 2, welcome_crate, Crate_Key 5]
+            enabled: false
+            display-name: "  "
+            """), "pack");
+
+        assertThat(bundle.entries()).containsExactly(
+            new VoucherBundle.Entry("crate_key", 7), new VoucherBundle.Entry("welcome_crate", 1));
+        assertThat(bundle.enabled()).isFalse();
+        assertThat(bundle.displayName()).isNull();
+    }
+
+    @Test
+    void rejectsABundleWithoutVouchersOrWithABadEntry() {
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("display-name: x"), "pack"))
+            .hasMessage("bundle 'pack': missing required 'vouchers' list");
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers: crate_key"), "pack"))
+            .hasMessageStartingWith("bundle 'pack': vouchers must be a list");
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers: []"), "pack"))
+            .hasMessage("bundle 'pack': vouchers lists no voucher");
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers: [a, '']"), "pack"))
+            .hasMessage("bundle 'pack': vouchers entry 2 is blank");
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers:\n  - a\n  - b: 1\n"), "pack"))
+            .hasMessage("bundle 'pack': vouchers entry 2 is a mapping; write it as text with no colon, such as"
+                + " crate_key 3");
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers: [a, [b, 1]]"), "pack"))
+            .hasMessage("bundle 'pack': vouchers entry 2 is a list; write it as text, such as crate_key 3");
+        for (String entry : List.of("010", "42", "1.50", "0x1A", "yes", "true", "2025-01-01")) {
+            assertThat(catchThrowable(() -> VoucherParser.parseBundle(yaml("vouchers: [a, " + entry + "]"), "pack")))
+                .as(entry)
+                .hasMessage("bundle 'pack': vouchers entry 2 is not text; write it in quotes");
+        }
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers: [a, ~]"), "pack"))
+            .hasMessage("bundle 'pack': vouchers entry 2 is empty");
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers: [a 1 2]"), "pack"))
+            .hasMessageStartingWith("bundle 'pack': vouchers entry 1, 'a 1 2', must be a voucher id");
+        for (String amount : List.of("0", "2305", "-1", "1.5", "three", "99999999999")) {
+            assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers: ['a " + amount + "']"), "pack"))
+                .as(amount)
+                .hasMessage("bundle 'pack': vouchers entry 1, 'a " + amount + "': the amount must be a whole number"
+                    + " from 1 to 2304");
+        }
+        assertThatThrownBy(() -> VoucherParser.parseBundle(yaml("vouchers: [a 2000, A 305]"), "pack"))
+            .hasMessage("bundle 'pack': the entries for 'a' add up to 2305, more than 2304");
     }
 }

@@ -28,6 +28,7 @@ public final class MetricCounters {
     private final LongAdder stashClaims = new LongAdder();
     private final LongAdder stashExpired = new LongAdder();
     private final LongAdder codesGenerated = new LongAdder();
+    private final LongAdder bundleGives = new LongAdder();
     private final Map<RewardType, LongAdder> rewardsGranted = new EnumMap<>(RewardType.class);
     private final LongAdder placeholderRequests = new LongAdder();
     private final Set<String> placeholdersRequested = ConcurrentHashMap.newKeySet();
@@ -82,6 +83,11 @@ public final class MetricCounters {
         codesGenerated.add(count);
     }
 
+    /** Records one bundle given to, or stashed for, one player, however many copies of it. */
+    public void recordBundleGive() {
+        bundleGives.increment();
+    }
+
     /** Records a request for one of ProVouchers' own placeholders, by its name or prefix. */
     public void recordPlaceholderRequest(String name) {
         placeholderRequests.increment();
@@ -127,6 +133,10 @@ public final class MetricCounters {
 
     public long codesGenerated() {
         return codesGenerated.sum();
+    }
+
+    public long bundleGives() {
+        return bundleGives.sum();
     }
 
     public long placeholderRequests() {

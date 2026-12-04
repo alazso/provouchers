@@ -8,6 +8,7 @@ prefix: "<gradient:#FFD700:#FF8A00><b>ProVouchers</b></gradient> <dark_gray>»</
 # ---- Commandofeedback -----------------------------------------------------------
 command:
   unknown-voucher: "{prefix}<red>Onbekende voucher <yellow>{id}</yellow>."     # {id}
+  unknown-bundle: "{prefix}<red>Onbekende bundel <yellow>{id}</yellow>."     # {id}
   give:
     needs-target: "{prefix}<red>Voer dit in het spel uit, of geef vanuit de console een doelspeler op."
     usage: "{prefix}<gray>Gebruik: <yellow>/voucher give <id> [aantal] [speler]</yellow>"
@@ -20,6 +21,17 @@ command:
   stashgive:
     success: "{prefix}<green><yellow>{amount}x</yellow> <gold>{voucher}</gold> in de Stash van <yellow>{target}</yellow> geplaatst."  # {amount} {voucher} {target}
     unknown-target: "{prefix}<red>Geen speler met de naam <yellow>{target}</yellow> heeft deze server bezocht."  # {target}
+  bundle:
+    disabled: "{prefix}<red>Bundel <gold>{bundle}</gold> is uitgeschakeld."  # {bundle}
+    unknown-vouchers: "{prefix}<red>Bundel <gold>{bundle}</gold> bevat vouchers die niet geladen zijn: <yellow>{ids}</yellow>. Er is niets gegeven."  # {bundle} {ids}
+    too-many: "{prefix}<red><yellow>{amount}x</yellow> <gold>{bundle}</gold> zou meer dan {max} van <yellow>{voucher}</yellow> in één keer geven. Er is niets gegeven."  # {amount} {bundle} {max} {voucher}
+    give:
+      usage: "{prefix}<gray>Gebruik: <yellow>/voucher bundle give <bundel> [aantal] [speler]</yellow>"
+      success: "{prefix}<green><yellow>{amount}x</yellow> bundel <gold>{bundle}</gold> gegeven aan <yellow>{target}</yellow>."  # {amount} {bundle} {target}
+    giveall:
+      success: "{prefix}<green><yellow>{amount}x</yellow> bundel <gold>{bundle}</gold> gegeven aan <yellow>{count}</yellow> speler(s)."  # {amount} {bundle} {count}
+    stash:
+      success: "{prefix}<green><yellow>{amount}x</yellow> bundel <gold>{bundle}</gold> in de Stash van <yellow>{target}</yellow> geplaatst."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Alleen spelers kunnen de Stash openen."
   redeem:
@@ -30,11 +42,12 @@ command:
     heading: "{prefix}<gold>Geladen inhoud"
     vouchers: "<gray>  Vouchers (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     codes: "<gray>  Codes: <yellow>{count}</yellow>"                 # {count}
+    bundles: "<gray>  Bundels (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     none: "<dark_gray>geen"
   reload:
-    success: "{prefix}<green><yellow>{vouchers}</yellow> voucher(s) en <yellow>{codes}</yellow> code(s) opnieuw geladen."  # {vouchers} {codes}
+    success: "{prefix}<green><yellow>{vouchers}</yellow> voucher(s), <yellow>{codes}</yellow> code(s) en <yellow>{bundles}</yellow> bundel(s) opnieuw geladen."  # {vouchers} {codes} {bundles}
     one-success: "{prefix}<green><gold>{id}</gold> opnieuw geladen vanaf schijf."     # {id}
-    unknown-file: "{prefix}<red>Geen voucher- of codebestand met de naam <gold>{id}</gold>."  # {id}
+    unknown-file: "{prefix}<red>Geen voucher-, code- of bundelbestand met de naam <gold>{id}</gold>."  # {id}
     errors: "{prefix}<red>Opnieuw geladen met <yellow>{errors}</yellow> fout(en):"   # {errors}
     error-line: "<red>  - <gray>{error}"                            # {error}
   resetuses:
@@ -79,9 +92,10 @@ command:
       give: "Geef een voucher aan een speler"
       giveall: "Geef een voucher aan alle online spelers"
       stashgive: "Plaats een voucher in de Stash van een speler"
+      bundle: "Geef een voucherbundel, of plaats er een in de Stash van een speler"
       redeem: "Wissel een code in"
       preview: "Blader door vouchers in een menu"
-      list: "Toon geladen vouchers en codes"
+      list: "Toon geladen vouchers, codes en bundels"
       reload: "Herlaad alles, of één bestand op id"
       resetuses: "Reset geregistreerde gebruiken van een voucher of code"
       fromhand: "Leg het vastgehouden item vast als nieuwe voucher"

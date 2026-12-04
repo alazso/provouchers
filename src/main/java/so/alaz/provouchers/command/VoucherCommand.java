@@ -4,6 +4,7 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -14,6 +15,7 @@ import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
 import io.papermc.paper.command.brigadier.argument.resolvers.selector.PlayerSelectorArgumentResolver;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -26,6 +28,8 @@ import so.alaz.provouchers.config.ConfigManager;
 import so.alaz.provouchers.migrate.MigrationReport;
 import so.alaz.provouchers.migrate.MigrationService;
 import so.alaz.provouchers.migrate.Migrator;
+import so.alaz.provouchers.give.BundlePlan;
+import so.alaz.provouchers.give.BundleService;
 import so.alaz.provouchers.give.VoucherGiveService;
 import so.alaz.provouchers.gui.FromhandGui;
 import so.alaz.provouchers.gui.PreviewGui;
@@ -38,6 +42,7 @@ import so.alaz.provouchers.stash.StashService;
 import so.alaz.provouchers.stash.StashSource;
 import so.alaz.provouchers.storage.VoucherStorage;
 import so.alaz.provouchers.voucher.Voucher;
+import so.alaz.provouchers.voucher.VoucherBundle;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
@@ -60,9 +65,11 @@ import java.util.stream.Stream;
  */
 public final class VoucherCommand {
 
-    private static final int MAX_AMOUNT = 2304;
+    private static final int MAX_AMOUNT = VoucherBundle.MAX_AMOUNT;
 
     private static final List<String> AMOUNT_SUGGESTIONS = List.of("1", "16", "32", "64");
+
+    private static final List<String> BUNDLE_AMOUNT_SUGGESTIONS = List.of("1", "2", "5", "10");
 
     private static final String PERM_GIVE = "provouchers.give";
     private static final String PERM_GIVEALL = "provouchers.giveall";
@@ -83,8 +90,12 @@ public final class VoucherCommand {
     /** How many codes of a new batch {@code /voucher gencodes} lists in chat. */
     private static final int SHOWN_CODES = 10;
 
-    /** A subcommand's help metadata. */
-    private record Sub(String name, String usage, @Nullable String permission) {
+    /** A subcommand's help metadata: the line shows to a sender holding any of {@code permissions}, or to all. */
+    private record Sub(String name, String usage, List<String> permissions) {
+
+        Sub(String name, String usage, String permission) {
+            this(name, usage, List.of(permission));
+        }
     }
 
     /**
@@ -95,6 +106,7 @@ public final class VoucherCommand {
         new Sub("give", "give <id> [amount] [player]", PERM_GIVE),
         new Sub("giveall", "giveall <id> [amount] [permission]", PERM_GIVEALL),
         new Sub("stashgive", "stashgive <player> <id> [amount] [argument]", PERM_STASHGIVE),
+        new Sub("bundle", "bundle <give|giveall|stash> ...", List.of(PERM_GIVE, PERM_GIVEALL, PERM_STASHGIVE)),
         new Sub("redeem", "redeem <code> [argument]", PERM_REDEEM),
         new Sub("preview", "preview [id]", PERM_PREVIEW),
         new Sub("list", "list", PERM_LIST),
@@ -104,7 +116,7 @@ public final class VoucherCommand {
         new Sub("gencodes", "gencodes <batch> <amount> [template]", PERM_GENCODES),
         new Sub("import", "import <source>", PERM_IMPORT),
         new Sub("doctor", "doctor", PERM_DOCTOR),
-        new Sub("help", "help", null));
+        new Sub("help", "help", List.of()));
 
     /** The subcommand names the help listing shows, in display order. */
     static List<String> helpNames() {
@@ -124,6 +136,7 @@ public final class VoucherCommand {
     private final FromhandGui fromhandGui;
     private final MigrationService migrationService;
     private final StashService stashService;
+    private final BundleService bundles;
     private final CodeBatches codeBatches;
     /** Runs after {@code /voucher reload} re-read config.yml. */
     private final BooleanSupplier configReloaded;
@@ -144,6 +157,7 @@ public final class VoucherCommand {
         FromhandGui fromhandGui,
         MigrationService migrationService,
         StashService stashService,
+        BundleService bundles,
         CodeBatches codeBatches,
         BooleanSupplier configReloaded
     ) {
@@ -160,6 +174,7 @@ public final class VoucherCommand {
         this.fromhandGui = fromhandGui;
         this.migrationService = migrationService;
         this.stashService = stashService;
+        this.bundles = bundles;
         this.codeBatches = codeBatches;
         this.configReloaded = configReloaded;
     }
@@ -178,6 +193,7 @@ public final class VoucherCommand {
             .then(giveTree())
             .then(giveAllTree())
             .then(stashGiveTree())
+            .then(bundleTree())
             .then(redeemTree())
             .then(Commands.literal("preview").requires(perm(PERM_PREVIEW))
                 .executes(run(ctx -> preview(ctx.getSource())))
@@ -259,25 +275,191 @@ public final class VoucherCommand {
             reply(source, messages.get(viewer, "command.unknown-voucher", "id", id));
             return;
         }
+        StashTarget target = stashTarget(ctx);
+        if (target == null) {
+            return;
+        }
+        stashService.stash(target.id(), voucher.id(), amount, argument, StashSource.ADMIN);
+        reply(source, messages.get(viewer, "command.stashgive.success",
+            "amount", amount, "voucher", voucher.id(), "target", target.name()));
+    }
+
+    /** A player named by a Stash command, with their name as the server knows it. */
+    private record StashTarget(UUID id, String name) {
+    }
+
+    /**
+     * Resolves the {@code target} argument to an online player, else to a cached offline player. Tells the sender
+     * when no player by that name has joined, and returns {@code null}.
+     */
+    @Nullable
+    private StashTarget stashTarget(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
         String name = StringArgumentType.getString(ctx, "target");
         Player online = source.getSender().getServer().getPlayerExact(name);
-        UUID targetId;
-        String targetName;
         if (online != null) {
-            targetId = online.getUniqueId();
-            targetName = online.getName();
-        } else {
-            OfflinePlayer cached = source.getSender().getServer().getOfflinePlayerIfCached(name);
-            if (cached == null || cached.getName() == null) {
-                reply(source, messages.get(viewer, "command.stashgive.unknown-target", "target", name));
+            return new StashTarget(online.getUniqueId(), online.getName());
+        }
+        OfflinePlayer cached = source.getSender().getServer().getOfflinePlayerIfCached(name);
+        if (cached == null || cached.getName() == null) {
+            reply(source, messages.get(asPlayer(source), "command.stashgive.unknown-target", "target", name));
+            return null;
+        }
+        return new StashTarget(cached.getUniqueId(), cached.getName());
+    }
+
+    private LiteralArgumentBuilder<CommandSourceStack> bundleTree() {
+        return Commands.literal("bundle")
+            .requires(source -> {
+                CommandSender sender = source.getSender();
+                return sender.hasPermission(PERM_GIVE) || sender.hasPermission(PERM_GIVEALL)
+                    || sender.hasPermission(PERM_STASHGIVE);
+            })
+            .then(Commands.literal("give").requires(perm(PERM_GIVE))
+                .then(bundleArgument()
+                    .executes(run(ctx -> bundleGive(ctx, 1, false)))
+                    .then(bundleAmountArgument()
+                        .executes(run(ctx -> bundleGive(ctx, IntegerArgumentType.getInteger(ctx, "amount"), false)))
+                        .then(Commands.argument("target", ArgumentTypes.player())
+                            .executes(run(ctx ->
+                                bundleGive(ctx, IntegerArgumentType.getInteger(ctx, "amount"), true)))))))
+            .then(Commands.literal("giveall").requires(perm(PERM_GIVEALL))
+                .then(bundleArgument()
+                    .executes(run(ctx -> bundleGiveAll(ctx, 1, false)))
+                    .then(bundleAmountArgument()
+                        .executes(run(ctx ->
+                            bundleGiveAll(ctx, IntegerArgumentType.getInteger(ctx, "amount"), false)))
+                        .then(Commands.argument("permission", StringArgumentType.word())
+                            .executes(run(ctx ->
+                                bundleGiveAll(ctx, IntegerArgumentType.getInteger(ctx, "amount"), true)))))))
+            .then(Commands.literal("stash").requires(perm(PERM_STASHGIVE))
+                .then(Commands.argument("target", StringArgumentType.word())
+                    .suggests((ctx, builder) -> suggest(builder, onlineNames(ctx)))
+                    .then(bundleArgument()
+                        .executes(run(ctx -> bundleStash(ctx, 1)))
+                        .then(bundleAmountArgument()
+                            .executes(run(ctx -> bundleStash(ctx, IntegerArgumentType.getInteger(ctx, "amount"))))))));
+    }
+
+    private RequiredArgumentBuilder<CommandSourceStack, String> bundleArgument() {
+        return Commands.argument("bundle", StringArgumentType.word())
+            .suggests((ctx, builder) -> suggest(builder, registry.bundleIds()));
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, Integer> bundleAmountArgument() {
+        return Commands.argument("amount", IntegerArgumentType.integer(1, MAX_AMOUNT))
+            .suggests((ctx, builder) -> suggest(builder, BUNDLE_AMOUNT_SUGGESTIONS));
+    }
+
+    /**
+     * Plans the bundle the {@code bundle} argument names, given {@code times} over. Tells the sender and returns
+     * {@code null} when the bundle is unknown or disabled, lists a voucher that is not loaded, or would give more
+     * of one voucher than {@link #MAX_AMOUNT}, so a bundle is never given in part.
+     */
+    @Nullable
+    private BundlePlan bundlePlan(CommandContext<CommandSourceStack> ctx, int times) {
+        CommandSourceStack source = ctx.getSource();
+        Player viewer = asPlayer(source);
+        String id = StringArgumentType.getString(ctx, "bundle");
+        VoucherBundle bundle = registry.getBundle(id).orElse(null);
+        if (bundle == null) {
+            reply(source, messages.get(viewer, "command.unknown-bundle", "id", id));
+            return null;
+        }
+        if (!bundle.enabled()) {
+            reply(source, messages.get(viewer, "command.bundle.disabled", "bundle", bundleName(bundle)));
+            return null;
+        }
+        BundlePlan plan = bundles.plan(bundle, times);
+        if (!plan.unknownIds().isEmpty()) {
+            reply(source, messages.get(viewer, "command.bundle.unknown-vouchers", "bundle", bundleName(bundle),
+                "ids", MiniMessage.miniMessage().escapeTags(String.join(", ", plan.unknownIds()))));
+            return null;
+        }
+        VoucherBundle.Entry overLimit = plan.overLimit();
+        if (overLimit != null) {
+            reply(source, messages.get(viewer, "command.bundle.too-many", "bundle", bundleName(bundle),
+                "amount", times, "voucher", MiniMessage.miniMessage().escapeTags(overLimit.voucherId()),
+                "max", MAX_AMOUNT));
+            return null;
+        }
+        return plan;
+    }
+
+    /** The bundle's display name as plain text, or else its id, with MiniMessage tags escaped. */
+    private String bundleName(VoucherBundle bundle) {
+        String name = bundle.displayName() == null ? bundle.id() : text.plain(bundle.displayName(), null);
+        return MiniMessage.miniMessage().escapeTags(name);
+    }
+
+    private void bundleGive(CommandContext<CommandSourceStack> ctx, int times, boolean hasTarget) {
+        CommandSourceStack source = ctx.getSource();
+        Player viewer = asPlayer(source);
+        BundlePlan plan = bundlePlan(ctx, times);
+        if (plan == null) {
+            return;
+        }
+        Player target;
+        if (!hasTarget) {
+            target = viewer;
+            if (target == null) {
+                reply(source, messages.get(viewer, "command.give.needs-target"));
+                reply(source, messages.get(viewer, "command.bundle.give.usage"));
                 return;
             }
-            targetId = cached.getUniqueId();
-            targetName = cached.getName();
+        } else {
+            target = firstTarget(ctx);
+            if (target == null) {
+                reply(source, messages.get(viewer, "command.give.no-target"));
+                return;
+            }
         }
-        stashService.stash(targetId, voucher.id(), amount, argument, StashSource.ADMIN);
-        reply(source, messages.get(viewer, "command.stashgive.success",
-            "amount", amount, "voucher", voucher.id(), "target", targetName));
+        bundles.give(target, plan);
+        reply(source, messages.get(viewer, "command.bundle.give.success",
+            "amount", times, "bundle", bundleName(plan.bundle()), "target", target.getName()));
+    }
+
+    /** Gives a bundle to every online player, or only those holding {@code permission} when one is set. */
+    private void bundleGiveAll(CommandContext<CommandSourceStack> ctx, int times, boolean hasPermission) {
+        CommandSourceStack source = ctx.getSource();
+        Player viewer = asPlayer(source);
+        BundlePlan plan = bundlePlan(ctx, times);
+        if (plan == null) {
+            return;
+        }
+        String permission = hasPermission ? StringArgumentType.getString(ctx, "permission") : null;
+        int count = 0;
+        for (Player online : source.getSender().getServer().getOnlinePlayers()) {
+            if (permission != null && !online.hasPermission(permission)) {
+                continue;
+            }
+            bundles.give(online, plan);
+            count++;
+        }
+        if (count == 0) {
+            reply(source, messages.get(viewer, permission != null
+                ? "command.giveall.none-matched" : "command.giveall.none-online"));
+            return;
+        }
+        reply(source, messages.get(viewer, "command.bundle.giveall.success",
+            "amount", times, "bundle", bundleName(plan.bundle()), "count", count));
+    }
+
+    /** Queues a bundle's vouchers in the target's Stash, resolving the target as {@code stashgive} does. */
+    private void bundleStash(CommandContext<CommandSourceStack> ctx, int times) {
+        CommandSourceStack source = ctx.getSource();
+        Player viewer = asPlayer(source);
+        BundlePlan plan = bundlePlan(ctx, times);
+        if (plan == null) {
+            return;
+        }
+        StashTarget target = stashTarget(ctx);
+        if (target == null) {
+            return;
+        }
+        bundles.stash(target.id(), plan, StashSource.ADMIN);
+        reply(source, messages.get(viewer, "command.bundle.stash.success",
+            "amount", times, "bundle", bundleName(plan.bundle()), "target", target.name()));
     }
 
     private static List<String> onlineNames(CommandContext<CommandSourceStack> ctx) {
@@ -312,7 +494,7 @@ public final class VoucherCommand {
         Player viewer = asPlayer(source);
         reply(source, messages.get(viewer, "command.help.heading"));
         for (Sub sub : HELP) {
-            if (sub.permission() == null || sender.hasPermission(sub.permission())) {
+            if (sub.permissions().isEmpty() || sub.permissions().stream().anyMatch(sender::hasPermission)) {
                 reply(source, helpLine(viewer, sub));
             }
         }
@@ -430,6 +612,11 @@ public final class VoucherCommand {
         reply(source, messages.get(viewer, "command.list.heading"));
         reply(source, messages.get(viewer, "command.list.vouchers", "count", ids.size(), "ids", idsList));
         reply(source, messages.get(viewer, "command.list.codes", "count", registry.codeCount()));
+        List<String> bundleIds = registry.bundleIds();
+        String bundleList = bundleIds.isEmpty()
+            ? messages.get(viewer, "command.list.none")
+            : "<yellow>" + String.join("<gray>, <yellow>", bundleIds);
+        reply(source, messages.get(viewer, "command.list.bundles", "count", bundleIds.size(), "ids", bundleList));
     }
 
     private void reloadAll(CommandSourceStack source) {
@@ -443,13 +630,14 @@ public final class VoucherCommand {
         errors.addAll(configManager.reload());
         if (errors.isEmpty()) {
             reply(source, messages.get(viewer, "command.reload.success",
-                "vouchers", registry.voucherCount(), "codes", registry.codeCount()));
+                "vouchers", registry.voucherCount(), "codes", registry.codeCount(),
+                "bundles", registry.bundleCount()));
             return;
         }
         reportReloadErrors(source, viewer, errors);
     }
 
-    /** Reloads only the voucher and/or code file named {@code id}. */
+    /** Reloads only the voucher, code and/or bundle file named {@code id}. */
     private void reloadOne(CommandSourceStack source, String id) {
         Player viewer = asPlayer(source);
         List<String> errors = configManager.reloadOne(id);
@@ -723,9 +911,10 @@ public final class VoucherCommand {
         return source -> source.getSender().hasPermission(node);
     }
 
-    /** The ids of the loaded voucher and code files, sorted, each once. */
+    /** The ids of the loaded voucher, code and bundle files, sorted, each once. */
     private List<String> fileIds() {
-        return Stream.concat(registry.voucherIds().stream(), registry.codeFileIds().stream())
+        return Stream.of(registry.voucherIds(), registry.codeFileIds(), registry.bundleIds())
+            .flatMap(List::stream)
             .distinct().sorted().toList();
     }
 

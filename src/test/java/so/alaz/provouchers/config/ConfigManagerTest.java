@@ -7,6 +7,7 @@ import so.alaz.provouchers.condition.ConditionRegistry;
 import so.alaz.provouchers.hook.HookRegistry;
 import so.alaz.provouchers.platform.Text;
 import so.alaz.provouchers.voucher.ItemResolver;
+import so.alaz.provouchers.voucher.VoucherBundle;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.nio.file.Files;
@@ -498,5 +499,62 @@ class ConfigManagerTest {
             "promo.yml: code 'SUMMER' is also in promo.old.yml; the one in promo.yml is used");
         assertThat(registry.codeFile("summer")).isEqualTo("promo");
         assertThat(registry.codeFileName("promo")).isEqualTo("promo.yml");
+    }
+
+    @Test
+    void loadsBundlesAfterTheVouchersAndReportsTheVouchersThatAreNotLoaded() throws Exception {
+        Files.writeString(vouchers.resolve("crate_key.yml"), "item:\n  material: PAPER\n");
+        Path bundles = Files.createDirectories(data.resolve("bundles"));
+        Files.writeString(bundles.resolve("starter.yml"),
+            "display-name: Starter\nvouchers: [crate_key 3, missing, gone 2]\n");
+        Files.writeString(bundles.resolve("vip.yml"), "vouchers: [Crate_Key]\n");
+        Files.writeString(bundles.resolve("broken.yml"), "vouchers: []\n");
+        Files.writeString(bundles.resolve(".hidden.yml"), "vouchers: [\n");
+
+        assertThat(manager.reload()).containsExactly(
+            "broken.yml: bundle 'broken': vouchers lists no voucher",
+            "starter.yml: bundle 'starter' lists vouchers that are not loaded: missing, gone; /voucher bundle"
+                + " refuses to give it until they load");
+        assertThat(registry.bundleIds()).containsExactly("starter", "vip");
+        assertThat(registry.bundleCount()).isEqualTo(2);
+        assertThat(registry.getBundle("STARTER")).get()
+            .extracting(VoucherBundle::displayName).isEqualTo("Starter");
+        assertThat(registry.voucherIds()).containsExactly("crate_key");
+    }
+
+    @Test
+    void reloadsOneBundleByIdAndKeepsTheLoadedOneWhenTheFileBreaks() throws Exception {
+        Path bundles = Files.createDirectories(data.resolve("bundles"));
+        Files.writeString(bundles.resolve("starter.yml"), "vouchers: [crate_key]\n");
+        assertThat(manager.reload()).hasSize(1);
+
+        Files.writeString(vouchers.resolve("crate_key.yml"), "item:\n  material: PAPER\n");
+        Files.writeString(bundles.resolve("starter.yml"), "vouchers: [crate_key 2]\n");
+        assertThat(manager.reloadOne("crate_key")).isEmpty();
+        assertThat(manager.reloadOne("Starter")).isEmpty();
+        assertThat(registry.getBundle("starter")).get().extracting(VoucherBundle::entries)
+            .isEqualTo(List.of(new VoucherBundle.Entry("crate_key", 2)));
+
+        Files.writeString(bundles.resolve("starter.yml"), "vouchers: [crate_key 0]\n");
+        assertThat(manager.reloadOne("starter")).containsExactly(
+            "starter.yml: bundle 'starter': vouchers entry 1, 'crate_key 0': the amount must be a whole number"
+                + " from 1 to 2304");
+        assertThat(registry.getBundle("starter")).get().extracting(VoucherBundle::entries)
+            .isEqualTo(List.of(new VoucherBundle.Entry("crate_key", 2)));
+        assertThat(manager.reloadCodeFile("starter")).isNull();
+        assertThat(manager.reloadOne("nothing")).isNull();
+    }
+
+    @Test
+    void aFullReloadDropsABundleWhoseFileIsGone() throws Exception {
+        Path bundles = Files.createDirectories(data.resolve("bundles"));
+        Files.writeString(vouchers.resolve("crate_key.yml"), "item:\n  material: PAPER\n");
+        Files.writeString(bundles.resolve("starter.yml"), "vouchers: [crate_key]\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.delete(bundles.resolve("starter.yml"));
+
+        assertThat(manager.reload()).isEmpty();
+        assertThat(registry.bundleIds()).isEmpty();
     }
 }

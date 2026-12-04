@@ -8,6 +8,7 @@ prefix: "<gradient:#FFD700:#FF8A00><b>ProVouchers</b></gradient> <dark_gray>»</
 # ---- Kommando-feedback ---------------------------------------------------------
 command:
   unknown-voucher: "{prefix}<red>Ukendt voucher <yellow>{id}</yellow>."     # {id}
+  unknown-bundle: "{prefix}<red>Ukendt pakke <yellow>{id}</yellow>."     # {id}
   give:
     needs-target: "{prefix}<red>Kør denne kommando i spillet, eller angiv en målspiller fra konsollen."
     usage: "{prefix}<gray>Brug: <yellow>/voucher give <id> [antal] [spiller]</yellow>"
@@ -20,6 +21,17 @@ command:
   stashgive:
     success: "{prefix}<green>Lagde <yellow>{amount}x</yellow> <gold>{voucher}</gold> i <yellow>{target}</yellow>s Stash."  # {amount} {voucher} {target}
     unknown-target: "{prefix}<red>Ingen spiller ved navn <yellow>{target}</yellow> har været på denne server."  # {target}
+  bundle:
+    disabled: "{prefix}<red>Pakken <gold>{bundle}</gold> er slået fra."  # {bundle}
+    unknown-vouchers: "{prefix}<red>Pakken <gold>{bundle}</gold> indeholder vouchers, der ikke er indlæst: <yellow>{ids}</yellow>. Intet blev givet."  # {bundle} {ids}
+    too-many: "{prefix}<red><yellow>{amount}x</yellow> <gold>{bundle}</gold> ville give mere end {max} af <yellow>{voucher}</yellow> på én gang. Intet blev givet."  # {amount} {bundle} {max} {voucher}
+    give:
+      usage: "{prefix}<gray>Brug: <yellow>/voucher bundle give <pakke> [antal] [spiller]</yellow>"
+      success: "{prefix}<green>Gav <yellow>{amount}x</yellow> pakken <gold>{bundle}</gold> til <yellow>{target}</yellow>."  # {amount} {bundle} {target}
+    giveall:
+      success: "{prefix}<green>Gav <yellow>{amount}x</yellow> pakken <gold>{bundle}</gold> til <yellow>{count}</yellow> spiller(e)."  # {amount} {bundle} {count}
+    stash:
+      success: "{prefix}<green>Lagde <yellow>{amount}x</yellow> pakken <gold>{bundle}</gold> i <yellow>{target}</yellow>s Stash."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Kun spillere kan åbne deres Stash."
   redeem:
@@ -30,11 +42,12 @@ command:
     heading: "{prefix}<gold>Indlæst indhold"
     vouchers: "<gray>  Vouchers (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     codes: "<gray>  Koder: <yellow>{count}</yellow>"                 # {count}
+    bundles: "<gray>  Pakker (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     none: "<dark_gray>ingen"
   reload:
-    success: "{prefix}<green>Genindlæste <yellow>{vouchers}</yellow> voucher(e) og <yellow>{codes}</yellow> kode(r)."  # {vouchers} {codes}
+    success: "{prefix}<green>Genindlæste <yellow>{vouchers}</yellow> voucher(e), <yellow>{codes}</yellow> kode(r) og <yellow>{bundles}</yellow> pakke(r)."  # {vouchers} {codes} {bundles}
     one-success: "{prefix}<green>Genindlæste <gold>{id}</gold> fra disken."        # {id}
-    unknown-file: "{prefix}<red>Ingen voucher- eller kodefil med navnet <gold>{id}</gold>."  # {id}
+    unknown-file: "{prefix}<red>Ingen voucher-, kode- eller pakkefil med navnet <gold>{id}</gold>."  # {id}
     errors: "{prefix}<red>Genindlæst med <yellow>{errors}</yellow> fejl:"   # {errors}
     error-line: "<red>  - <gray>{error}"                            # {error}
   resetuses:
@@ -79,9 +92,10 @@ command:
       give: "Giv en voucher til en spiller"
       giveall: "Giv en voucher til alle online spillere"
       stashgive: "Læg en voucher i en spillers Stash"
+      bundle: "Giv en voucher-pakke, eller læg en i en spillers Stash"
       redeem: "Indløs en kode"
       preview: "Gennemse vouchers i en menu"
-      list: "Vis indlæste vouchers og koder"
+      list: "Vis indlæste vouchers, koder og pakker"
       reload: "Genindlæs alt, eller én fil efter id"
       resetuses: "Nulstil registrerede anvendelser for en voucher eller kode"
       fromhand: "Indfang den holdte genstand som en ny voucher"

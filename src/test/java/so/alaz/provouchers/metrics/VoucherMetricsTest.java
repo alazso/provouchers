@@ -61,7 +61,9 @@ class VoucherMetricsTest {
             "codes_generated:COUNTER",
             "placeholder_backends:STRING_LIST",
             "placeholder_requests:COUNTER",
-            "placeholders_requested:STRING_LIST");
+            "placeholders_requested:STRING_LIST",
+            "loaded_bundles:NUMBER",
+            "bundle_gives:COUNTER");
     }
 
     @Test

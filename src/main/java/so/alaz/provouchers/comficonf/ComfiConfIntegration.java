@@ -39,7 +39,7 @@ public final class ComfiConfIntegration implements ComfiConfHook {
         ConfigResource resource = ConfigResource.builder(RESOURCE_ID)
             .displayName("ProVouchers settings")
             .description("config.yml of ProVouchers: command aliases, language, storage, anti-dupe, redeeming, "
-                + "the Stash and metrics. Vouchers and codes stay in their own files.")
+                + "the Stash and metrics. Vouchers, codes and bundles stay in their own files.")
             .provider(new ConfigYmlProvider(configFile, backupDirectory, plugin.getLogger(), reload))
             .callbackThread(CallbackThread.WORKER)
             .build();

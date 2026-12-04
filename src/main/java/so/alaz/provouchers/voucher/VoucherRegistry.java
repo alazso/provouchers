@@ -13,9 +13,9 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The in-memory store of loaded vouchers and codes. Lookups are case-insensitive
- * for voucher ids; codes honour their own case-sensitivity flag. A full reload
- * replaces every voucher and code in one step through {@link #replaceWith}, so a
+ * The in-memory store of loaded vouchers, codes and bundles. Lookups are case-insensitive
+ * for voucher and bundle ids; codes honour their own case-sensitivity flag. A full reload
+ * replaces every voucher, code and bundle in one step through {@link #replaceWith}, so a
  * lookup from any thread sees either the old set or the new one, never a partial one.
  *
  * <p>Each code remembers the code file that registered it, so reloading one file through
@@ -34,22 +34,23 @@ public final class VoucherRegistry {
     }
 
     /**
-     * One complete set of vouchers and codes; replaced as a whole on a full reload. {@code codeFiles} maps a code
-     * key to the file whose code answers to it, {@code files} maps a file id to the codes it lists, and
+     * One complete set of vouchers, codes and bundles; replaced as a whole on a full reload. {@code codeFiles} maps a
+     * code key to the file whose code answers to it, {@code files} maps a file id to the codes it lists, and
      * {@code unusual} holds the codes whose text is not all ASCII, which a lookup cannot find by key alone.
      */
     private record Contents(Map<String, Voucher> vouchers, Map<String, VoucherCode> codes,
                             Map<String, String> codeFiles, Map<String, FileCodes> files,
-                            Map<String, VoucherCode> unusual) {
+                            Map<String, VoucherCode> unusual, Map<String, VoucherBundle> bundles) {
 
         Contents() {
             this(new ConcurrentHashMap<>(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>(),
-                new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+                new ConcurrentHashMap<>(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
         }
 
         Contents copy() {
             return new Contents(new ConcurrentHashMap<>(vouchers), new ConcurrentHashMap<>(codes),
-                new ConcurrentHashMap<>(codeFiles), new ConcurrentHashMap<>(files), new ConcurrentHashMap<>(unusual));
+                new ConcurrentHashMap<>(codeFiles), new ConcurrentHashMap<>(files), new ConcurrentHashMap<>(unusual),
+                new ConcurrentHashMap<>(bundles));
         }
     }
 
@@ -58,6 +59,11 @@ public final class VoucherRegistry {
     /** Registers a voucher, replacing any existing voucher with the same id. */
     public synchronized void register(Voucher voucher) {
         contents.vouchers().put(voucher.id().toLowerCase(Locale.ROOT), voucher);
+    }
+
+    /** Registers a bundle, replacing any existing bundle with the same id, ignoring case. */
+    public synchronized void register(VoucherBundle bundle) {
+        contents.bundles().put(bundle.id().toLowerCase(Locale.ROOT), bundle);
     }
 
     /** Registers a code that belongs to no file, replacing any existing code with the same key. */
@@ -154,6 +160,10 @@ public final class VoucherRegistry {
         return Optional.ofNullable(contents.vouchers().get(id.toLowerCase(Locale.ROOT)));
     }
 
+    public Optional<VoucherBundle> getBundle(String id) {
+        return Optional.ofNullable(contents.bundles().get(id.toLowerCase(Locale.ROOT)));
+    }
+
     /**
      * The code matching this typed input, honouring per-code case-sensitivity. An input of ASCII characters is
      * looked up by key and then compared with the codes that are not all ASCII; any other input is compared with
@@ -185,6 +195,11 @@ public final class VoucherRegistry {
     /** All loaded voucher ids, sorted. */
     public List<String> voucherIds() {
         return contents.vouchers().values().stream().map(Voucher::id).sorted().toList();
+    }
+
+    /** All loaded bundle ids, sorted. */
+    public List<String> bundleIds() {
+        return contents.bundles().values().stream().map(VoucherBundle::id).sorted().toList();
     }
 
     public Collection<VoucherCode> codes() {
@@ -268,13 +283,17 @@ public final class VoucherRegistry {
         return contents.files().size();
     }
 
-    /** Drops every voucher and code in one step. */
+    public int bundleCount() {
+        return contents.bundles().size();
+    }
+
+    /** Drops every voucher, code and bundle in one step. */
     public synchronized void clear() {
         contents = new Contents();
     }
 
     /**
-     * Replaces every voucher and code with those of {@code loaded}, in one step. Later changes to
+     * Replaces every voucher, code and bundle with those of {@code loaded}, in one step. Later changes to
      * {@code loaded} do not reach this registry.
      */
     public void replaceWith(VoucherRegistry loaded) {

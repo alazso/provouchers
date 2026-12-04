@@ -8,6 +8,7 @@ prefix: "<gradient:#FFD700:#FF8A00><b>ProVouchers</b></gradient> <dark_gray>»</
 # ---- Respuestas de comandos ----------------------------------------------------
 command:
   unknown-voucher: "{prefix}<red>Vale <yellow>{id}</yellow> desconocido."     # {id}
+  unknown-bundle: "{prefix}<red>Paquete <yellow>{id}</yellow> desconocido."     # {id}
   give:
     needs-target: "{prefix}<red>Ejecuta esto dentro del juego, o indica un jugador objetivo desde la consola."
     usage: "{prefix}<gray>Uso: <yellow>/voucher give <id> [cantidad] [jugador]</yellow>"
@@ -20,6 +21,17 @@ command:
   stashgive:
     success: "{prefix}<green>Se guardó <yellow>{amount}x</yellow> <gold>{voucher}</gold> en el Stash de <yellow>{target}</yellow>."  # {amount} {voucher} {target}
     unknown-target: "{prefix}<red>Ningún jugador llamado <yellow>{target}</yellow> se ha unido a este servidor."  # {target}
+  bundle:
+    disabled: "{prefix}<red>El paquete <gold>{bundle}</gold> está desactivado."  # {bundle}
+    unknown-vouchers: "{prefix}<red>El paquete <gold>{bundle}</gold> incluye vales que no están cargados: <yellow>{ids}</yellow>. No se entregó nada."  # {bundle} {ids}
+    too-many: "{prefix}<red><yellow>{amount}x</yellow> <gold>{bundle}</gold> entregaría más de {max} de <yellow>{voucher}</yellow> de una vez. No se entregó nada."  # {amount} {bundle} {max} {voucher}
+    give:
+      usage: "{prefix}<gray>Uso: <yellow>/voucher bundle give <paquete> [cantidad] [jugador]</yellow>"
+      success: "{prefix}<green>Entregado <yellow>{amount}x</yellow> paquete <gold>{bundle}</gold> a <yellow>{target}</yellow>."  # {amount} {bundle} {target}
+    giveall:
+      success: "{prefix}<green>Entregado <yellow>{amount}x</yellow> paquete <gold>{bundle}</gold> a <yellow>{count}</yellow> jugador(es)."  # {amount} {bundle} {count}
+    stash:
+      success: "{prefix}<green>Se guardó <yellow>{amount}x</yellow> paquete <gold>{bundle}</gold> en el Stash de <yellow>{target}</yellow>."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Solo los jugadores pueden abrir el Stash."
   redeem:
@@ -30,11 +42,12 @@ command:
     heading: "{prefix}<gold>Contenido cargado"
     vouchers: "<gray>  Vales (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     codes: "<gray>  Códigos: <yellow>{count}</yellow>"            # {count}
+    bundles: "<gray>  Paquetes (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     none: "<dark_gray>ninguno"
   reload:
-    success: "{prefix}<green>Se recargaron <yellow>{vouchers}</yellow> vale(s) y <yellow>{codes}</yellow> código(s)."  # {vouchers} {codes}
+    success: "{prefix}<green>Se recargaron <yellow>{vouchers}</yellow> vale(s), <yellow>{codes}</yellow> código(s) y <yellow>{bundles}</yellow> paquete(s)."  # {vouchers} {codes} {bundles}
     one-success: "{prefix}<green>Se recargó <gold>{id}</gold> desde el disco."        # {id}
-    unknown-file: "{prefix}<red>No existe ningún archivo de vale o código llamado <gold>{id}</gold>."  # {id}
+    unknown-file: "{prefix}<red>No existe ningún archivo de vale, código o paquete llamado <gold>{id}</gold>."  # {id}
     errors: "{prefix}<red>Recargado con <yellow>{errors}</yellow> error(es):"   # {errors}
     error-line: "<red>  - <gray>{error}"                            # {error}
   resetuses:
@@ -79,9 +92,10 @@ command:
       give: "Dar un vale a un jugador"
       giveall: "Dar un vale a todos los jugadores conectados"
       stashgive: "Guardar un vale en el Stash de un jugador"
+      bundle: "Dar un paquete de vales, o guardarlo en el Stash de un jugador"
       redeem: "Canjear un código"
       preview: "Explorar los vales en un menú"
-      list: "Listar los vales y códigos cargados"
+      list: "Listar los vales, códigos y paquetes cargados"
       reload: "Recargar todo, o un solo archivo por id"
       resetuses: "Restablecer los usos registrados de un vale o código"
       fromhand: "Capturar el objeto en mano como nuevo vale"

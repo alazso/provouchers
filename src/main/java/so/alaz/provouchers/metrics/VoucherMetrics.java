@@ -119,7 +119,10 @@ public final class VoucherMetrics {
             // Placeholders
             MetricChart.stringList("placeholder_backends", counters::placeholderBackends),
             MetricChart.counter("placeholder_requests", counters::placeholderRequests),
-            MetricChart.stringList("placeholders_requested", counters::placeholdersRequested));
+            MetricChart.stringList("placeholders_requested", counters::placeholdersRequested),
+            // Bundles
+            MetricChart.number("loaded_bundles", registry::bundleCount),
+            MetricChart.counter("bundle_gives", counters::bundleGives));
     }
 
     private static List<String> activeIntegrations() {

@@ -16,6 +16,7 @@ prefix: "<gradient:#FFD700:#FF8A00><b>ProVouchers</b></gradient> <dark_gray>»</
 # ---- Command feedback -------------------------------------------------------
 command:
   unknown-voucher: "{prefix}<red>Unknown voucher <yellow>{id}</yellow>."     # {id}
+  unknown-bundle: "{prefix}<red>Unknown bundle <yellow>{id}</yellow>."     # {id}
   give:
     needs-target: "{prefix}<red>Run this in-game, or name a target player from the console."
     usage: "{prefix}<gray>Usage: <yellow>/voucher give <id> [amount] [player]</yellow>"
@@ -28,6 +29,17 @@ command:
   stashgive:
     success: "{prefix}<green>Stashed <yellow>{amount}x</yellow> <gold>{voucher}</gold> for <yellow>{target}</yellow>."  # {amount} {voucher} {target}
     unknown-target: "{prefix}<red>No player named <yellow>{target}</yellow> has joined this server."  # {target}
+  bundle:
+    disabled: "{prefix}<red>Bundle <gold>{bundle}</gold> is disabled."  # {bundle}
+    unknown-vouchers: "{prefix}<red>Bundle <gold>{bundle}</gold> lists vouchers that are not loaded: <yellow>{ids}</yellow>. Nothing was given."  # {bundle} {ids}
+    too-many: "{prefix}<red><yellow>{amount}x</yellow> <gold>{bundle}</gold> would give more than {max} of <yellow>{voucher}</yellow> at once. Nothing was given."  # {amount} {bundle} {max} {voucher}
+    give:
+      usage: "{prefix}<gray>Usage: <yellow>/voucher bundle give <bundle> [amount] [player]</yellow>"
+      success: "{prefix}<green>Gave <yellow>{amount}x</yellow> bundle <gold>{bundle}</gold> to <yellow>{target}</yellow>."  # {amount} {bundle} {target}
+    giveall:
+      success: "{prefix}<green>Gave <yellow>{amount}x</yellow> bundle <gold>{bundle}</gold> to <yellow>{count}</yellow> player(s)."  # {amount} {bundle} {count}
+    stash:
+      success: "{prefix}<green>Stashed <yellow>{amount}x</yellow> bundle <gold>{bundle}</gold> for <yellow>{target}</yellow>."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Only players can open the Stash."
   redeem:
@@ -38,11 +50,12 @@ command:
     heading: "{prefix}<gold>Loaded content"
     vouchers: "<gray>  Vouchers (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     codes: "<gray>  Codes: <yellow>{count}</yellow>"                 # {count}
+    bundles: "<gray>  Bundles (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     none: "<dark_gray>none"
   reload:
-    success: "{prefix}<green>Reloaded <yellow>{vouchers}</yellow> voucher(s) and <yellow>{codes}</yellow> code(s)."  # {vouchers} {codes}
+    success: "{prefix}<green>Reloaded <yellow>{vouchers}</yellow> voucher(s), <yellow>{codes}</yellow> code(s) and <yellow>{bundles}</yellow> bundle(s)."  # {vouchers} {codes} {bundles}
     one-success: "{prefix}<green>Reloaded <gold>{id}</gold> from disk."         # {id}
-    unknown-file: "{prefix}<red>No voucher or code file named <gold>{id}</gold>."  # {id}
+    unknown-file: "{prefix}<red>No voucher, code or bundle file named <gold>{id}</gold>."  # {id}
     errors: "{prefix}<red>Reloaded with <yellow>{errors}</yellow> error(s):"   # {errors}
     error-line: "<red>  - <gray>{error}"                            # {error}
   resetuses:
@@ -87,9 +100,10 @@ command:
       give: "Give a voucher to a player"
       giveall: "Give a voucher to every online player"
       stashgive: "Put a voucher in a player's Stash"
+      bundle: "Give a voucher bundle, or put one in a player's Stash"
       redeem: "Redeem a code"
       preview: "Browse vouchers in a GUI"
-      list: "List loaded vouchers and codes"
+      list: "List loaded vouchers, codes and bundles"
       reload: "Reload all, or one file by id, from disk"
       resetuses: "Reset recorded uses for a voucher or code"
       fromhand: "Capture the held item as a new voucher"
