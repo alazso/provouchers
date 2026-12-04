@@ -10,8 +10,10 @@ import so.alaz.provouchers.voucher.Materials;
  * {@link RewardLine}s. The keyword is everything before the first colon; the
  * payload is the remainder, with a single leading space trimmed. A provider
  * keyword (such as {@code itemsadder}) is folded into the item reference. Item,
- * currency, XP, group, permission, and Discord payloads are validated, so a bad
- * value fails at load.
+ * currency, XP, group, permission, Discord, heal and feed payloads are validated,
+ * so a bad value fails at load. A type with a {@link RewardType#defaultValue()},
+ * such as {@code heal}, can also be written as its keyword alone or with nothing
+ * after the colon, and the line then holds that value.
  */
 public final class RewardLineParser {
 
@@ -21,7 +23,8 @@ public final class RewardLineParser {
     /**
      * Parses a single reward line.
      *
-     * @throws IllegalArgumentException if the line has no colon or an unknown keyword
+     * @throws IllegalArgumentException if the keyword is unknown, if the line has no colon and is not the
+     *     keyword of a type with a {@link RewardType#defaultValue()}, or if the payload is not valid
      */
     public static RewardLine parse(String line) {
         if (line == null) {
@@ -29,6 +32,11 @@ public final class RewardLineParser {
         }
         int colon = line.indexOf(':');
         if (colon < 0) {
+            RewardType bare = RewardType.fromKeyword(line);
+            String value = bare == null ? null : bare.defaultValue();
+            if (value != null) {
+                return new RewardLine(bare, value);
+            }
             throw new IllegalArgumentException("Reward '" + line + "' is missing a '<type>: <value>' "
                 + "separator");
         }
@@ -42,6 +50,10 @@ public final class RewardLineParser {
         if (payload.startsWith(" ")) {
             payload = payload.substring(1);
         }
+        String defaultValue = type.defaultValue();
+        if (payload.isBlank() && defaultValue != null) {
+            payload = defaultValue;
+        }
         String providerPrefix = RewardType.providerPrefix(keyword);
         if (providerPrefix != null) {
             payload = providerPrefix + ":" + payload;
@@ -53,6 +65,8 @@ public final class RewardLineParser {
             case GROUP -> GroupRewardPayload.parse(payload);
             case PERMISSION -> PermissionRewardPayload.parse(payload);
             case DISCORD -> DiscordRewardPayload.parse(payload);
+            case HEAL -> HealRewardPayload.parse(payload);
+            case FEED -> FeedRewardPayload.parse(payload);
             default -> { /* other reward types have free-form payloads */ }
         }
         return new RewardLine(type, payload);

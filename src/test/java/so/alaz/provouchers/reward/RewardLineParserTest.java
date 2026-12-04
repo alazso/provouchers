@@ -122,6 +122,33 @@ class RewardLineParserTest {
     }
 
     @Test
+    void parsesHealAndFeedWithTheirAliases() {
+        assertThat(RewardLineParser.parse("heal: 6").type()).isEqualTo(RewardType.HEAL);
+        assertThat(RewardLineParser.parse("health: 50%").type()).isEqualTo(RewardType.HEAL);
+        assertThat(RewardLineParser.parse("feed: 6 4").type()).isEqualTo(RewardType.FEED);
+        assertThat(RewardLineParser.parse("food: full").type()).isEqualTo(RewardType.FEED);
+        assertThat(RewardLineParser.parse("hunger: 2").type()).isEqualTo(RewardType.FEED);
+    }
+
+    @Test
+    void givesAKeywordAloneOrWithNoValueItsDefaultValue() {
+        assertThat(RewardLineParser.parse("heal")).isEqualTo(new RewardLine(RewardType.HEAL, "full"));
+        assertThat(RewardLineParser.parse(" Feed ")).isEqualTo(new RewardLine(RewardType.FEED, "full"));
+        assertThat(RewardLineParser.parse("heal:")).isEqualTo(new RewardLine(RewardType.HEAL, "full"));
+        assertThat(RewardLineParser.parse("food:   ")).isEqualTo(new RewardLine(RewardType.FEED, "full"));
+        assertThatThrownBy(() -> RewardLineParser.parse("message"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("separator");
+    }
+
+    @Test
+    void rejectsABadHealOrFeedValueAtLoad() {
+        assertThatThrownBy(() -> RewardLineParser.parse("heal: lots")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RewardLineParser.parse("feed: 50%")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RewardLineParser.parse("heal: 0%")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void rejectsUnknownType() {
         assertThatThrownBy(() -> RewardLineParser.parse("not-a-reward: spawn"))
             .isInstanceOf(IllegalArgumentException.class);

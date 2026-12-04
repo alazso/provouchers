@@ -94,6 +94,13 @@ All notable changes to ProVouchers are documented here. This project follows
   `lang` folder are not updated, so they show it in English.
 
 ### Added
+- `heal` and `feed` rewards. `heal: full` restores all health, `heal: 6` adds 6 health
+  points (3 hearts) and `heal: 50%` adds half the player's maximum health, never past the
+  maximum; another plugin can cancel it, as it fires a regain-health event. `feed: full`
+  fills food and saturation to 20 and clears exhaustion, and `feed: 6 4` adds 6 food and 4
+  saturation points, up to 20 food and saturation no higher than food. Either can be
+  written as just `heal` or `feed` to mean `full`, and the amounts accept placeholders such
+  as `%random:2-8%`.
 - `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed
   from the loaded vouchers. Going back from that menu opens the full browser.
 
