@@ -74,6 +74,11 @@ public final class CooldownService {
         return readiness.isReady(player);
     }
 
+    /** Whether the player's stored cooldowns are loaded. Starts no load, so any thread may ask. */
+    public boolean isLoaded(UUID player) {
+        return readiness.isReady(player);
+    }
+
     /**
      * Loads a player's stored cooldowns into memory (call on join), unless they are loaded or a load
      * is already running. A failed attempt is retried with backoff until one succeeds, the attempts

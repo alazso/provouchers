@@ -22,7 +22,8 @@ import java.util.function.Supplier;
 /**
  * Gathers the health report for {@code /voucher doctor}: version and server flavor, the
  * storage backend and pool state, loaded content counts, detected integrations, locale setup,
- * and whether metrics are on. Read-only and non-blocking, so it may run on the command thread.
+ * whether metrics are on, and where ProVouchers' own placeholders are registered. Read-only and
+ * non-blocking, so it may run on the command thread.
  */
 public final class Diagnostics {
 
@@ -34,11 +35,12 @@ public final class Diagnostics {
     private final Supplier<String> backend;
     private final Supplier<Metrics> metrics;
     private final Supplier<String> comfiConf;
+    private final Supplier<String> placeholders;
     private final boolean metricsEnabledAtStartup;
 
     public Diagnostics(JavaPlugin plugin, VoucherStorage storage, VoucherRegistry registry,
                        HookRegistry hooks, Messages messages, Supplier<String> backend,
-                       Supplier<Metrics> metrics, Supplier<String> comfiConf,
+                       Supplier<Metrics> metrics, Supplier<String> comfiConf, Supplier<String> placeholders,
                        boolean metricsEnabledAtStartup) {
         this.plugin = plugin;
         this.storage = storage;
@@ -48,6 +50,7 @@ public final class Diagnostics {
         this.backend = backend;
         this.metrics = metrics;
         this.comfiConf = comfiConf;
+        this.placeholders = placeholders;
         this.metricsEnabledAtStartup = metricsEnabledAtStartup;
     }
 
@@ -70,6 +73,7 @@ public final class Diagnostics {
             + " <gray>| langs: <white>" + languages() + localePending());
         lines.add("<gray>Metrics: " + metricsState());
         lines.add("<gray>ComfiConf: " + comfiConf.get());
+        lines.add("<gray>Placeholders: " + placeholders.get());
         return lines;
     }
 

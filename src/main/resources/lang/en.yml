@@ -135,6 +135,11 @@ soulbound:
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} tried to redeem a duplicate '{voucher}' in {world}."   # {player} {voucher} {world}
 
+# ---- ProVouchers' own placeholders (plain text: no {prefix} and no tags) ------
+placeholder:
+  ready: "Ready"          # cooldown_<id> when the player has no cooldown
+  unlimited: "Unlimited"  # uses_left_<id> and total_left_<id> when the voucher has no such limit
+
 # ---- Default condition denial messages (a voucher's per-condition "deny:" overrides these) ----
 condition:
   permission: "<red>You don't have permission."

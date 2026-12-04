@@ -111,7 +111,11 @@ public final class VoucherMetrics {
             MetricChart.string("top_reward_granted", counters::topRewardGranted),
             MetricChart.counter("stashed", counters::stashed),
             MetricChart.counter("stash_claims", counters::stashClaims),
-            MetricChart.counter("stash_expired", counters::stashExpired));
+            MetricChart.counter("stash_expired", counters::stashExpired),
+            // Placeholders
+            MetricChart.stringList("placeholder_backends", counters::placeholderBackends),
+            MetricChart.counter("placeholder_requests", counters::placeholderRequests),
+            MetricChart.stringList("placeholders_requested", counters::placeholdersRequested));
     }
 
     private static List<String> activeIntegrations() {

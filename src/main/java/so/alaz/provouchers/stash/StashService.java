@@ -96,17 +96,30 @@ public final class StashService {
      */
     public void cards(UUID player, Consumer<List<StashCard>> callback) {
         scheduler.async(() -> {
-            List<StashEntry> entries;
+            List<StashCard> cards;
             try {
-                entries = storage.listStash(player, System.currentTimeMillis());
+                cards = loadedCards(player);
             } catch (SQLException | RuntimeException ex) {
                 logger.log(Level.WARNING, "Failed to read the stash for " + player, ex);
-                entries = List.of();
+                cards = List.of();
             }
-            callback.accept(StashCard.group(entries).stream()
-                .filter(card -> registry.getVoucher(card.voucherId()).isPresent())
-                .toList());
+            callback.accept(cards);
         });
+    }
+
+    /**
+     * The number of cards the menu would show a player, read now. Blocking; call it from an async task.
+     *
+     * @throws SQLException when storage cannot be read
+     */
+    public int cardCount(UUID player) throws SQLException {
+        return loadedCards(player).size();
+    }
+
+    private List<StashCard> loadedCards(UUID player) throws SQLException {
+        return StashCard.group(storage.listStash(player, System.currentTimeMillis())).stream()
+            .filter(card -> registry.getVoucher(card.voucherId()).isPresent())
+            .toList();
     }
 
     /** Removes every lapsed entry. Blocking; call it from an async task. */

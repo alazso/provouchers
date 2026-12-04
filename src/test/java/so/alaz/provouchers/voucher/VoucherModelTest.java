@@ -66,6 +66,28 @@ class VoucherModelTest {
         assertThat(registry.voucherCount()).isZero();
     }
 
+    @Test
+    void replaceWithSwapsInEveryVoucherAndCodeAndKeepsNoLinkToTheSource() {
+        VoucherRegistry registry = new VoucherRegistry();
+        registry.register(voucher("Old", 0));
+        registry.register(code("OLD", true));
+        VoucherRegistry loaded = new VoucherRegistry();
+        loaded.register(voucher("New", 0));
+        loaded.register(code("NEW", true));
+
+        registry.replaceWith(loaded);
+        loaded.register(voucher("Later", 0));
+        loaded.clear();
+
+        assertThat(registry.voucherIds()).containsExactly("New");
+        assertThat(registry.getVoucher("old")).isEmpty();
+        assertThat(registry.findCode("NEW")).isNotNull();
+        assertThat(registry.findCode("OLD")).isNull();
+        registry.register(voucher("Added", 0));
+        assertThat(registry.voucherCount()).isEqualTo(2);
+        assertThat(loaded.voucherCount()).isZero();
+    }
+
     private static VoucherCode code(String value, boolean caseSensitive) {
         return new VoucherCode(value, caseSensitive, -1, 1, null, null,
             List.<Map<String, Object>>of(), List.of(), List.of(), Map.of(), false, true, null, Map.of());

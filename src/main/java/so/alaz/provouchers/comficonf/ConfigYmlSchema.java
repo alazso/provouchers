@@ -138,6 +138,11 @@ final class ConfigYmlSchema {
                     .choice("drop", "Drop", "Drop the items that do not fit.")
                     .choice("stash", "Stash", "Queue the items that do not fit in the player's Stash.")
                     .optional()),
+            ConfigField.object("placeholders").label("Placeholders").fields(
+                ConfigField.bool("enabled")
+                    .description("Provide %provouchers_...% to PlaceholderAPI and <provouchers_...> to "
+                        + "MiniPlaceholders for scoreboards, tab lists and holograms.")
+                    .optional().restartRequired()),
             ConfigField.object("metrics").label("Metrics").fields(
                 ConfigField.bool("enabled").label("Submit usage statistics")
                     .description("Submit pseudonymous usage statistics to bStats and FastStats.")

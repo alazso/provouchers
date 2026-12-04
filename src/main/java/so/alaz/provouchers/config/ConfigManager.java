@@ -52,15 +52,17 @@ public final class ConfigManager {
     }
 
     /**
-     * Clears and reloads the registry from disk.
+     * Reloads every voucher and code from disk, then puts them in the registry in one step, so a lookup during
+     * the reload still sees the previous set.
      *
      * @return the per-file errors encountered; empty when every file loaded cleanly
      */
     public List<String> reload() {
-        registry.clear();
+        VoucherRegistry loaded = new VoucherRegistry();
         List<String> errors = new ArrayList<>();
-        loadVouchers(errors);
-        loadCodes(errors);
+        loadVouchers(errors, loaded);
+        loadCodes(errors, loaded);
+        registry.replaceWith(loaded);
         return errors;
     }
 
@@ -84,21 +86,21 @@ public final class ConfigManager {
         }
         List<String> errors = new ArrayList<>();
         if (voucherFile.isFile()) {
-            loadVoucherFile(voucherFile, errors);
+            loadVoucherFile(voucherFile, errors, registry);
         }
         if (codeFile.isFile()) {
-            loadCodeFile(codeFile, errors);
+            loadCodeFile(codeFile, errors, registry);
         }
         return errors;
     }
 
-    private void loadVouchers(List<String> errors) {
+    private void loadVouchers(List<String> errors, VoucherRegistry into) {
         for (File file : ConfigFile.yamlFiles(new File(dataFolder, "vouchers"))) {
-            loadVoucherFile(file, errors);
+            loadVoucherFile(file, errors, into);
         }
     }
 
-    private void loadVoucherFile(File file, List<String> errors) {
+    private void loadVoucherFile(File file, List<String> errors, VoucherRegistry into) {
         String id = stripExtension(file.getName());
         YamlConfiguration yaml = read(file, errors);
         if (yaml == null) {
@@ -108,7 +110,7 @@ public final class ConfigManager {
             Voucher voucher = VoucherParser.parseVoucher(yaml, id);
             requireKnownConditions(voucher.conditionMaps());
             requireKnownEffects(voucher.rewards(), voucher.randomRewards());
-            registry.register(voucher);
+            into.register(voucher);
             warnUnavailableProvider(file.getName(), voucher.item().customItem(), errors);
             warnVoucherPlaceholders(file.getName(), voucher, errors);
         } catch (VoucherParseException ex) {
@@ -119,13 +121,13 @@ public final class ConfigManager {
         }
     }
 
-    private void loadCodes(List<String> errors) {
+    private void loadCodes(List<String> errors, VoucherRegistry into) {
         for (File file : ConfigFile.yamlFiles(new File(dataFolder, "codes"))) {
-            loadCodeFile(file, errors);
+            loadCodeFile(file, errors, into);
         }
     }
 
-    private void loadCodeFile(File file, List<String> errors) {
+    private void loadCodeFile(File file, List<String> errors, VoucherRegistry into) {
         String id = stripExtension(file.getName());
         YamlConfiguration yaml = read(file, errors);
         if (yaml == null) {
@@ -135,7 +137,7 @@ public final class ConfigManager {
             VoucherCode code = VoucherParser.parseCode(yaml, id);
             requireKnownConditions(code.conditionMaps());
             requireKnownEffects(code.rewards(), code.randomRewards());
-            registry.register(code);
+            into.register(code);
             warnCodePlaceholders(file.getName(), code, errors);
         } catch (VoucherParseException ex) {
             errors.add(file.getName() + ": " + ex.getMessage());

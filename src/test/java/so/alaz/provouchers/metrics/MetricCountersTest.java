@@ -66,4 +66,21 @@ class MetricCountersTest {
         assertThat(counters.totalRedemptions()).isEqualTo(1);
         assertThat(counters.voucherRedemptions()).isEqualTo(1);
     }
+
+    @Test
+    void countsPlaceholderRequestsAndKeepsEachNameOnce() {
+        MetricCounters counters = new MetricCounters();
+        assertThat(counters.placeholderRequests()).isZero();
+        assertThat(counters.placeholdersRequested()).isEmpty();
+        assertThat(counters.placeholderBackends()).isEmpty();
+
+        counters.recordPlaceholderRequest("uses_left");
+        counters.recordPlaceholderRequest("cooldown");
+        counters.recordPlaceholderRequest("uses_left");
+        counters.placeholderBackends(java.util.List.of("PlaceholderAPI"));
+
+        assertThat(counters.placeholderRequests()).isEqualTo(3);
+        assertThat(counters.placeholdersRequested()).containsExactly("cooldown", "uses_left");
+        assertThat(counters.placeholderBackends()).containsExactly("PlaceholderAPI");
+    }
 }
