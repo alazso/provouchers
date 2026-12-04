@@ -24,6 +24,7 @@ import so.alaz.provouchers.voucher.Materials;
 import so.alaz.provouchers.voucher.SkullSpec;
 import so.alaz.provouchers.voucher.SoulboundSpec;
 import so.alaz.provouchers.voucher.Voucher;
+import so.alaz.provouchers.voucher.VoucherBundle;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherEffects;
 import so.alaz.provouchers.voucher.VoucherItem;
@@ -178,6 +179,94 @@ public final class VoucherParser {
             throw new VoucherParseException("code '" + id + "': a code can be at most 64 characters long");
         }
         return parseCodeSettings(section, code);
+    }
+
+    /**
+     * Parses the bundle file {@code bundles/<id>.yml}. Its {@code vouchers:} list holds entries of the form
+     * {@code <voucher id> [amount]} written as text, with an amount from 1 to {@link VoucherBundle#MAX_AMOUNT} that
+     * defaults to 1. Entries naming one voucher, ignoring case, are summed into the first of them. The voucher ids
+     * are not resolved here.
+     */
+    public static VoucherBundle parseBundle(ConfigurationSection section, String id) {
+        if (!section.isSet("vouchers")) {
+            throw new VoucherParseException("bundle '" + id + "': missing required 'vouchers' list");
+        }
+        if (!section.isList("vouchers")) {
+            throw new VoucherParseException("bundle '" + id + "': vouchers must be a list, such as"
+                + " vouchers: [welcome_crate, crate_key 3]");
+        }
+        List<?> listed = section.getList("vouchers", List.of());
+        if (listed.isEmpty()) {
+            throw new VoucherParseException("bundle '" + id + "': vouchers lists no voucher");
+        }
+        Map<String, VoucherBundle.Entry> entries = new LinkedHashMap<>();
+        for (int i = 0; i < listed.size(); i++) {
+            VoucherBundle.Entry entry = parseBundleEntry(listed.get(i), i + 1, id);
+            String key = entry.voucherId().toLowerCase(Locale.ROOT);
+            VoucherBundle.Entry earlier = entries.get(key);
+            if (earlier != null) {
+                int sum = earlier.amount() + entry.amount();
+                if (sum > VoucherBundle.MAX_AMOUNT) {
+                    throw new VoucherParseException("bundle '" + id + "': the entries for '" + earlier.voucherId()
+                        + "' add up to " + sum + ", more than " + VoucherBundle.MAX_AMOUNT);
+                }
+                entry = new VoucherBundle.Entry(earlier.voucherId(), sum);
+            }
+            entries.put(key, entry);
+        }
+        String displayName = section.getString("display-name");
+        return new VoucherBundle(id, displayName == null || displayName.isBlank() ? null : displayName,
+            section.getBoolean("enabled", true), List.copyOf(entries.values()));
+    }
+
+    private static VoucherBundle.Entry parseBundleEntry(@Nullable Object value, int position, String id) {
+        String where = "bundle '" + id + "': vouchers entry " + position;
+        if (value == null) {
+            throw new VoucherParseException(where + " is empty");
+        }
+        if (value instanceof Map<?, ?>) {
+            throw new VoucherParseException(
+                where + " is a mapping; write it as text with no colon, such as crate_key 3");
+        }
+        if (value instanceof List<?>) {
+            throw new VoucherParseException(where + " is a list; write it as text, such as crate_key 3");
+        }
+        // YAML reads an unquoted 010 as 8 and yes as true, so an entry that is not text keeps no voucher id.
+        if (!(value instanceof String raw)) {
+            throw new VoucherParseException(where + " is not text; write it in quotes");
+        }
+        String text = raw.strip();
+        if (text.isEmpty()) {
+            throw new VoucherParseException(where + " is blank");
+        }
+        String[] parts = text.split("\\s+");
+        if (parts.length > 2) {
+            throw new VoucherParseException(where + ", '" + text + "', must be a voucher id, or an id and an"
+                + " amount such as crate_key 3");
+        }
+        int amount = 1;
+        if (parts.length == 2) {
+            amount = parseBundleAmount(parts[1]);
+            if (amount < 1) {
+                throw new VoucherParseException(where + ", '" + text + "': the amount must be a whole number from 1"
+                    + " to " + VoucherBundle.MAX_AMOUNT);
+            }
+        }
+        return new VoucherBundle.Entry(parts[0], amount);
+    }
+
+    /** {@code text} as a whole number from 1 to {@link VoucherBundle#MAX_AMOUNT}, or {@code -1}. */
+    private static int parseBundleAmount(String text) {
+        if (text.isEmpty() || text.length() > 4) {
+            return -1;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) < '0' || text.charAt(i) > '9') {
+                return -1;
+            }
+        }
+        int amount = Integer.parseInt(text);
+        return amount >= 1 && amount <= VoucherBundle.MAX_AMOUNT ? amount : -1;
     }
 
     /** {@link #parseCodes(ConfigurationSection, String, String)} for a file whose text is not at hand. */

@@ -8,6 +8,7 @@ prefix: "<gradient:#FFD700:#FF8A00><b>ProVouchers</b></gradient> <dark_gray>»</
 # ---- Retour des commandes -----------------------------------------------------
 command:
   unknown-voucher: "{prefix}<red>Bon <yellow>{id}</yellow> inconnu."     # {id}
+  unknown-bundle: "{prefix}<red>Lot <yellow>{id}</yellow> inconnu."     # {id}
   give:
     needs-target: "{prefix}<red>Exécutez cette commande en jeu, ou précisez un joueur cible depuis la console."
     usage: "{prefix}<gray>Utilisation : <yellow>/voucher give <id> [quantité] [joueur]</yellow>"
@@ -20,6 +21,17 @@ command:
   stashgive:
     success: "{prefix}<green><yellow>{amount}x</yellow> <gold>{voucher}</gold> placé(s) dans le Stash de <yellow>{target}</yellow>."  # {amount} {voucher} {target}
     unknown-target: "{prefix}<red>Aucun joueur nommé <yellow>{target}</yellow> ne s'est connecté à ce serveur."  # {target}
+  bundle:
+    disabled: "{prefix}<red>Le lot <gold>{bundle}</gold> est désactivé."  # {bundle}
+    unknown-vouchers: "{prefix}<red>Le lot <gold>{bundle}</gold> contient des bons qui ne sont pas chargés : <yellow>{ids}</yellow>. Rien n'a été donné."  # {bundle} {ids}
+    too-many: "{prefix}<red><yellow>{amount}x</yellow> <gold>{bundle}</gold> donnerait plus de {max} <yellow>{voucher}</yellow> en une fois. Rien n'a été donné."  # {amount} {bundle} {max} {voucher}
+    give:
+      usage: "{prefix}<gray>Utilisation : <yellow>/voucher bundle give <lot> [quantité] [joueur]</yellow>"
+      success: "{prefix}<green><yellow>{amount}x</yellow> lot <gold>{bundle}</gold> donné(s) à <yellow>{target}</yellow>."  # {amount} {bundle} {target}
+    giveall:
+      success: "{prefix}<green><yellow>{amount}x</yellow> lot <gold>{bundle}</gold> donné(s) à <yellow>{count}</yellow> joueur(s)."  # {amount} {bundle} {count}
+    stash:
+      success: "{prefix}<green><yellow>{amount}x</yellow> lot <gold>{bundle}</gold> placé(s) dans le Stash de <yellow>{target}</yellow>."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Seuls les joueurs peuvent ouvrir le Stash."
   redeem:
@@ -30,11 +42,12 @@ command:
     heading: "{prefix}<gold>Contenu chargé"
     vouchers: "<gray>  Bons (<yellow>{count}</yellow>) : {ids}"   # {count} {ids}
     codes: "<gray>  Codes : <yellow>{count}</yellow>"             # {count}
+    bundles: "<gray>  Lots (<yellow>{count}</yellow>) : {ids}"   # {count} {ids}
     none: "<dark_gray>aucun"
   reload:
-    success: "{prefix}<green><yellow>{vouchers}</yellow> bon(s) et <yellow>{codes}</yellow> code(s) rechargés."  # {vouchers} {codes}
+    success: "{prefix}<green><yellow>{vouchers}</yellow> bon(s), <yellow>{codes}</yellow> code(s) et <yellow>{bundles}</yellow> lot(s) rechargés."  # {vouchers} {codes} {bundles}
     one-success: "{prefix}<green><gold>{id}</gold> rechargé depuis le disque."        # {id}
-    unknown-file: "{prefix}<red>Aucun fichier de bon ou de code nommé <gold>{id}</gold>."  # {id}
+    unknown-file: "{prefix}<red>Aucun fichier de bon, de code ou de lot nommé <gold>{id}</gold>."  # {id}
     errors: "{prefix}<red>Rechargé avec <yellow>{errors}</yellow> erreur(s) :"   # {errors}
     error-line: "<red>  - <gray>{error}"                            # {error}
   resetuses:
@@ -79,9 +92,10 @@ command:
       give: "Donner un bon à un joueur"
       giveall: "Donner un bon à tous les joueurs en ligne"
       stashgive: "Placer un bon dans le Stash d'un joueur"
+      bundle: "Donner un lot de bons, ou le placer dans le Stash d'un joueur"
       redeem: "Utiliser un code"
       preview: "Parcourir les bons dans un menu"
-      list: "Lister les bons et codes chargés"
+      list: "Lister les bons, codes et lots chargés"
       reload: "Tout recharger, ou un seul fichier par id"
       resetuses: "Réinitialiser les utilisations d'un bon ou d'un code"
       fromhand: "Capturer l'objet tenu comme nouveau bon"

@@ -192,6 +192,18 @@ All notable changes to ProVouchers are documented here. This project follows
   the file as a template. A code that more than one file defines is reported at
   `/voucher reload`, naming the files and the one whose code is used. When that file stops
   listing it, the code of the file whose name sorts last among the others takes over.
+- Voucher bundles: each `bundles/<id>.yml` file lists vouchers given together, one entry per
+  line such as `welcome_crate` or `crate_key 3`, with an optional `display-name` and
+  `enabled: false` to keep a bundle loaded but not givable. `/voucher bundle give <bundle>
+  [amount] [player]`, `/voucher bundle giveall <bundle> [amount] [permission]` and `/voucher
+  bundle stash <player> <bundle> [amount]` give or stash that many copies of the whole
+  bundle, with the permissions of `give`, `giveall` and `stashgive`. A give puts the
+  vouchers into the inventory in file order in one delivery; what does not fit follows
+  `stash.overflow`, and a give that cannot reach the player goes to the Stash whole, or is
+  logged when the Stash is disabled, as with `/voucher give`. A bundle that lists a voucher
+  that is not loaded, or that would give more than 2304 of one voucher at once, is refused
+  whole. `/voucher reload` names such a voucher, `/voucher list` and `/voucher doctor` count
+  bundles, and a commented `bundles/example.yml` is saved when missing.
 
 ## [1.6.0] - 2026-10-28
 

@@ -12,6 +12,7 @@ import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.voucher.CustomItemRef;
 import so.alaz.provouchers.voucher.ItemResolver;
 import so.alaz.provouchers.voucher.Voucher;
+import so.alaz.provouchers.voucher.VoucherBundle;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
@@ -35,9 +36,10 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 
 /**
- * Loads voucher and code definitions from the plugin data folder into a
- * {@link VoucherRegistry}. Each {@code vouchers/*.yml} file is one voucher and
- * each {@code codes/*.yml} file is one code, or with a {@code codes:} list a pool of codes. A file that fails
+ * Loads voucher, code and bundle definitions from the plugin data folder into a
+ * {@link VoucherRegistry}. Each {@code vouchers/*.yml} file is one voucher,
+ * each {@code codes/*.yml} file is one code, or with a {@code codes:} list a pool of codes, and each
+ * {@code bundles/*.yml} file is one bundle. A file that fails
  * validation is reported and skipped; the other files still load. Files load sorted by name in character-code
  * order (every uppercase letter before every lowercase one), so when two files define the same voucher id or code,
  * the one whose name sorts last is kept, and a code defined twice is reported.
@@ -66,8 +68,8 @@ public final class ConfigManager {
     }
 
     /**
-     * Reloads every voucher and code from disk, then puts them in the registry in one step, so a lookup during
-     * the reload still sees the previous set.
+     * Reloads every voucher, code and bundle from disk, then puts them in the registry in one step, so a lookup
+     * during the reload still sees the previous set.
      *
      * @return the per-file errors encountered; empty when every file loaded cleanly
      */
@@ -77,13 +79,14 @@ public final class ConfigManager {
             List<String> errors = new ArrayList<>();
             loadVouchers(errors, loaded);
             loadCodes(errors, loaded);
+            loadBundles(errors, loaded);
             registry.replaceWith(loaded);
             return errors;
         }
     }
 
     /**
-     * Reloads a single voucher and/or code file by its id (the file name without extension),
+     * Reloads a single voucher, code and/or bundle file by its id (the file name without extension),
      * leaving every other loaded entry in place. The id matches a file name exactly, or else ignoring case. Of
      * several files with that id, the one whose name sorts last is read, and for a code file that fails to load, the
      * one before it, as {@link #reload()} keeps them. An id that starts with a dot names no file, as
@@ -92,8 +95,8 @@ public final class ConfigManager {
      * longer lists, and a loaded code file whose id matches {@code id} ignoring case but names no file any more
      * drops all of its codes.
      *
-     * @return the per-file errors, or {@code null} when no voucher or code file by that id exists and no code file
-     *     by that id is loaded
+     * @return the per-file errors, or {@code null} when no voucher, code or bundle file by that id exists and no
+     *     code file by that id is loaded
      */
     @Nullable
     public List<String> reloadOne(String id) {
@@ -119,7 +122,8 @@ public final class ConfigManager {
             List<File> codeFiles = files(new File(dataFolder, "codes"));
             List<File> sameIdCodeFiles = sameId(codeFiles, id);
             List<String> gone = goneCodeFiles(codeFiles, id);
-            if (voucherFiles.isEmpty() && sameIdCodeFiles.isEmpty() && gone.isEmpty()) {
+            List<File> bundleFiles = vouchers ? sameId(files(new File(dataFolder, "bundles")), id) : List.of();
+            if (voucherFiles.isEmpty() && sameIdCodeFiles.isEmpty() && gone.isEmpty() && bundleFiles.isEmpty()) {
                 return null;
             }
             List<String> errors = new ArrayList<>();
@@ -130,6 +134,9 @@ public final class ConfigManager {
             Map.Entry<File, CodeFile> pick = sameIdCodeFiles.isEmpty() ? null : pickCodeFile(sameIdCodeFiles, errors);
             if (pick != null) {
                 registerCodeFile(pick.getKey(), pick.getValue(), errors, registry, CodeIndex.of(registry));
+            }
+            if (!bundleFiles.isEmpty()) {
+                loadBundleFile(bundleFiles.getLast(), errors, registry);
             }
             return errors;
         }
@@ -220,6 +227,39 @@ public final class ConfigManager {
             if (codes != null) {
                 registerCodeFile(file, codes, errors, into, index);
             }
+        }
+    }
+
+    private void loadBundles(List<String> errors, VoucherRegistry into) {
+        for (File file : ConfigFile.yamlFiles(new File(dataFolder, "bundles"))) {
+            loadBundleFile(file, errors, into);
+        }
+    }
+
+    /**
+     * Loads one bundle file into {@code into}, and reports the vouchers it lists that {@code into} has not loaded;
+     * call it after the vouchers are loaded.
+     */
+    private static void loadBundleFile(File file, List<String> errors, VoucherRegistry into) {
+        YamlConfiguration yaml = read(file, errors);
+        if (yaml == null) {
+            return;
+        }
+        try {
+            VoucherBundle bundle = VoucherParser.parseBundle(yaml, stripExtension(file.getName()));
+            into.register(bundle);
+            List<String> unknown = bundle.entries().stream()
+                .map(VoucherBundle.Entry::voucherId)
+                .filter(voucherId -> into.getVoucher(voucherId).isEmpty())
+                .toList();
+            if (!unknown.isEmpty()) {
+                errors.add(file.getName() + ": bundle '" + bundle.id() + "' lists vouchers that are not loaded: "
+                    + String.join(", ", unknown) + "; /voucher bundle refuses to give it until they load");
+            }
+        } catch (VoucherParseException ex) {
+            errors.add(file.getName() + ": " + ex.getMessage());
+        } catch (RuntimeException ex) {
+            errors.add(file.getName() + ": " + ex.getClass().getSimpleName() + " " + ex.getMessage());
         }
     }
 

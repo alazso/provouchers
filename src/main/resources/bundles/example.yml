@@ -1,0 +1,24 @@
+# =============================================================================
+#  ProVouchers - example bundle
+#  Save as: plugins/ProVouchers/bundles/<name>.yml   (the file name is the bundle id)
+#  Give it with /voucher bundle give <bundle> [amount] [player]
+#           or  /voucher bundle giveall <bundle> [amount] [permission]
+#  Stash it with /voucher bundle stash <player> <bundle> [amount]
+#  Apply changes with /voucher reload.
+#
+#  A bundle is a named list of vouchers given together in one delivery. Each
+#  voucher goes into the inventory in turn; what does not fit follows
+#  stash.overflow in config.yml, as /voucher give does. [amount] gives that many
+#  copies of the whole bundle.
+# =============================================================================
+
+display-name: "<gold>Example Pack"   # optional; shown in command replies instead of the id
+# enabled: true                      # set false to keep the bundle loaded but not givable
+
+# The vouchers, in the order they are given. Each entry is a voucher id, or an
+# id and an amount from 1 to 2304. Entries for the same voucher add up. Quote an
+# id YAML would read as a number or yes/no, such as "010". A voucher that is not
+# loaded stops the bundle from being given, and /voucher reload names it.
+vouchers:
+  - example                          # 1 copy
+# - crate_key 3                      # 3 copies

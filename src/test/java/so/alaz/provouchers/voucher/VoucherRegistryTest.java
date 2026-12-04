@@ -147,4 +147,26 @@ class VoucherRegistryTest {
         assertThat(registry.listedCodes("b")).extracting(VoucherCode::code).containsExactly("K");
         assertThat(registry.listedCodes("missing")).isEmpty();
     }
+
+    @Test
+    void keepsBundlesByIdIgnoringCaseAndSwapsThemWithAFullReload() {
+        VoucherRegistry registry = new VoucherRegistry();
+        VoucherBundle starter = new VoucherBundle("Starter", null, true, List.of(new VoucherBundle.Entry("a", 1)));
+        registry.register(starter);
+        registry.register(new VoucherBundle("vip", null, false, List.of(new VoucherBundle.Entry("b", 2))));
+
+        assertThat(registry.getBundle("STARTER")).contains(starter);
+        assertThat(registry.getBundle("missing")).isEmpty();
+        assertThat(registry.bundleIds()).containsExactly("Starter", "vip");
+        assertThat(registry.bundleCount()).isEqualTo(2);
+
+        VoucherRegistry loaded = new VoucherRegistry();
+        loaded.register(new VoucherBundle("pack", null, true, List.of(new VoucherBundle.Entry("c", 3))));
+        registry.replaceWith(loaded);
+        loaded.register(new VoucherBundle("later", null, true, List.of(new VoucherBundle.Entry("d", 1))));
+
+        assertThat(registry.bundleIds()).containsExactly("pack");
+        registry.clear();
+        assertThat(registry.bundleCount()).isZero();
+    }
 }

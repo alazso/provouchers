@@ -83,4 +83,15 @@ class MetricCountersTest {
         assertThat(counters.placeholdersRequested()).containsExactly("cooldown", "uses_left");
         assertThat(counters.placeholderBackends()).containsExactly("PlaceholderAPI");
     }
+
+    @Test
+    void countsBundleGives() {
+        MetricCounters counters = new MetricCounters();
+        assertThat(counters.bundleGives()).isZero();
+
+        counters.recordBundleGive();
+        counters.recordBundleGive();
+
+        assertThat(counters.bundleGives()).isEqualTo(2);
+    }
 }

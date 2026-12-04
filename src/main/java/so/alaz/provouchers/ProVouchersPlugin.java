@@ -24,6 +24,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import so.alaz.provouchers.cooldown.CooldownService;
 import so.alaz.provouchers.cooldown.CooldownTiers;
 import so.alaz.provouchers.locale.Messages;
+import so.alaz.provouchers.give.BundleService;
 import so.alaz.provouchers.give.VoucherGiveService;
 import so.alaz.provouchers.stash.StashService;
 import so.alaz.provouchers.util.Durations;
@@ -183,6 +184,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         liveSettings.set(LiveSettings.from(getConfig()));
         saveResourceIfMissing("vouchers/example.yml");
         saveResourceIfMissing("codes/example.yml");
+        saveResourceIfMissing("bundles/example.yml");
 
         storage = new VoucherStorage(new StorageProvider(buildStorageConfig(backend, sslMode)));
         storage.init().whenComplete((ignored, error) -> {
@@ -291,9 +293,10 @@ public final class ProVouchersPlugin extends JavaPlugin {
             new CrazyVouchersMigrator(getDataFolder(), registry));
         CodeBatches codeBatches = new CodeBatches(getDataFolder(), registry, new CodeGenerator(), Clock.systemUTC(),
             counters::recordCodesGenerated);
+        BundleService bundleService = new BundleService(registry, giveService, stashService, counters);
         new VoucherCommand(registry, giveService, redeemHandler, configManager, previewGui, text,
-            messages, diagnostics, storage, scheduler, fromhandGui, migrationService, stashService, codeBatches,
-            this::onConfigReloaded)
+            messages, diagnostics, storage, scheduler, fromhandGui, migrationService, stashService, bundleService,
+            codeBatches, this::onConfigReloaded)
             .register(this, getConfig().getStringList("command-aliases"));
 
         getServer().getServicesManager().register(VoucherService.class,
@@ -308,7 +311,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
         registerPlaceholders(registry, cooldowns, messages, counters, stashEnabled);
 
         getComponentLogger().info(text("ProVouchers enabled with " + registry.voucherCount()
-            + " voucher(s) and " + registry.codeCount() + " code(s).", NamedTextColor.GOLD));
+            + " voucher(s), " + registry.codeCount() + " code(s) and " + registry.bundleCount() + " bundle(s).",
+            NamedTextColor.GOLD));
     }
 
     @Override

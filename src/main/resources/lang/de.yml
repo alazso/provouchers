@@ -8,6 +8,7 @@ prefix: "<gradient:#FFD700:#FF8A00><b>ProVouchers</b></gradient> <dark_gray>»</
 # ---- Befehls-Feedback --------------------------------------------------------
 command:
   unknown-voucher: "{prefix}<red>Unbekannter Gutschein <yellow>{id}</yellow>."     # {id}
+  unknown-bundle: "{prefix}<red>Unbekanntes Paket <yellow>{id}</yellow>."     # {id}
   give:
     needs-target: "{prefix}<red>Führe das im Spiel aus oder gib in der Konsole einen Zielspieler an."
     usage: "{prefix}<gray>Verwendung: <yellow>/voucher give <id> [Anzahl] [Spieler]</yellow>"
@@ -20,6 +21,17 @@ command:
   stashgive:
     success: "{prefix}<green><yellow>{amount}x</yellow> <gold>{voucher}</gold> für <yellow>{target}</yellow> im Stash hinterlegt."  # {amount} {voucher} {target}
     unknown-target: "{prefix}<red>Kein Spieler namens <yellow>{target}</yellow> war je auf diesem Server."  # {target}
+  bundle:
+    disabled: "{prefix}<red>Das Paket <gold>{bundle}</gold> ist deaktiviert."  # {bundle}
+    unknown-vouchers: "{prefix}<red>Das Paket <gold>{bundle}</gold> enthält Gutscheine, die nicht geladen sind: <yellow>{ids}</yellow>. Es wurde nichts vergeben."  # {bundle} {ids}
+    too-many: "{prefix}<red><yellow>{amount}x</yellow> <gold>{bundle}</gold> würde mehr als {max} von <yellow>{voucher}</yellow> auf einmal vergeben. Es wurde nichts vergeben."  # {amount} {bundle} {max} {voucher}
+    give:
+      usage: "{prefix}<gray>Verwendung: <yellow>/voucher bundle give <Paket> [Anzahl] [Spieler]</yellow>"
+      success: "{prefix}<green><yellow>{amount}x</yellow> Paket <gold>{bundle}</gold> an <yellow>{target}</yellow> vergeben."  # {amount} {bundle} {target}
+    giveall:
+      success: "{prefix}<green><yellow>{amount}x</yellow> Paket <gold>{bundle}</gold> an <yellow>{count}</yellow> Spieler vergeben."  # {amount} {bundle} {count}
+    stash:
+      success: "{prefix}<green><yellow>{amount}x</yellow> Paket <gold>{bundle}</gold> für <yellow>{target}</yellow> im Stash hinterlegt."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Nur Spieler können den Stash öffnen."
   redeem:
@@ -30,11 +42,12 @@ command:
     heading: "{prefix}<gold>Geladene Inhalte"
     vouchers: "<gray>  Gutscheine (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     codes: "<gray>  Codes: <yellow>{count}</yellow>"                   # {count}
+    bundles: "<gray>  Pakete (<yellow>{count}</yellow>): {ids}"   # {count} {ids}
     none: "<dark_gray>keine"
   reload:
-    success: "{prefix}<green><yellow>{vouchers}</yellow> Gutschein(e) und <yellow>{codes}</yellow> Code(s) neu geladen."  # {vouchers} {codes}
+    success: "{prefix}<green><yellow>{vouchers}</yellow> Gutschein(e), <yellow>{codes}</yellow> Code(s) und <yellow>{bundles}</yellow> Paket(e) neu geladen."  # {vouchers} {codes} {bundles}
     one-success: "{prefix}<green><gold>{id}</gold> wurde neu geladen."          # {id}
-    unknown-file: "{prefix}<red>Keine Gutschein- oder Code-Datei namens <gold>{id}</gold>."  # {id}
+    unknown-file: "{prefix}<red>Keine Gutschein-, Code- oder Paket-Datei namens <gold>{id}</gold>."  # {id}
     errors: "{prefix}<red>Neu geladen mit <yellow>{errors}</yellow> Fehler(n):"   # {errors}
     error-line: "<red>  - <gray>{error}"                            # {error}
   resetuses:
@@ -79,9 +92,10 @@ command:
       give: "Einem Spieler einen Gutschein geben"
       giveall: "Allen Online-Spielern einen Gutschein geben"
       stashgive: "Einen Gutschein im Stash eines Spielers hinterlegen"
+      bundle: "Ein Gutschein-Paket geben oder im Stash eines Spielers hinterlegen"
       redeem: "Einen Code einlösen"
       preview: "Gutscheine in einem Menü durchstöbern"
-      list: "Geladene Gutscheine und Codes auflisten"
+      list: "Geladene Gutscheine, Codes und Pakete auflisten"
       reload: "Alles oder eine Datei (per Id) neu laden"
       resetuses: "Erfasste Nutzungen eines Gutscheins oder Codes zurücksetzen"
       fromhand: "Das gehaltene Item als neuen Gutschein erfassen"

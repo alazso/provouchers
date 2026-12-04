@@ -46,6 +46,7 @@ Create vouchers and redeemable codes backed by a **powerful ecosystem of integra
 - **Decorated reward items**: define an item once (name, lore, glow, custom/head) and grant it by reference.
 - **Discord webhooks**: post a message or a rich embed to a per-voucher webhook on redeem; drop it in a random set to announce only the rare hits.
 - **Shift + right-click to mass-open** a whole stack at once.
+- **Voucher bundles**: give a named set of vouchers in one command (`/voucher bundle give|giveall|stash`), with overflow following `stash.overflow`.
 
 **The Stash** (virtual, itemless vouchers)
 - Players claim queued rewards from a **`/stash` menu**; each claim runs the voucher through the normal pipeline (its conditions and effects), with a **Claim all** button.
