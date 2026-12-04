@@ -106,6 +106,9 @@ public final class ProVouchersPlugin extends JavaPlugin {
     /** Name of the ComfiConf bridge plugin. Written out here: the API's constant would load an API class. */
     private static final String COMFICONF = "ComfiConf";
 
+    /** The SQLite database file in the plugin's data folder. */
+    private static final String SQLITE_FILE = "data.db";
+
     /** The config.yml settings that apply without a restart; replaced on every reload. */
     private final AtomicReference<LiveSettings> liveSettings = new AtomicReference<>();
 
@@ -127,11 +130,30 @@ public final class ProVouchersPlugin extends JavaPlugin {
             return;
         }
         saveDefaultConfig();
+        String unreadable = ConfigFile.unreadableReason(new File(getDataFolder(), "config.yml"));
+        if (unreadable != null) {
+            String reason = unreadable.strip();
+            disableWith("config.yml could not be read: " + reason + (reason.endsWith(".") ? "" : "."));
+            return;
+        }
+        String backendName = getConfig().getString("storage.backend", "sqlite");
+        Backend backend = Backend.named(backendName);
+        if (backend == null) {
+            String reason = "storage.backend in config.yml is '" + backendName + "', which is not one of sqlite, "
+                + "mysql, mariadb or postgres.";
+            File sqliteFile = new File(getDataFolder(), SQLITE_FILE);
+            if (sqliteFile.exists()) {
+                reason += " If an older version of ProVouchers ran with this value, it used " + sqliteFile.getPath()
+                    + " instead, so the data it recorded then is in that file: set storage.backend to sqlite to keep"
+                    + " using it. Otherwise, set it to the backend this server uses.";
+            }
+            disableWith(reason);
+            return;
+        }
         liveSettings.set(LiveSettings.from(getConfig()));
         saveResourceIfMissing("vouchers/example.yml");
         saveResourceIfMissing("codes/example.yml");
 
-        Backend backend = parseBackend(getConfig().getString("storage.backend", "sqlite"));
         storage = new VoucherStorage(new StorageProvider(buildStorageConfig(backend)));
         storage.init().whenComplete((ignored, error) -> {
             if (error != null) {
@@ -430,7 +452,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
 
     private StorageConfig buildStorageConfig(Backend backend) {
         if (backend == Backend.SQLITE) {
-            return StorageConfig.sqlite(new File(getDataFolder(), "data.db").getAbsolutePath());
+            return StorageConfig.sqlite(new File(getDataFolder(), SQLITE_FILE).getAbsolutePath());
         }
         String host = getConfig().getString("storage.host", "localhost");
         int port = getConfig().getInt("storage.port", defaultPort(backend));
@@ -445,18 +467,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
                 "provouchers-mariadb");
             case POSTGRES -> StorageConfig.postgres(host, port, database, username, password, poolSize,
                 "provouchers-postgres");
-            default -> StorageConfig.sqlite(new File(getDataFolder(), "data.db").getAbsolutePath());
+            default -> StorageConfig.sqlite(new File(getDataFolder(), SQLITE_FILE).getAbsolutePath());
         };
-    }
-
-    private Backend parseBackend(String name) {
-        try {
-            return Backend.valueOf(name.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException ex) {
-            getComponentLogger().warn(text("Unknown storage backend '" + name + "', falling back to "
-                + "SQLite.", NamedTextColor.YELLOW));
-            return Backend.SQLITE;
-        }
     }
 
     private static int defaultPort(Backend backend) {

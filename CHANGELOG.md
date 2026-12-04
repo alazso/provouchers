@@ -20,6 +20,18 @@ All notable changes to ProVouchers are documented here. This project follows
   out, or `submitErrors=false` to send no error reports.
 - A step that fails while ProVouchers shuts down is now logged as `Failed to <step> during
   shutdown` at warning level with its stack trace, instead of a red one-line message.
+- ProVouchers now stays disabled, and logs why, when `config.yml` cannot be loaded at
+  startup, for example because it is not valid YAML. It used to start with every setting at
+  its default, which turned on metrics that were switched off and, on a MySQL, MariaDB or
+  PostgreSQL server, used the local SQLite database `data.db` instead, so use counts,
+  cooldowns, Stash contents and the anti-dupe record came from a database that was empty
+  or out of date, and single-use codes and duplicated vouchers could be redeemed again.
+- ProVouchers now also stays disabled, and logs why, when `storage.backend` in `config.yml`
+  is not one of `sqlite`, `mysql`, `mariadb` or `postgres`, such as a misspelled `mysql`. It
+  used to log a warning and use the local SQLite database `data.db` instead. A server that
+  ran this way has what it recorded in that time (use counts, cooldowns, Stash contents and
+  the anti-dupe record) in `data.db`, so `storage.backend: sqlite` keeps using it. Anything
+  recorded before then stays in the database the server used before.
 
 ### Fixed
 - When a use-count change failed part way and the database then failed to roll it back,
