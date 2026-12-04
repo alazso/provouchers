@@ -50,7 +50,10 @@ public final class CooldownService {
     public void apply(UUID player, String voucherId, long seconds) {
         long now = System.currentTimeMillis();
         memory.set(key(player, voucherId), Duration.ofSeconds(seconds));
-        long expiresAt = seconds > (Long.MAX_VALUE - now) / 1000L ? Long.MAX_VALUE : now + seconds * 1000L;
+        long millis = seconds > Long.MAX_VALUE / 1000L ? Long.MAX_VALUE : seconds * 1000L;
+        long sum = now + millis;
+        // The sum wraps to a value below now when it passes Long.MAX_VALUE.
+        long expiresAt = sum < now ? Long.MAX_VALUE : sum;
         scheduler.async(() -> {
             try {
                 storage.setCooldown(player, voucherId, expiresAt);

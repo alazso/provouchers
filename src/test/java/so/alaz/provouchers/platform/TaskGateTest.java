@@ -60,10 +60,13 @@ class TaskGateTest {
                         }
                     }));
                 }
-                for (int check = 0; check < 200; check++) {
-                    assertThat(gate.close(Duration.ZERO)).isEqualTo(1);
+                try {
+                    for (int check = 0; check < 200; check++) {
+                        assertThat(gate.close(Duration.ZERO)).isEqualTo(1);
+                    }
+                } finally {
+                    stop.set(true);
                 }
-                stop.set(true);
                 for (Future<?> run : runs) {
                     run.get(30, TimeUnit.SECONDS);
                 }

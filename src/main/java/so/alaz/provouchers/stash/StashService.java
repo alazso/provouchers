@@ -3,6 +3,7 @@ package so.alaz.provouchers.stash;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.locale.Messages;
+import so.alaz.provouchers.metrics.ErrorReports;
 import so.alaz.provouchers.metrics.MetricCounters;
 import so.alaz.provouchers.platform.PendingSettlements;
 import so.alaz.provouchers.platform.Scheduler;
@@ -334,8 +335,11 @@ public final class StashService {
      */
     public void settleForShutdown(Duration wait) {
         int running = removals.close(wait);
-        int restored = handOffs.settleAll(ex -> logger.log(Level.WARNING,
-            "Failed to restore the rows of an unfinished stash claim during shutdown", ex));
+        int restored = handOffs.settleAll(failure -> {
+            logger.log(Level.WARNING, "Failed to restore the rows of an unfinished stash claim during shutdown",
+                failure);
+            ErrorReports.report("shutdown.stash-restore", failure);
+        });
         if (running > 0) {
             logger.warning("Restored the rows of " + restored + " unfinished stash claim(s) during shutdown, but "
                 + running + " claim(s) were still removing rows after " + wait.toMillis() + " ms. Each restores "

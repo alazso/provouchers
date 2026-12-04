@@ -53,8 +53,10 @@ class CooldownManagerTest {
         manager.set("daily", HOUR);
         manager.extend("daily", HOUR.negated());
         manager.extend("weekly", Duration.ZERO);
-        assertThat(manager.isOnCooldown("daily")).isTrue();
+        manager.extend("monthly", HOUR.negated());
+        assertThat(manager.remaining("daily")).isEqualTo(HOUR);
         assertThat(manager.isOnCooldown("weekly")).isFalse();
+        assertThat(manager.isOnCooldown("monthly")).isFalse();
     }
 
     @Test

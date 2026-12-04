@@ -29,11 +29,11 @@ All notable changes to ProVouchers are documented here. This project follows
   is handled the same way, though MySQL and MariaDB keep any table change the step already
   made, as they commit those as they run.
 - A voucher `cooldown` longer than about 292 million years, such as `9223372036854775807`
-  written to mean forever, no longer ends at once: it now lasts as long as the server clock
-  can count.
+  written to mean forever, now lasts as long as the server clock can count, instead of
+  ending at once or after an unrelated shorter time.
 - At shutdown, a give, redeem give-back or stash claim that had not finished is still
   settled when another one before it fails with a Java `Error`, such as a missing class.
-  Each failure is logged on its own.
+  Each failure is logged on its own and included in the error reports.
 - A voucher can no longer be used on a mob, armor stand or other entity, where the game
   could spend it with no reward: a voucher made from a name tag named the target, one made
   from a lead, saddle, dye or breeding food was used up the same way, and an armor stand
