@@ -18,6 +18,8 @@ All notable changes to ProVouchers are documented here. This project follows
   `plugins/faststats/config.properties`, an error report now also carries the server details
   and ProVouchers' chart values; add `submitAdditionalMetrics=false` to leave the chart values
   out, or `submitErrors=false` to send no error reports.
+- A step that fails while ProVouchers shuts down is now logged as `Failed to <step> during
+  shutdown` at warning level with its stack trace, instead of a red one-line message.
 
 ### Fixed
 - A voucher can no longer be used on a mob, armor stand or other entity, where the game

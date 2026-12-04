@@ -80,11 +80,12 @@ public final class Diagnostics {
      * it is still waiting for a restart and would otherwise be reported as what the server is doing.
      */
     private String metricsState() {
+        if (!metricsEnabledAtStartup) {
+            return "<gray>off <dark_gray>(metrics.enabled: false)" + metricsPending();
+        }
         Metrics handle = metrics.get();
         if (handle == null) {
-            return (metricsEnabledAtStartup
-                ? "<red>not started <dark_gray>(no provider configured, or enable failed)"
-                : "<gray>off <dark_gray>(metrics.enabled: false)") + metricsPending();
+            return "<red>not started <dark_gray>(no provider configured, or enable failed)" + metricsPending();
         }
         return "<white>bStats " + (handle.bStatsStarted() ? "<green>on" : "<red>not started")
             + "<gray>, " + fastStatsState(handle) + metricsPending();
