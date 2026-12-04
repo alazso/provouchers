@@ -14,6 +14,7 @@ All notable changes to ProVouchers are documented here. This project follows
   incompatible. `metrics.enabled: false` still submits nothing at all.
 - Updated the SQLite driver to 3.54.1.0.
 - Updated the PostgreSQL driver to 42.7.15.
+- Updated the MariaDB driver to 4.0.0.
 - Updated FastStats to 0.33.0. With `submitMetrics=false` in
   `plugins/faststats/config.properties`, an error report now also carries the server details
   and ProVouchers' chart values; add `submitAdditionalMetrics=false` to leave the chart values
