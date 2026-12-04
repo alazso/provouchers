@@ -2,8 +2,16 @@ package so.alaz.provouchers.storage;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.regex.Pattern;
+
 /** Connection settings for the {@link StorageProvider}, built through one static factory per backend. */
 public final class StorageConfig {
+
+    /** The host names and addresses Taffy's {@code StorageSettings} accepts. */
+    private static final Pattern HOST = Pattern.compile("[A-Za-z0-9._-]+|\\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*]");
+
+    /** The database names Taffy's {@code StorageSettings} accepts. */
+    private static final Pattern DATABASE = Pattern.compile("[A-Za-z0-9_$-]{1,64}");
 
     final Backend backend;
     final String jdbcUrl;
@@ -47,8 +55,9 @@ public final class StorageConfig {
 
     /**
      * The JDBC URL of a database server, with the driver's own parameters for {@code sslMode}, as Taffy's
-     * {@code Storage.serverUrl} writes them. MariaDB's driver has no mode that encrypts only when the server offers
-     * TLS, so {@link SslMode#PREFER} connects to MariaDB unencrypted. MySQL and MariaDB also allow public key
+     * {@code Storage.serverUrl} writes them. MariaDB's driver has no mode that encrypts without a certificate check
+     * only when the server offers TLS (its {@code allow} mode checks the certificate and the host name), so
+     * {@link SslMode#PREFER} connects to MariaDB unencrypted. MySQL and MariaDB also allow public key
      * retrieval when the link may be unencrypted, which a MySQL 8 {@code caching_sha2_password} login needs without
      * TLS. PostgreSQL's {@link SslMode#VERIFY_FULL} checks the certificate against the Java trust store.
      */
@@ -77,23 +86,39 @@ public final class StorageConfig {
     }
 
     /**
-     * Rejects a host or database name that carries connection options, such as {@code provouchers?useSSL=false},
-     * which would clash with the parameters {@link #serverUrl} adds.
+     * Rejects a host or database name that Taffy's {@code StorageSettings} would refuse, as connection options written
+     * into either, such as {@code provouchers?useSSL=false} or MySQL's {@code address=(host=db)(sslMode=DISABLED)},
+     * would override the parameters {@link #serverUrl} adds.
      *
-     * @throws IllegalArgumentException naming the setting and what to do instead, for the console
+     * @throws IllegalArgumentException naming the setting and what to write instead, for the console
      */
-    public static void requireNoOptions(String host, String database) {
-        requireNoOption("storage.host", host);
-        requireNoOption("storage.database", database);
+    public static void requireValidServer(String host, String database) {
+        String problem = hostProblem(host);
+        if (problem != null) {
+            throw new IllegalArgumentException("storage.host in config.yml is '" + host + "'. " + problem);
+        }
+        problem = databaseProblem(database);
+        if (problem != null) {
+            throw new IllegalArgumentException("storage.database in config.yml is '" + database + "'. " + problem);
+        }
     }
 
-    private static void requireNoOption(String key, String value) {
-        for (char separator : new char[] {'?', '&', ';'}) {
-            if (value.indexOf(separator) >= 0) {
-                throw new IllegalArgumentException(key + " in config.yml is '" + value + "', which holds '"
-                    + separator + "' and so adds connection options to the database address. Remove them, and use"
-                    + " storage.ssl-mode to choose the encryption.");
-            }
-        }
+    /**
+     * What to write instead of {@code host}, or {@code null} when it is a host name, an IPv4 address or an IPv6
+     * address in brackets.
+     */
+    public static @Nullable String hostProblem(String host) {
+        return HOST.matcher(host).matches() ? null : "Write only a host name, an IPv4 address or an IPv6 address in"
+            + " brackets such as [::1]. Connection options cannot be added there; storage.ssl-mode chooses the"
+            + " encryption.";
+    }
+
+    /**
+     * What to write instead of {@code database}, or {@code null} when it is up to 64 letters, digits, underscores,
+     * dollar signs and hyphens.
+     */
+    public static @Nullable String databaseProblem(String database) {
+        return DATABASE.matcher(database).matches() ? null : "Use up to 64 letters, digits, underscores, dollar signs"
+            + " and hyphens. Connection options cannot be added there; storage.ssl-mode chooses the encryption.";
     }
 }

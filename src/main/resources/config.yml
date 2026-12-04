@@ -30,7 +30,8 @@ storage:
   # prefer encrypts when the server offers TLS, without checking its certificate; on MariaDB
   # it connects unencrypted, since that driver has no such mode. trust always encrypts without
   # checking the certificate. verify-full also checks the certificate and the host name against
-  # Java's trust store, so host must be a name the certificate holds.
+  # Java's trust store, so host must be a name the certificate holds; MariaDB 11.4 and later
+  # can instead prove a certificate through the password, without a host name check.
   ssl-mode: prefer
   pool-size: 10
 

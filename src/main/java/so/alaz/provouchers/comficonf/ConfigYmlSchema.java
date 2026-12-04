@@ -9,10 +9,10 @@ import com.comficonf.api.schema.VisibilityCondition;
  * Editable fields of config.yml. Undeclared keys ({@code cooldown.tiers}, whose keys are tier names) are never sent
  * to ComfiConf and are kept on every write.
  *
- * <p>config.yml files written by older ProVouchers versions can lack every key except {@code storage.*} and
- * {@code anti-dupe.remove-on-discovery}, and the plugin has a default for each of them, so those fields are
- * {@code optional()}. Every field the plugin reads only in {@code onEnable} is {@code restartRequired()};
- * {@code stash.overflow} is read on every give and is live.
+ * <p>config.yml files written by older ProVouchers versions can lack {@code storage.ssl-mode} and every key outside
+ * {@code storage} except {@code anti-dupe.remove-on-discovery}, and the plugin has a default for each of them, so
+ * those fields are {@code optional()}. Every field the plugin reads only in {@code onEnable} is
+ * {@code restartRequired()}; {@code stash.overflow} is read on every give and is live.
  */
 final class ConfigYmlSchema {
 
@@ -72,7 +72,8 @@ final class ConfigYmlSchema {
                     .choice("trust", "Trust", "Always encrypted; the certificate is not checked. Fails on a server "
                         + "without TLS.")
                     .choice("verify-full", "Verify", "Encrypted; the certificate and host name are checked against "
-                        + "Java's trust store.")
+                        + "Java's trust store. MariaDB 11.4 and later can instead prove a certificate through the "
+                        + "password, without a host name check.")
                     .optional().visibleWhen(NETWORKED_BACKEND).restartRequired(),
                 ConfigField.integer("pool-size").label("Connection pool size")
                     .description("Most database connections ProVouchers keeps open at once.").min(1)

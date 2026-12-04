@@ -169,7 +169,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         if (backend != Backend.SQLITE) {
             try {
                 sslMode = SslMode.fromConfig(getConfig().get("storage.ssl-mode"));
-                StorageConfig.requireNoOptions(getConfig().getString("storage.host", "localhost"),
+                StorageConfig.requireValidServer(getConfig().getString("storage.host", "localhost"),
                     getConfig().getString("storage.database", "provouchers"));
             } catch (IllegalArgumentException problem) {
                 disableWith(problem.getMessage());

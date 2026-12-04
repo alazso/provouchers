@@ -163,9 +163,13 @@ All notable changes to ProVouchers are documented here. This project follows
   when the server offers TLS, without checking its certificate, and MariaDB connects
   unencrypted, since its driver has no such mode. `trust` always encrypts without checking
   the certificate, and `verify-full` also checks the certificate and the host name against
-  Java's trust store, so `host` must be a name the certificate holds. An unknown value, or
-  connection options written into `storage.host` or `storage.database` such as
-  `provouchers?useSSL=false`, keeps ProVouchers disabled and logs why. An existing
+  Java's trust store, so `host` must be a name the certificate holds; MariaDB 11.4 and later
+  can instead prove a certificate through the password, without a host name check. An
+  unknown value keeps ProVouchers disabled and logs why, and so does a `storage.host` that is
+  not a host name, an IPv4 address or an IPv6 address in brackets, or a `storage.database`
+  other than up to 64 letters, digits, `_`, `$` and `-`, as Taffy requires, so connection
+  options such as `provouchers?useSSL=false` cannot override the mode. The web editor refuses
+  such values too. An existing
   `config.yml` does not get the key; add it to choose another mode. `/voucher doctor` shows
   the mode next to the backend.
 

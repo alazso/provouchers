@@ -48,8 +48,11 @@ updates:
           - "com.github.Arcaniax-Development:*"
           - "com.sk89q.worldguard:*"
           - "com.sk89q.worldedit:*"
-      # Runtime-loaded pool and JDBC drivers; bump together.
+      # Runtime-loaded pool and JDBC drivers; bump together. A major version comes as its own PR.
       jdbc:
+        update-types:
+          - "minor"
+          - "patch"
         patterns:
           - "com.zaxxer:*"
           - "org.xerial:*"

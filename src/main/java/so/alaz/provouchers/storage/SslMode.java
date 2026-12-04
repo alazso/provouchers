@@ -18,7 +18,11 @@ public enum SslMode {
     PREFER,
     /** Always encrypted, without a certificate check; fails on a server without TLS. */
     TRUST,
-    /** Encrypted, with the certificate and the host name checked against the Java trust store. */
+    /**
+     * Encrypted, with the certificate and the host name checked against the Java trust store. MariaDB's driver also
+     * accepts a certificate outside the trust store that a MariaDB 11.4 or later server proves through the password
+     * login, and then checks no host name.
+     */
     VERIFY_FULL;
 
     /**

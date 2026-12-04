@@ -52,17 +52,38 @@ class StorageConfigTest {
     }
 
     @Test
-    void refusesConnectionOptionsInTheHostOrDatabase() {
-        assertThatCode(() -> StorageConfig.requireNoOptions("db.example.net", "provouchers_1-$"))
+    void acceptsTheHostsAndDatabasesTaffyAccepts() {
+        for (String host : new String[] {"db.example.net", "localhost", "10.0.0.5", "[::1]", "[2001:db8::7]",
+            "my-db_1"}) {
+            assertThat(StorageConfig.hostProblem(host)).as(host).isNull();
+        }
+        for (String database : new String[] {"provouchers", "provouchers_1-$", "a".repeat(64)}) {
+            assertThat(StorageConfig.databaseProblem(database)).as(database).isNull();
+        }
+        assertThatCode(() -> StorageConfig.requireValidServer("db.example.net", "provouchers_1-$"))
             .doesNotThrowAnyException();
-        assertThatThrownBy(() -> StorageConfig.requireNoOptions("localhost", "provouchers?useSSL=false"))
+    }
+
+    @Test
+    void refusesConnectionOptionsInTheHostOrDatabase() {
+        for (String host : new String[] {"address=(host=db)(sslMode=disable)(x=",
+            "(host=db,port=3306,sslMode=DISABLED),x", "address=(host=db)(port=3306)(sslMode=DISABLED),x", "db;x=1",
+            "db#x", "db,other", "user@db", "db/x", "db x", "::1", ""}) {
+            assertThat(StorageConfig.hostProblem(host)).as(host).isNotNull();
+        }
+        for (String database : new String[] {"provouchers?useSSL=false", "provouchers#2", "a&b", "a;b", "a.b",
+            "a".repeat(65), ""}) {
+            assertThat(StorageConfig.databaseProblem(database)).as(database).isNotNull();
+        }
+        assertThatThrownBy(() -> StorageConfig.requireValidServer("localhost", "provouchers?useSSL=false"))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("storage.database in config.yml is 'provouchers?useSSL=false', which holds '?' and so adds"
-                + " connection options to the database address. Remove them, and use storage.ssl-mode to choose"
-                + " the encryption.");
-        assertThatThrownBy(() -> StorageConfig.requireNoOptions("db;x=1", "provouchers"))
-            .hasMessageStartingWith("storage.host in config.yml is 'db;x=1', which holds ';'");
-        assertThatThrownBy(() -> StorageConfig.requireNoOptions("db", "a&b"))
-            .hasMessageStartingWith("storage.database in config.yml is 'a&b', which holds '&'");
+            .hasMessage("storage.database in config.yml is 'provouchers?useSSL=false'. Use up to 64 letters, digits,"
+                + " underscores, dollar signs and hyphens. Connection options cannot be added there;"
+                + " storage.ssl-mode chooses the encryption.");
+        assertThatThrownBy(() -> StorageConfig.requireValidServer("(host=db,sslMode=DISABLED),x", "provouchers"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("storage.host in config.yml is '(host=db,sslMode=DISABLED),x'. Write only a host name, an"
+                + " IPv4 address or an IPv6 address in brackets such as [::1]. Connection options cannot be added"
+                + " there; storage.ssl-mode chooses the encryption.");
     }
 }
