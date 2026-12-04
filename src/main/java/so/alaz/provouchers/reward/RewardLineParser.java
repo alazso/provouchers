@@ -10,8 +10,9 @@ import so.alaz.provouchers.voucher.Materials;
  * {@link RewardLine}s. The keyword is everything before the first colon; the
  * payload is the remainder, with a single leading space trimmed. A provider
  * keyword (such as {@code itemsadder}) is folded into the item reference. Item,
- * currency, XP, group, permission, and Discord payloads are validated, so a bad
- * value fails at load.
+ * currency, XP, group, permission, Discord, heal and feed payloads are validated,
+ * so a bad value fails at load. A type whose value may be empty, such as
+ * {@code heal}, can also be written as its keyword alone.
  */
 public final class RewardLineParser {
 
@@ -29,6 +30,10 @@ public final class RewardLineParser {
         }
         int colon = line.indexOf(':');
         if (colon < 0) {
+            RewardType bare = RewardType.fromKeyword(line);
+            if (bare != null && bare.allowsEmptyValue()) {
+                return new RewardLine(bare, "");
+            }
             throw new IllegalArgumentException("Reward '" + line + "' is missing a '<type>: <value>' "
                 + "separator");
         }
@@ -53,6 +58,8 @@ public final class RewardLineParser {
             case GROUP -> GroupRewardPayload.parse(payload);
             case PERMISSION -> PermissionRewardPayload.parse(payload);
             case DISCORD -> DiscordRewardPayload.parse(payload);
+            case HEAL -> HealRewardPayload.parse(payload);
+            case FEED -> FeedRewardPayload.parse(payload);
             default -> { /* other reward types have free-form payloads */ }
         }
         return new RewardLine(type, payload);

@@ -4,11 +4,16 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.reward.CurrencyRewardPayload;
 import so.alaz.provouchers.reward.DiscordRewardPayload;
+import so.alaz.provouchers.reward.FeedRewardPayload;
+import so.alaz.provouchers.reward.HealRewardPayload;
 import so.alaz.provouchers.reward.WebhookPayload;
 import so.alaz.provouchers.reward.WebhookSpec;
 import so.alaz.provouchers.reward.GroupRewardPayload;
@@ -41,7 +46,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Runs reward actions for a player. Must be called on the player's region thread: messages, titles,
- * action bars, sounds, and item grants act on the player directly, while console commands and
+ * action bars, sounds, item grants, health and food act on the player directly, while console commands and
  * broadcasts are routed through the scheduler to stay Folia-safe. Placeholders such as
  * {@code %player%}, {@code %arg%}, and {@code %random:min-max%} are substituted first, then
  * MiniMessage and PlaceholderAPI are resolved by the text renderer.
@@ -130,6 +135,8 @@ public final class RewardExecutor {
             case GROUP -> () -> applyGroup(player, source, payload);
             case PERMISSION -> () -> applyPermission(player, source, payload);
             case DISCORD -> () -> postDiscord(player, source, payload, arg, namedRolls, webhooks);
+            case HEAL -> () -> heal(player, maxHealth(player), payload);
+            case FEED -> () -> feed(player, payload);
         };
         action.run();
     }
@@ -183,6 +190,38 @@ public final class RewardExecutor {
             return;
         }
         Items.giveOrDrop(player, items.give(spec.reference(), spec.resolveAmount()));
+    }
+
+    /** The value of the player's maximum health attribute, with its modifiers. */
+    private static double maxHealth(Player player) {
+        AttributeInstance maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHealth == null) {
+            throw new IllegalStateException("the player has no max health attribute");
+        }
+        return maxHealth.getValue();
+    }
+
+    /**
+     * Adds health up to {@code maxHealth} through {@link Player#heal}, which fires {@code EntityRegainHealthEvent}
+     * with reason {@code CUSTOM}, so another plugin can cancel it. Does nothing to a dead player or one already at
+     * {@code maxHealth}.
+     */
+    static void heal(Player player, double maxHealth, String payload) {
+        double amount = HealRewardPayload.parse(payload).healthToAdd(player.getHealth(), maxHealth);
+        if (amount > 0 && !player.isDead()) {
+            player.heal(amount, EntityRegainHealthEvent.RegainReason.CUSTOM);
+        }
+    }
+
+    /** Sets the player's food, saturation and, for a full feed, exhaustion. Fires no event. */
+    static void feed(Player player, String payload) {
+        FeedRewardPayload.Fed fed = FeedRewardPayload.parse(payload)
+            .feed(player.getFoodLevel(), player.getSaturation());
+        player.setFoodLevel(fed.food());
+        player.setSaturation(fed.saturation());
+        if (fed.clearExhaustion()) {
+            player.setExhaustion(0f);
+        }
     }
 
     private void giveXp(Player player, String payload) {
@@ -248,7 +287,7 @@ public final class RewardExecutor {
     private static boolean isFeedbackOnly(RewardType type) {
         return switch (type) {
             case MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, DISCORD -> true;
-            case CONSOLE_COMMAND, PLAYER_COMMAND, ITEM, CURRENCY, XP, GROUP, PERMISSION -> false;
+            case CONSOLE_COMMAND, PLAYER_COMMAND, ITEM, CURRENCY, XP, GROUP, PERMISSION, HEAL, FEED -> false;
         };
     }
 

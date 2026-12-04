@@ -142,6 +142,8 @@ rewards:
   # - "currency: give %random:50-200:coins%"           # a named roll ...
   # - "broadcast: <gold>%player% <yellow>won %random:50-200:coins% coins!"  # ... reused = same number
   # - "xp: 30 levels"                                   # experience; amount [levels|points]
+  # - "heal: full"                                     # health: full, points (2 = one heart) or a percent such as 50%
+  # - "feed: 6 4"                                      # food: full, or food points [saturation points], up to 20
   # - "group: add vip 7d"                              # LuckPerms; add|remove, optional duration
   # - "permission: add essentials.fly"                 # LuckPerms; add|deny|remove|set <node> [true|false]
   # - "discord: @announce %player% hit the rare reward!"   # webhook named above (content)
