@@ -484,10 +484,10 @@ public final class VoucherParser {
      */
     private static RewardLine rewardLine(Object entry, int index) {
         if (entry instanceof Map<?, ?> map) {
-            String line = map.size() == 1
-                ? map.keySet().iterator().next() + ": " + map.values().iterator().next() : "<type>: <value>";
-            throw new IllegalArgumentException("rewards[" + index + "] is not in quotes, so YAML reads it as a "
-                + "mapping; write it as - \"" + line + "\"");
+            String type = map.size() == 1 && map.keySet().iterator().next() instanceof String key
+                ? " (" + key + ")" : "";
+            throw new IllegalArgumentException("rewards[" + index + "]" + type + " is not in quotes, so YAML reads"
+                + " it as a mapping; put the whole line in quotes, exactly as written, as in - \"heal: full\"");
         }
         if (entry instanceof List<?>) {
             throw new IllegalArgumentException("rewards[" + index + "] is a list, not a reward line");

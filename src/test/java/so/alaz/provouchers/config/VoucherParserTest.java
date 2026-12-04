@@ -350,8 +350,60 @@ class VoucherParserTest {
             """);
         assertThatThrownBy(() -> VoucherParser.parseVoucher(config, "bad"))
             .isInstanceOf(VoucherParseException.class)
-            .hasMessage("voucher 'bad': rewards[2] is not in quotes, so YAML reads it as a mapping; write it as "
-                + "- \"xp: 30\"");
+            .hasMessage("voucher 'bad': rewards[2] (xp) is not in quotes, so YAML reads it as a mapping; put the "
+                + "whole line in quotes, exactly as written, as in - \"heal: full\"");
+    }
+
+    @Test
+    void theQuotingHintNeverRebuildsTheLineFromWhatYamlRead() throws Exception {
+        for (String line : List.of("message: yes", "command: tellraw %player% {\"text\":\"hi\"}")) {
+            YamlConfiguration config = yaml("rewards:\n  - " + line + "\n");
+            assertThatThrownBy(() -> VoucherParser.parseCode(config, "bad"))
+                .isInstanceOf(VoucherParseException.class)
+                .hasMessageEndingWith("exactly as written, as in - \"heal: full\"")
+                .message().doesNotContain("true", "tellraw", "text");
+        }
+    }
+
+    @Test
+    void aMappingWithSeveralKeysIsNamedWithoutAType() throws Exception {
+        YamlConfiguration config = yaml("""
+            rewards:
+              - {xp: 30, message: hi}
+            """);
+        assertThatThrownBy(() -> VoucherParser.parseCode(config, "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessage("voucher 'bad': rewards[1] is not in quotes, so YAML reads it as a mapping; put the whole "
+                + "line in quotes, exactly as written, as in - \"heal: full\"");
+    }
+
+    @Test
+    void aNestedListIsNotARewardLine() throws Exception {
+        YamlConfiguration config = yaml("""
+            rewards:
+              - [ "message: hi" ]
+            """);
+        assertThatThrownBy(() -> VoucherParser.parseCode(config, "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessage("voucher 'bad': rewards[1] is a list, not a reward line");
+    }
+
+    @Test
+    void aRandomSetSkipsEmptyEntriesButNeedsALine() throws Exception {
+        YamlConfiguration config = yaml("""
+            random-rewards:
+              - weight: 1
+                rewards: [ ~, "message: hi" ]
+            """);
+        assertThat(VoucherParser.parseCode(config, "ok").randomRewards().get(0).rewards()).hasSize(1);
+        YamlConfiguration empty = yaml("""
+            random-rewards:
+              - weight: 50
+                rewards: [ ~ ]
+            """);
+        assertThatThrownBy(() -> VoucherParser.parseCode(empty, "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessage("voucher 'bad': random-rewards[1].rewards must be a non-empty list");
     }
 
     @Test
@@ -364,8 +416,8 @@ class VoucherParserTest {
             """);
         assertThatThrownBy(() -> VoucherParser.parseCode(config, "bad"))
             .isInstanceOf(VoucherParseException.class)
-            .hasMessage("voucher 'bad': random-rewards[1]: rewards[1] is not in quotes, so YAML reads it as a "
-                + "mapping; write it as - \"command: say hi\"");
+            .hasMessage("voucher 'bad': random-rewards[1]: rewards[1] (command) is not in quotes, so YAML reads it "
+                + "as a mapping; put the whole line in quotes, exactly as written, as in - \"heal: full\"");
     }
 
     @Test
