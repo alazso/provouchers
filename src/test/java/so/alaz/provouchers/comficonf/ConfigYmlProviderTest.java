@@ -138,10 +138,11 @@ class ConfigYmlProviderTest {
     void savesAFileWithoutAByteOrderMarkWithoutOne() throws Exception {
         ConfigSnapshot current = provider.read();
 
-        provider.apply(TestApplyContext.changing(current.revision(), current.values(), "stash.overflow", "stash",
-            ApplyMode.LIVE));
+        ApplyResult result = provider.apply(TestApplyContext.changing(current.revision(), current.values(),
+            "stash.overflow", "stash", ApplyMode.LIVE));
 
-        assertThat(Files.readString(file)).doesNotStartWith("﻿");
+        assertThat(result.status()).isEqualTo(ApplyStatus.APPLIED);
+        assertThat(Files.readString(file)).contains("overflow: stash").doesNotStartWith("﻿");
     }
 
     @Test

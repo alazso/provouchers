@@ -19,7 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Closing the webhook client while a post is in flight. */
 class DiscordWebhookTest {
 
-    /** Holds every request the server receives until the test ends, so a post stays in flight. */
+    /**
+     * The server holds each request it receives until this is released, by a test or after it, or for at most 30
+     * seconds, so a post stays in flight until then.
+     */
     private final CountDownLatch release = new CountDownLatch(1);
     private final CountDownLatch received = new CountDownLatch(1);
     private ExecutorService handlers;
