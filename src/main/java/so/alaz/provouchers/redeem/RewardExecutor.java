@@ -9,6 +9,8 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.jetbrains.annotations.Nullable;
@@ -22,6 +24,7 @@ import so.alaz.provouchers.reward.GroupRewardPayload;
 import so.alaz.provouchers.reward.PermissionRewardPayload;
 import so.alaz.provouchers.reward.PotionEffectHints;
 import so.alaz.provouchers.reward.PotionEffectRewardPayload;
+import so.alaz.provouchers.reward.RepairRewardPayload;
 import so.alaz.provouchers.reward.RewardItemPayload;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardType;
@@ -30,6 +33,7 @@ import so.alaz.provouchers.util.Placeholders;
 import so.alaz.provouchers.hook.EconomyHook;
 import so.alaz.provouchers.metrics.ErrorReports;
 import so.alaz.provouchers.hook.HookRegistry;
+import so.alaz.provouchers.hook.ItemHook;
 import so.alaz.provouchers.hook.PermissionHook;
 import so.alaz.provouchers.platform.DiscordWebhook;
 import so.alaz.provouchers.platform.Items;
@@ -37,6 +41,7 @@ import so.alaz.provouchers.platform.PotionEffects;
 import so.alaz.provouchers.platform.Scheduler;
 import so.alaz.provouchers.platform.Sounds;
 import so.alaz.provouchers.platform.Text;
+import so.alaz.provouchers.antidupe.VoucherStamp;
 import so.alaz.provouchers.voucher.DefinedItem;
 import so.alaz.provouchers.voucher.ItemResolver;
 import so.alaz.provouchers.voucher.VoucherItemFactory;
@@ -51,7 +56,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Runs reward actions for a player. Must be called on the player's region thread: messages, titles,
- * action bars, sounds, item grants, health, food and potion effects act on the player directly, while
+ * action bars, sounds, item grants, health, food, potion effects and repairs act on the player directly, while
  * console commands and broadcasts are routed through the scheduler to stay Folia-safe. Placeholders such as
  * {@code %player%}, {@code %arg%}, and {@code %random:min-max%} are substituted first, then
  * MiniMessage and PlaceholderAPI are resolved by the text renderer.
@@ -73,10 +78,11 @@ public final class RewardExecutor {
     private final HookRegistry hooks;
     private final ComponentLogger logger;
     private final DiscordWebhook discord;
+    private final VoucherStamp stamp;
 
     public RewardExecutor(Scheduler scheduler, Text text, ItemResolver items,
                           VoucherItemFactory factory, HookRegistry hooks, ComponentLogger logger,
-                          DiscordWebhook discord) {
+                          DiscordWebhook discord, VoucherStamp stamp) {
         this.scheduler = scheduler;
         this.text = text;
         this.items = items;
@@ -84,6 +90,7 @@ public final class RewardExecutor {
         this.hooks = hooks;
         this.logger = logger;
         this.discord = discord;
+        this.stamp = stamp;
     }
 
     /**
@@ -143,6 +150,8 @@ public final class RewardExecutor {
             case HEAL -> () -> heal(player, maxHealth(player), payload);
             case FEED -> () -> feed(player, payload);
             case POTION_EFFECT -> () -> applyEffect(player, payload);
+            case REPAIR -> () -> repair(player, RepairRewardPayload.parse(reward.payload()).withAmount(raw ->
+                Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(), namedRolls)));
         };
         action.run();
     }
@@ -248,6 +257,44 @@ public final class RewardExecutor {
             !effect.hideParticles(), !effect.hideIcon()));
     }
 
+    /**
+     * Repairs every item in the target slots that {@link RepairRewardPayload#canRepair} accepts and no available
+     * item hook keeps the durability of. A slot with nothing to repair is left as it is.
+     */
+    private void repair(Player player, RepairRewardPayload spec) {
+        spec.restore();
+        PlayerInventory inventory = player.getInventory();
+        for (int slot : spec.slots(inventory.getHeldItemSlot())) {
+            ItemStack item = inventory.getItem(slot);
+            if (item != null && !item.isEmpty() && repairItem(item, spec)) {
+                inventory.setItem(slot, item);
+            }
+        }
+    }
+
+    private boolean repairItem(ItemStack item, RepairRewardPayload spec) {
+        if (!(item.getItemMeta() instanceof Damageable meta)) {
+            return false;
+        }
+        int maxDamage = meta.hasMaxDamage() ? meta.getMaxDamage() : item.getType().getMaxDurability();
+        int damage = meta.getDamage();
+        if (!RepairRewardPayload.canRepair(meta.isUnbreakable(), stamp.isVoucher(meta), maxDamage, damage)
+            || ownsDurability(item)) {
+            return false;
+        }
+        meta.setDamage(spec.repairedDamage(damage, maxDamage));
+        return item.setItemMeta(meta);
+    }
+
+    private boolean ownsDurability(ItemStack item) {
+        for (ItemHook hook : hooks.all(ItemHook.class)) {
+            if (hook.isAvailable() && hook.ownsDurability(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void giveXp(Player player, String payload) {
         XpRewardPayload spec = XpRewardPayload.parse(payload);
         int amount = spec.resolveAmount();
@@ -312,7 +359,7 @@ public final class RewardExecutor {
         return switch (type) {
             case MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, DISCORD -> true;
             case CONSOLE_COMMAND, PLAYER_COMMAND, ITEM, CURRENCY, XP, GROUP, PERMISSION, HEAL, FEED,
-                 POTION_EFFECT -> false;
+                 POTION_EFFECT, REPAIR -> false;
         };
     }
 

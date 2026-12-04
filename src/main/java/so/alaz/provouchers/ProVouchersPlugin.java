@@ -186,7 +186,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         discordWebhook = new DiscordWebhook();
         RewardExecutor rewardExecutor = new RewardExecutor(
             scheduler, text, itemResolver, factory, hooks,
-            getComponentLogger(), discordWebhook);
+            getComponentLogger(), discordWebhook, stamp);
         giveService = new VoucherGiveService(factory, scheduler, getComponentLogger());
         PreviewGui previewGui = new PreviewGui(registry, factory, giveService,
             new VoucherAdminMenu(text), guiManager, scheduler,

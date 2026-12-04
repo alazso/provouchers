@@ -149,6 +149,17 @@ class RewardLineParserTest {
     }
 
     @Test
+    void parsesARepairWithItsAliasAndDefault() {
+        assertThat(RewardLineParser.parse("repair")).isEqualTo(new RewardLine(RewardType.REPAIR, "held"));
+        assertThat(RewardLineParser.parse("fix:")).isEqualTo(new RewardLine(RewardType.REPAIR, "held"));
+        assertThat(RewardLineParser.parse("repair: armor 25%"))
+            .isEqualTo(new RewardLine(RewardType.REPAIR, "armor 25%"));
+        assertThatThrownBy(() -> RewardLineParser.parse("repair: chest"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("unknown repair target");
+    }
+
+    @Test
     void parsesAnEffectWithItsAliases() {
         assertThat(RewardLineParser.parse("effect: speed 2m 2"))
             .isEqualTo(new RewardLine(RewardType.POTION_EFFECT, "speed 2m 2"));

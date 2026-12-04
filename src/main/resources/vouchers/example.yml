@@ -146,6 +146,7 @@ rewards:
   # - "feed: 6 4"                                      # food: full, or food points [saturation points], up to 20
   # - "effect: speed 2m 2"                             # potion effect [duration, default 30s, or infinite] [level, default 1]
   # - "effect: night_vision infinite 1 hide-particles" # options: hide-particles, hide-icon, ambient
+  # - "repair: held"                                   # targets held (both hands), hand, offhand, armor, all; then full, points or a percent
   # - "group: add vip 7d"                              # LuckPerms; add|remove, optional duration
   # - "permission: add essentials.fly"                 # LuckPerms; add|deny|remove|set <node> [true|false]
   # - "discord: @announce %player% hit the rare reward!"   # webhook named above (content)
