@@ -53,6 +53,19 @@ class PlaceholdersTest {
     }
 
     @Test
+    void anArgumentHoldingARandomStaysLiteralAndCannotSetANamedRoll() {
+        Map<String, Long> rolls = new HashMap<>();
+
+        String first = Placeholders.apply("%arg% %random:1-3:k%", "Steve", "%random:9-9:k% {random:7-7}",
+            new Random(1), rolls);
+        String second = Placeholders.apply("%random:1-3:k%", "Steve", null, new Random(2), rolls);
+
+        assertThat(rolls.get("k")).isBetween(1L, 3L);
+        assertThat(first).isEqualTo("%random:9-9:k% {random:7-7} " + rolls.get("k"));
+        assertThat(second).isEqualTo(Long.toString(rolls.get("k")));
+    }
+
+    @Test
     void blankArgBecomesEmptyString() {
         assertThat(Placeholders.apply("reward {arg}", "Steve", null)).isEqualTo("reward ");
     }

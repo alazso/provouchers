@@ -198,9 +198,9 @@ public final class RewardExecutor {
             case VOUCHER -> () -> giveVoucher(player, GiveRewardPayload.parse(reward.payload(), "voucher")
                 .withPlaceholders(raw -> Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(),
                     namedRolls)));
-            case BUNDLE -> () -> giveBundle(player, source, payload, GiveRewardPayload.parse(reward.payload(), "bundle")
-                .withPlaceholders(raw -> Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(),
-                    namedRolls)));
+            case BUNDLE -> () -> giveBundle(player, source, reward.payload(),
+                GiveRewardPayload.parse(reward.payload(), "bundle").withPlaceholders(raw -> Placeholders.apply(raw,
+                    player.getName(), arg, ThreadLocalRandom.current(), namedRolls)));
         };
         action.run();
     }

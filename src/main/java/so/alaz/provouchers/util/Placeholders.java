@@ -19,6 +19,8 @@ import java.util.regex.Pattern;
  * occurrence rolls and caches under that name, and later occurrences with the same name
  * reuse the value. The deprecated curly-brace forms ({@code {player}}, {@code {arg}},
  * {@code {random:min-max}}) are also accepted; the config loader warns when it sees them.
+ * Randoms are rolled in the text as written, before the player's name and the argument are
+ * inserted, so an argument that holds a random placeholder stays literal text.
  *
  * <p>These are ProVouchers' own placeholders, distinct from PlaceholderAPI. MiniMessage
  * markup and PlaceholderAPI placeholders are left for the text renderer to resolve.
@@ -69,12 +71,11 @@ public final class Placeholders {
             return input;
         }
         String argValue = arg == null ? "" : arg;
-        String result = input
+        return applyRandom(input, random, namedRolls)
             .replace("%player%", playerName)
             .replace("{player}", playerName)
             .replace("%arg%", argValue)
             .replace("{arg}", argValue);
-        return applyRandom(result, random, namedRolls);
     }
 
     /**
