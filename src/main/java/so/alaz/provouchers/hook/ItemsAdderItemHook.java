@@ -36,4 +36,15 @@ public final class ItemsAdderItemHook implements ItemHook {
             return null;
         }
     }
+
+    @Override
+    public boolean ownsDurability(ItemStack item) {
+        try {
+            CustomStack stack = CustomStack.byItemStack(item);
+            return stack != null && stack.hasCustomDurability();
+        } catch (Throwable ex) {
+            ErrorReports.report("hook.itemsadder", ex);
+            return false;
+        }
+    }
 }

@@ -109,6 +109,12 @@ All notable changes to ProVouchers are documented here. This project follows
   vanilla: the stronger or longer one stays, and durations do not add up. An unknown effect
   fails the file at `/voucher reload`, suggesting the current name for an old Bukkit one such
   as `INCREASE_DAMAGE`. The reward preview lists it as, for example, "Speed II (2m)".
+- A `repair` reward (alias `fix`) that repairs damaged items. Targets are `held` (both
+  hands, the default), `hand`, `offhand`, `armor` and `all`, combinable, followed by
+  `full` (the default), a number of durability points or a percent of each item's maximum
+  durability: `repair: armor 25%`. `repair` alone repairs both hands fully, so a player can
+  hold the voucher in one hand and the tool in the other. Vouchers, unbreakable items and
+  items whose durability ItemsAdder or Oraxen keep are left as they are.
 - `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed
   from the loaded vouchers. Going back from that menu opens the full browser.
 

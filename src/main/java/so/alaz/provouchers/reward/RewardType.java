@@ -43,7 +43,9 @@ public enum RewardType {
     /** Restore food and saturation. */
     FEED,
     /** Apply a potion effect to the player. */
-    POTION_EFFECT;
+    POTION_EFFECT,
+    /** Repair damaged items in the player's hands, armor or whole inventory. */
+    REPAIR;
 
     /**
      * Resolves a reward keyword (case-insensitive) to its type, or {@code null}
@@ -68,6 +70,7 @@ public enum RewardType {
             case "heal", "health" -> HEAL;
             case "feed", "food", "hunger" -> FEED;
             case "effect", "potion-effect", "potion" -> POTION_EFFECT;
+            case "repair", "fix" -> REPAIR;
             default -> null;
         };
     }
@@ -79,6 +82,7 @@ public enum RewardType {
     public @Nullable String defaultValue() {
         return switch (this) {
             case HEAL, FEED -> "full";
+            case REPAIR -> "held";
             case CONSOLE_COMMAND, PLAYER_COMMAND, MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, ITEM, CURRENCY, XP,
                  GROUP, PERMISSION, DISCORD, POTION_EFFECT -> null;
         };
