@@ -1,6 +1,7 @@
 package so.alaz.provouchers.metrics;
 
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.Configuration;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.reward.RewardLine;
@@ -68,40 +69,49 @@ public final class VoucherMetrics {
         if (!anyProvider) {
             return null;
         }
-        builder
-            // Environment
-            .addChart(MetricChart.string("storage_backend", backend))
-            .addChart(MetricChart.stringList("active_integrations", VoucherMetrics::activeIntegrations))
-            // Configuration shape
-            .addChart(MetricChart.number("loaded_vouchers", registry::voucherCount))
-            .addChart(MetricChart.number("loaded_codes", registry::codeCount))
-            .addChart(MetricChart.string("voucher_count_bucket", () -> bucket(registry.voucherCount())))
-            .addChart(MetricChart.string("code_count_bucket", () -> bucket(registry.codeCount())))
-            .addChart(MetricChart.string("most_common_reward", () -> mostCommonReward(registry)))
-            .addChart(MetricChart.stringList("reward_types_used", () -> rewardTypes(registry)))
-            .addChart(MetricChart.stringList("condition_types_used", () -> conditionTypes(registry)))
-            .addChart(MetricChart.stringList("item_providers_used", () -> itemProviders(registry)))
-            .addChart(MetricChart.bool("uses_random_rewards", () -> anyRandomRewards(registry)))
-            .addChart(MetricChart.bool("uses_cooldowns", () -> anyCooldowns(registry)))
-            .addChart(MetricChart.bool("uses_expiry", () -> anyExpiry(registry)))
-            .addChart(MetricChart.bool("uses_conditions", () -> anyConditions(registry)))
-            .addChart(MetricChart.bool("uses_soulbound", () -> anySoulbound(registry)))
-            .addChart(MetricChart.bool("uses_two_step", () -> anyTwoStep(registry)))
-            .addChart(MetricChart.bool("uses_batch_open", () -> anyBatchOpen(registry)))
-            // Stash configuration shape
-            .addChart(MetricChart.string("stash_overflow", () -> stashOverflow(plugin)))
-            .addChart(MetricChart.bool("uses_stash_expiry", () -> usesStashExpiry(plugin)))
-            // Runtime activity (counts per reporting interval)
-            .addChart(MetricChart.counter("redemptions", counters::totalRedemptions))
-            .addChart(MetricChart.counter("voucher_redemptions", counters::voucherRedemptions))
-            .addChart(MetricChart.counter("code_redemptions", counters::codeRedemptions))
-            .addChart(MetricChart.counter("dupes_blocked", counters::duplicatesBlocked))
-            .addChart(MetricChart.counter("condition_denials", counters::conditionDenials))
-            .addChart(MetricChart.string("top_reward_granted", counters::topRewardGranted))
-            .addChart(MetricChart.counter("stashed", counters::stashed))
-            .addChart(MetricChart.counter("stash_claims", counters::stashClaims))
-            .addChart(MetricChart.counter("stash_expired", counters::stashExpired));
+        charts(registry, counters, backend, plugin::getConfig).forEach(builder::addChart);
         return builder.start();
+    }
+
+    /**
+     * Every chart ProVouchers reports, in the order it registers them. {@code config} supplies the configuration in
+     * effect when a chart is polled.
+     */
+    static List<MetricChart> charts(VoucherRegistry registry, MetricCounters counters, Supplier<String> backend,
+                                    Supplier<? extends Configuration> config) {
+        return List.of(
+            // Environment
+            MetricChart.string("storage_backend", backend),
+            MetricChart.stringList("active_integrations", VoucherMetrics::activeIntegrations),
+            // Configuration shape
+            MetricChart.number("loaded_vouchers", registry::voucherCount),
+            MetricChart.number("loaded_codes", registry::codeCount),
+            MetricChart.string("voucher_count_bucket", () -> bucket(registry.voucherCount())),
+            MetricChart.string("code_count_bucket", () -> bucket(registry.codeCount())),
+            MetricChart.string("most_common_reward", () -> mostCommonReward(registry)),
+            MetricChart.stringList("reward_types_used", () -> rewardTypes(registry)),
+            MetricChart.stringList("condition_types_used", () -> conditionTypes(registry)),
+            MetricChart.stringList("item_providers_used", () -> itemProviders(registry)),
+            MetricChart.bool("uses_random_rewards", () -> anyRandomRewards(registry)),
+            MetricChart.bool("uses_cooldowns", () -> anyCooldowns(registry)),
+            MetricChart.bool("uses_expiry", () -> anyExpiry(registry)),
+            MetricChart.bool("uses_conditions", () -> anyConditions(registry)),
+            MetricChart.bool("uses_soulbound", () -> anySoulbound(registry)),
+            MetricChart.bool("uses_two_step", () -> anyTwoStep(registry)),
+            MetricChart.bool("uses_batch_open", () -> anyBatchOpen(registry)),
+            // Stash configuration shape
+            MetricChart.string("stash_overflow", () -> stashOverflow(config.get())),
+            MetricChart.bool("uses_stash_expiry", () -> usesStashExpiry(config.get())),
+            // Runtime activity (counts per reporting interval)
+            MetricChart.counter("redemptions", counters::totalRedemptions),
+            MetricChart.counter("voucher_redemptions", counters::voucherRedemptions),
+            MetricChart.counter("code_redemptions", counters::codeRedemptions),
+            MetricChart.counter("dupes_blocked", counters::duplicatesBlocked),
+            MetricChart.counter("condition_denials", counters::conditionDenials),
+            MetricChart.string("top_reward_granted", counters::topRewardGranted),
+            MetricChart.counter("stashed", counters::stashed),
+            MetricChart.counter("stash_claims", counters::stashClaims),
+            MetricChart.counter("stash_expired", counters::stashExpired));
     }
 
     private static List<String> activeIntegrations() {
@@ -288,12 +298,12 @@ public final class VoucherMetrics {
     }
 
     /** The configured Stash overflow policy, clamped to the two known values. */
-    private static String stashOverflow(JavaPlugin plugin) {
-        return "stash".equalsIgnoreCase(plugin.getConfig().getString("stash.overflow", "drop")) ? "stash" : "drop";
+    private static String stashOverflow(Configuration config) {
+        return "stash".equalsIgnoreCase(config.getString("stash.overflow", "drop")) ? "stash" : "drop";
     }
 
-    private static boolean usesStashExpiry(JavaPlugin plugin) {
-        return !plugin.getConfig().getString("stash.expire-after", "").isBlank();
+    private static boolean usesStashExpiry(Configuration config) {
+        return !config.getString("stash.expire-after", "").isBlank();
     }
 
     private static String label(RewardType type) {

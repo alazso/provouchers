@@ -245,7 +245,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
 
         metrics = VoucherMetrics.start(this, registry, counters,
             () -> backend.name().toLowerCase(Locale.ROOT));
-        ErrorReports.install(metrics);
+        ErrorReports.install(metrics != null ? metrics::report : null);
 
         hookComfiConf();
 
@@ -302,8 +302,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             if (t instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
-            getComponentLogger().warn(text("ProVouchers: failed to " + what + " during shutdown: "
-                + t, NamedTextColor.RED));
+            getLogger().log(Level.WARNING, "Failed to " + what + " during shutdown", t);
             ErrorReports.report("shutdown", t);
         }
     }

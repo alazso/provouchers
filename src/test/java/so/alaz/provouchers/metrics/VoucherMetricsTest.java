@@ -1,0 +1,87 @@
+package so.alaz.provouchers.metrics;
+
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.voucher.VoucherRegistry;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The chart ids and types ProVouchers reports. An id or type that changes splits the history of that chart on the
+ * bStats and FastStats dashboards.
+ */
+class VoucherMetricsTest {
+
+    /** The ids FastStats writes into every report itself; it skips a custom chart that reuses one. */
+    private static final Set<String> FASTSTATS_RESERVED = Set.of("client", "core_count", "java_vendor",
+        "java_version", "os_arch", "os_name", "os_version", "game_version", "online_mode", "player_count",
+        "plugin_version", "server_type", "platform_version");
+
+    private final List<MetricChart> charts = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
+        () -> "sqlite", YamlConfiguration::new);
+
+    @Test
+    void reportsEveryChartUnderItsIdAndType() {
+        assertThat(charts).extracting(chart -> chart.id + ":" + chart.type).containsExactly(
+            "storage_backend:STRING",
+            "active_integrations:STRING_LIST",
+            "loaded_vouchers:NUMBER",
+            "loaded_codes:NUMBER",
+            "voucher_count_bucket:STRING",
+            "code_count_bucket:STRING",
+            "most_common_reward:STRING",
+            "reward_types_used:STRING_LIST",
+            "condition_types_used:STRING_LIST",
+            "item_providers_used:STRING_LIST",
+            "uses_random_rewards:BOOL",
+            "uses_cooldowns:BOOL",
+            "uses_expiry:BOOL",
+            "uses_conditions:BOOL",
+            "uses_soulbound:BOOL",
+            "uses_two_step:BOOL",
+            "uses_batch_open:BOOL",
+            "stash_overflow:STRING",
+            "uses_stash_expiry:BOOL",
+            "redemptions:COUNTER",
+            "voucher_redemptions:COUNTER",
+            "code_redemptions:COUNTER",
+            "dupes_blocked:COUNTER",
+            "condition_denials:COUNTER",
+            "top_reward_granted:STRING",
+            "stashed:COUNTER",
+            "stash_claims:COUNTER",
+            "stash_expired:COUNTER");
+    }
+
+    @Test
+    void everyIdIsAValidUnreservedFastStatsSourceUsedOnce() {
+        assertThat(charts).extracting(chart -> chart.id)
+            .allMatch(id -> id.matches("^[a-z0-9_]+$"))
+            .doesNotContainAnyElementsOf(FASTSTATS_RESERVED)
+            .doesNotHaveDuplicates();
+    }
+
+    @Test
+    void readsTheStashSettingsFromTheConfigurationInEffectAtEachPoll() {
+        YamlConfiguration[] current = {new YamlConfiguration()};
+        List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
+            () -> "sqlite", () -> current[0]);
+        assertThat(chart(configured, "stash_overflow").stringSupplier.get()).isEqualTo("drop");
+        assertThat(chart(configured, "uses_stash_expiry").boolSupplier.get()).isFalse();
+
+        YamlConfiguration reloaded = new YamlConfiguration();
+        reloaded.set("stash.overflow", "STASH");
+        reloaded.set("stash.expire-after", "7d");
+        current[0] = reloaded;
+
+        assertThat(chart(configured, "stash_overflow").stringSupplier.get()).isEqualTo("stash");
+        assertThat(chart(configured, "uses_stash_expiry").boolSupplier.get()).isTrue();
+    }
+
+    private static MetricChart chart(List<MetricChart> charts, String id) {
+        return charts.stream().filter(chart -> chart.id.equals(id)).findFirst().orElseThrow();
+    }
+}
