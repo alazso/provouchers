@@ -1,5 +1,7 @@
 package so.alaz.provouchers.config;
 
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -9,6 +11,7 @@ import so.alaz.provouchers.platform.Text;
 import so.alaz.provouchers.voucher.ItemResolver;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -17,11 +20,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.SplittableRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** The batch and export files of {@code /voucher gencodes}. */
 class CodeBatchesTest {
@@ -287,5 +293,287 @@ class CodeBatchesTest {
         assertThat(second).contains("# Sold on Tebex in January, do not reuse", "# Spring sale codes");
         assertThat(second.split("Each code has its own use count", -1)).hasSize(2);
         assertThat(second.split("Made by /voucher gencodes", -1)).hasSize(2);
+    }
+
+    @Test
+    void dropsTheStampOfABatchMadeFromABatchWhereverTheOwnerMovedIt() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), TEMPLATE.replace("code: SPRING-TEMPLATE", "codes: []"));
+        batches.create("first", 2, "spring");
+        Path first = codes.resolve("first.yml");
+        String text = Files.readString(first);
+        assertThat(text).contains("codes.\n# Each code");
+        Files.writeString(first, "# Owner intro\n" + text.replace("codes.\n# Each code", "codes.\n\n# Each code"));
+
+        batches.create("second", 1, "first");
+
+        String second = Files.readString(codes.resolve("second.yml"));
+        assertThat(second.split("Made by /voucher gencodes", -1)).hasSize(2);
+        assertThat(second.split("Each code has its own use count", -1)).hasSize(2);
+        assertThat(second).contains("# Owner intro\n\n# Spring sale codes").doesNotContain("\n\n\n");
+    }
+
+    @Test
+    void keepsOneCodesNoteWhenTheOwnerWroteALineUnderIt() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), TEMPLATE.replace("code: SPRING-TEMPLATE", "codes: []"));
+        batches.create("first", 2, "spring");
+        Path first = codes.resolve("first.yml");
+        String text = Files.readString(first);
+        assertThat(text.split("\ncodes:", -1)).hasSize(2);
+        Files.writeString(first, text.replace("\ncodes:", "\n# Batch for the January sale\ncodes:"));
+
+        batches.create("second", 1, "first");
+
+        String second = Files.readString(codes.resolve("second.yml"));
+        assertThat(second.split("# The codes of this batch", -1)).hasSize(2);
+        assertThat(second.indexOf("# Batch for the January sale")).isPositive()
+            .isLessThan(second.indexOf("# The codes of this batch"));
+    }
+
+    @Test
+    void putsOneBlankLineBetweenTheCommentsAboveTheCodes() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), """
+            # Spring header
+
+            max-uses: 1
+            # above codes
+
+
+            codes: []
+            rewards:
+              - "message: hi"
+
+
+            # footer note
+
+
+            """);
+
+        batches.create("out", 2, "spring");
+
+        String batch = Files.readString(codes.resolve("out.yml"));
+        assertThat(batch).doesNotContain("\n\n\n")
+            .contains("# above codes\n\n# footer note\n\n# The codes of this batch");
+    }
+
+    @Test
+    void readsTheTemplateFileTheRegistryLoaded() throws Exception {
+        Files.writeString(codes.resolve("PROMO.YML"), TEMPLATE);
+        assertThat(manager.reload()).isEmpty();
+
+        assertThat(batches.create("out", 2, "PROMO")).isInstanceOf(CodeBatches.Created.class);
+        assertThat(Files.readString(codes.resolve("out.yml"))).contains("from codes/PROMO.YML: 2 codes.");
+    }
+
+    @Test
+    void readsTheTemplateLoadedInPlaceOfABrokenFileWithTheSameId() throws Exception {
+        Files.writeString(codes.resolve("x.YML"), TEMPLATE);
+        Files.writeString(codes.resolve("x.yml"), "code: [\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 2, "needs a case-sensitive file system");
+        }
+        manager.reload();
+
+        assertThat(batches.create("out", 2, "x")).isInstanceOf(CodeBatches.Created.class);
+    }
+
+    @Test
+    void keepsTheCommentAfterAFlowCodesList() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), TEMPLATE.replace("code: SPRING-TEMPLATE", "codes: []"));
+
+        batches.create("out", 2, "spring");
+
+        String batch = Files.readString(codes.resolve("out.yml"));
+        String codesLine = batch.lines().filter(line -> line.startsWith("codes:")).findFirst().orElseThrow();
+        assertThat(codesLine).contains("# the template's own code");
+    }
+
+    @Test
+    void movesTheCommentsAboveTheTemplatesCodeKeyToTheNextKey() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), """
+            # Sold on Tebex, do not reuse
+            code: SPRING
+            max-uses: 1
+            rewards:
+              - "message: hi"
+            """);
+
+        batches.create("first", 2, "spring");
+        batches.create("second", 1, "first");
+
+        for (String name : List.of("first.yml", "second.yml")) {
+            String batch = Files.readString(codes.resolve(name));
+            assertThat(batch.split("# Sold on Tebex, do not reuse\n", -1)).as(name).hasSize(2);
+            assertThat(batch).as(name).contains("# Sold on Tebex, do not reuse\nmax-uses: 1");
+        }
+    }
+
+    @Test
+    void keepsTheSectionHeadingAboveTheCodeKeyOfTheExampleFile() throws Exception {
+        try (InputStream example = CodeBatchesTest.class.getResourceAsStream("/codes/example.yml")) {
+            Files.copy(example, codes.resolve("welcome.yml"));
+        }
+
+        batches.create("out", 2, "welcome");
+
+        List<String> lines = Files.readString(codes.resolve("out.yml")).lines().toList();
+        int heading = lines.indexOf(lines.stream().filter(line -> line.contains("---- Identity")).findFirst()
+            .orElseThrow());
+        assertThat(lines.get(heading + 1)).startsWith("case-sensitive:");
+    }
+
+    @Test
+    void leavesOutTheLinesAnEarlierBatchGeneratedWhereverTheOwnerMovedThem() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), """
+            max-uses: 1
+            uses-per-player: 1
+            rewards:
+              - "message: hi"
+            codes: []
+            """);
+        batches.create("first", 2, "spring");
+        Path first = codes.resolve("first.yml");
+        String text = Files.readString(first);
+        String stamp = text.lines().findFirst().orElseThrow();
+        assertThat(stamp).startsWith("# Made by /voucher gencodes");
+
+        Map<String, String> edits = new LinkedHashMap<>();
+        edits.put("joined", text.replaceFirst("\n\n", "\n"));
+        edits.put("deleted", text.substring(stamp.length() + 1));
+        edits.put("footer", text.substring(stamp.length() + 1) + stamp + "\n");
+        edits.put("above codes", text.substring(stamp.length() + 1).replace("\ncodes:", "\n" + stamp + "\ncodes:"));
+        int made = 0;
+        for (Map.Entry<String, String> edit : edits.entrySet()) {
+            Files.writeString(first, edit.getValue());
+
+            String name = "second" + made++;
+            assertThat(batches.create(name, 1, "first")).as(edit.getKey()).isInstanceOf(CodeBatches.Created.class);
+
+            String second = Files.readString(codes.resolve(name + ".yml"));
+            assertThat(second).as(edit.getKey()).doesNotContain("from codes/spring.yml", "\n\n\n");
+            assertThat(second.split("Made by /voucher gencodes", -1)).as(edit.getKey()).hasSize(2);
+            assertThat(second.split("Each code has its own use count", -1)).as(edit.getKey()).hasSize(2);
+            assertThat(second.split("# The codes of this batch", -1)).as(edit.getKey()).hasSize(2);
+        }
+    }
+
+    @Test
+    void leavesOutTheNoteOfABatchMadeWithoutATemplateWhenItsStampIsGone() throws Exception {
+        batches.create("first", 2, null);
+        Path first = codes.resolve("first.yml");
+        String text = Files.readString(first);
+        Files.writeString(first, text.substring(text.indexOf('\n') + 1).replace("enabled: false", "enabled: true"));
+
+        batches.create("second", 1, "first");
+
+        String second = Files.readString(codes.resolve("second.yml"));
+        assertThat(second).doesNotContain("then run /voucher reload first.");
+        assertThat(second.split("Each code has its own use count", -1)).hasSize(2);
+    }
+
+    @Test
+    void leavesOutACodesNoteTheOwnerEditedAndKeepsOneBlankLineWhereTheCodeKeyWas() throws Exception {
+        batches.create("first", 2, null);
+        Path first = codes.resolve("first.yml");
+        Files.writeString(first, Files.readString(first).replace("enabled: false", "enabled: true"));
+
+        batches.create("second", 1, "first");
+
+        String second = Files.readString(codes.resolve("second.yml"));
+        assertThat(second.split("# The codes of this batch", -1)).hasSize(2);
+        assertThat(second).doesNotContain("set enabled: true to stop them all");
+    }
+
+    @Test
+    void writesNoRunOfBlankLinesWhereTheTemplatesCodeKeysWere() throws Exception {
+        List<String> templates = List.of(
+            "max-uses: 1\n\ncode: SPRING\n\nrewards:\n  - \"message: hi\"\n",
+            "max-uses: 1\n# The code\n\ncode: X\n\nrewards:\n  - \"message: hi\"\n",
+            "# Spring codes\n\ncode: SPRING\n\nmax-uses: 1\nrewards:\n  - \"message: hi\"\n",
+            "code: SPRING\n\n# ---- Limits\nmax-uses: 1\nrewards:\n  - \"message: hi\"\n",
+            "codes: []   # pool template\n\n# ---- Limits\nmax-uses: 1\nrewards:\n  - \"message: hi\"\n",
+            "# Head\n\ncodes: []\n\n# Limits\nmax-uses: 1\nrewards:\n  - \"message: hi\"\n");
+        int made = 0;
+        for (String template : templates) {
+            Files.writeString(codes.resolve("t" + made + ".yml"), template);
+            String previous = "t" + made;
+            for (int depth = 0; depth < 2; depth++) {
+                String name = "b" + made + "x" + depth;
+                assertThat(batches.create(name, 1, previous)).as(template).isInstanceOf(CodeBatches.Created.class);
+                assertThat(Files.readString(codes.resolve(name + ".yml"))).as(template).doesNotContain("\n\n\n");
+                previous = name;
+            }
+            made++;
+        }
+        assertThat(Files.readString(codes.resolve("b0x0.yml"))).contains("max-uses: 1\n\nrewards:");
+        assertThat(Files.readString(codes.resolve("b1x0.yml"))).contains("# The code\n\nrewards:");
+    }
+
+    @Test
+    void keepsTheBlankLineThatWasTheOnlyThingAboveTheCodeKey() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"),
+            "max-uses: 100\nuses-per-player: 1\n\ncode: SUMMER\nrewards:\n  - \"message: hi\"\n");
+
+        batches.create("out", 2, "spring");
+
+        assertThat(Files.readString(codes.resolve("out.yml"))).contains("uses-per-player: 1\n\nrewards:");
+    }
+
+    @Test
+    void keepsOwnerTextOnAGeneratedLineAndOwnerLinesThatStartLikeANote() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), """
+            # Each code has its own use count, so one player can redeem several codes.
+
+            # Each code has its own use count, keep this at 1
+            max-uses: 1
+            rewards:
+              - "message: hi"
+            codes: []
+            """);
+        batches.create("first", 2, "spring");
+        Path first = codes.resolve("first.yml");
+        Files.writeString(first, Files.readString(first)
+            .replace("to stop them all.", "to stop them all. Sold on Tebex 2027-01, do not reuse.")
+            .replace("apply to each code.\n", "apply to each code. Discord giveaway Jan 2027.\n"));
+
+        batches.create("second", 1, "first");
+
+        String second = Files.readString(codes.resolve("second.yml"));
+        assertThat(second).contains("Sold on Tebex 2027-01, do not reuse.", "Discord giveaway Jan 2027.",
+            "# Each code has its own use count, so one player can redeem several codes.",
+            "# Each code has its own use count, keep this at 1\nmax-uses: 1");
+    }
+
+    @Test
+    void movesTheCommentsAboveACodeKeyWithNoValue() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), """
+            max-uses: 1
+            uses-per-player: 1
+
+            # Kept for the Tebex package, do not change
+            code:
+
+            rewards:
+              - "message: hi"
+            """);
+
+        batches.create("out", 2, "spring");
+
+        String batch = Files.readString(codes.resolve("out.yml"));
+        assertThat(batch.indexOf("# Kept for the Tebex package, do not change")).isPositive()
+            .isLessThan(batch.indexOf("rewards:"));
+    }
+
+    @Test
+    void readsATemplateTheCommentParserRejectsWhenTheServerReadsWithoutComments() throws Exception {
+        byte[] template = "--- # Spring sale codes\ncodes: []\nmax-uses: 1\nrewards:\n  - \"message: hi\"\n"
+            .getBytes(StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> CodeBatches.parseTemplate(template, "codes/spring.yml", true))
+            .isInstanceOfAny(InvalidConfigurationException.class, RuntimeException.class);
+        YamlConfiguration document = CodeBatches.parseTemplate(template, "codes/spring.yml", false);
+
+        String batch = CodeBatches.batchText(document, new Yaml.KeyComments(List.of(), List.of()), List.of(),
+            List.of("codes", "max-uses", "rewards"), List.of("SPRING-A"), List.of("Made by /voucher gencodes"));
+        assertThat(batch).startsWith("# Made by /voucher gencodes").contains("# The codes of this batch");
     }
 }

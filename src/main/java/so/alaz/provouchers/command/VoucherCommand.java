@@ -610,8 +610,9 @@ public final class VoucherCommand {
             reply(source, messages.get(viewer, "command.gencodes.disabled-note", "file", file, "id", batch));
         }
         if (created.templateRedeemable() && template != null) {
+            String templateFile = registry.codeFileName(template);
             reply(source, messages.get(viewer, "command.gencodes.template-redeemable",
-                "file", "codes/" + template + ".yml"));
+                "file", "codes/" + (templateFile == null ? template + ".yml" : templateFile)));
         }
     }
 

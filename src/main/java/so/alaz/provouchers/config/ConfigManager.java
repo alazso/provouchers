@@ -21,9 +21,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -82,9 +84,10 @@ public final class ConfigManager {
 
     /**
      * Reloads a single voucher and/or code file by its id (the file name without extension),
-     * leaving every other loaded entry in place. The id matches a file name exactly, or else ignoring case; of two
-     * files with the same id, the one whose name sorts last is read, as {@link #reload()} keeps it. An id that
-     * starts with a dot names no file, as {@link #reload()} skips such files. A file that fails to parse is
+     * leaving every other loaded entry in place. The id matches a file name exactly, or else ignoring case. Of
+     * several files with that id, the one whose name sorts last is read, and for a code file that fails to load, the
+     * one before it, as {@link #reload()} keeps them. An id that starts with a dot names no file, as
+     * {@link #reload()} skips such files. A file that fails to parse is
      * reported, and its previously loaded entry stays registered. A code file that loads drops the codes it no
      * longer lists, and a loaded code file whose id matches {@code id} ignoring case but names no file any more
      * drops all of its codes.
@@ -112,20 +115,21 @@ public final class ConfigManager {
             return null;
         }
         synchronized (loading) {
-            File voucherFile = vouchers ? find(files(new File(dataFolder, "vouchers")), id) : null;
+            List<File> voucherFiles = vouchers ? sameId(files(new File(dataFolder, "vouchers")), id) : List.of();
             List<File> codeFiles = files(new File(dataFolder, "codes"));
-            File codeFile = find(codeFiles, id);
+            List<File> sameIdCodeFiles = sameId(codeFiles, id);
             List<String> gone = goneCodeFiles(codeFiles, id);
-            if (voucherFile == null && codeFile == null && gone.isEmpty()) {
+            if (voucherFiles.isEmpty() && sameIdCodeFiles.isEmpty() && gone.isEmpty()) {
                 return null;
             }
             List<String> errors = new ArrayList<>();
-            if (voucherFile != null) {
-                loadVoucherFile(voucherFile, errors, registry);
+            if (!voucherFiles.isEmpty()) {
+                loadVoucherFile(voucherFiles.getLast(), errors, registry);
             }
             gone.forEach(registry::removeCodeFile);
-            if (codeFile != null) {
-                loadCodeFile(codeFile, errors, registry);
+            Map.Entry<File, CodeFile> pick = sameIdCodeFiles.isEmpty() ? null : pickCodeFile(sameIdCodeFiles, errors);
+            if (pick != null) {
+                registerCodeFile(pick.getKey(), pick.getValue(), errors, registry, CodeIndex.of(registry));
             }
             return errors;
         }
@@ -136,19 +140,25 @@ public final class ConfigManager {
         return Arrays.stream(ConfigFile.yamlFiles(folder)).filter(File::isFile).toList();
     }
 
-    /** The last of {@code files} whose id is {@code id}, or else the first whose id matches it ignoring case. */
-    private static @Nullable File find(List<File> files, String id) {
-        File exact = null;
-        File other = null;
+    /**
+     * The files of {@code files} whose id is {@code id}, or else whose id is that of the first file matching
+     * {@code id} ignoring case; in the order of {@code files}.
+     */
+    private static List<File> sameId(List<File> files, String id) {
+        String match = null;
         for (File file : files) {
             String name = stripExtension(file.getName());
             if (name.equals(id)) {
-                exact = file;
-            } else if (other == null && name.equalsIgnoreCase(id)) {
-                other = file;
+                match = id;
+                break;
+            }
+            if (match == null && name.equalsIgnoreCase(id)) {
+                match = name;
             }
         }
-        return exact != null ? exact : other;
+        String settled = match;
+        return settled == null ? List.of()
+            : files.stream().filter(file -> stripExtension(file.getName()).equals(settled)).toList();
     }
 
     /** The loaded code files whose id matches {@code id} ignoring case and is the id of none of {@code files}. */
@@ -190,40 +200,83 @@ public final class ConfigManager {
     }
 
     private void loadCodes(List<String> errors, VoucherRegistry into) {
-        Map<String, String> loadedNames = new HashMap<>();
-        for (File file : ConfigFile.yamlFiles(new File(dataFolder, "codes"))) {
-            if (loadCodeFile(file, errors, into)) {
-                String replaced = loadedNames.put(stripExtension(file.getName()), file.getName());
-                if (replaced != null) {
-                    errors.add(replaced + ": not loaded, as " + file.getName() + " has the same id");
+        File[] files = ConfigFile.yamlFiles(new File(dataFolder, "codes"));
+        Map<String, List<File>> byId = new HashMap<>();
+        for (File file : files) {
+            byId.computeIfAbsent(stripExtension(file.getName()), id -> new ArrayList<>()).add(file);
+        }
+        // java.io.File equality ignores case on Windows, where a case-sensitive folder can hold x.yml and x.YML.
+        Map<File, CodeFile> chosen = new IdentityHashMap<>();
+        CodeIndex index = new CodeIndex(null);
+        for (File file : files) {
+            List<File> sameId = byId.get(stripExtension(file.getName()));
+            if (file == sameId.getFirst()) {
+                Map.Entry<File, CodeFile> pick = pickCodeFile(sameId, errors);
+                if (pick != null) {
+                    chosen.put(pick.getKey(), pick.getValue());
                 }
+            }
+            CodeFile codes = chosen.remove(file);
+            if (codes != null) {
+                registerCodeFile(file, codes, errors, into, index);
             }
         }
     }
 
-    /** Loads one code file into {@code into}, or reports why it cannot. Returns whether it was loaded. */
-    private boolean loadCodeFile(File file, List<String> errors, VoucherRegistry into) {
-        String id = stripExtension(file.getName());
+    /**
+     * Parses the last of {@code sameId}, the code files with one id in name order, or else the last of them that
+     * parses, and reports the files before it as not loaded. Returns that file with its codes, or {@code null}
+     * when none parses.
+     */
+    private Map.@Nullable Entry<File, CodeFile> pickCodeFile(List<File> sameId, List<String> errors) {
+        for (int i = sameId.size() - 1; i >= 0; i--) {
+            File file = sameId.get(i);
+            CodeFile codes = parseCodeFile(file, errors);
+            if (codes != null) {
+                for (File earlier : sameId.subList(0, i)) {
+                    errors.add(earlier.getName() + ": not loaded, as " + file.getName() + " has the same id");
+                }
+                return Map.entry(file, codes);
+            }
+        }
+        return null;
+    }
+
+    /** Parses one code file, or reports why it cannot be loaded and returns {@code null}. */
+    private @Nullable CodeFile parseCodeFile(File file, List<String> errors) {
         YamlConfiguration yaml = read(file, errors);
         if (yaml == null) {
-            return false;
+            return null;
         }
         try {
-            CodeFile codes = VoucherParser.parseCodes(yaml, id, yaml.isSet("codes") ? "" : text(file));
+            CodeFile codes = VoucherParser.parseCodes(yaml, stripExtension(file.getName()),
+                yaml.isSet("codes") ? "" : text(file));
             VoucherCode settings = codes.settings();
             requireKnownConditions(settings.conditionMaps());
             requireKnownEffects(settings.rewards(), settings.randomRewards());
-            into.replaceFileCodes(id, file.getName(), codes.codes(), codes.pool());
-            warnSharedCodes(file.getName(), id, codes.codes(), into, errors);
-            warnCodePlaceholders(file.getName(), settings, errors);
-            return true;
+            return codes;
         } catch (VoucherParseException ex) {
             errors.add(file.getName() + ": " + ex.getMessage());
         } catch (RuntimeException ex) {
             errors.add(file.getName() + ": " + ex.getClass().getSimpleName() + " "
                 + ex.getMessage());
         }
-        return false;
+        return null;
+    }
+
+    /** Registers the parsed {@code codes} of {@code file} in {@code into} and {@code index}, with their warnings. */
+    private static void registerCodeFile(File file, CodeFile codes, List<String> errors, VoucherRegistry into,
+                                         CodeIndex index) {
+        String id = stripExtension(file.getName());
+        try {
+            into.replaceFileCodes(id, file.getName(), codes.codes(), codes.pool());
+            warnSharedCodes(file.getName(), id, codes.codes(), into, index, errors);
+            index.add(id, file.getName(), codes.codes());
+            warnCodePlaceholders(file.getName(), codes.settings(), errors);
+        } catch (RuntimeException ex) {
+            errors.add(file.getName() + ": " + ex.getClass().getSimpleName() + " "
+                + ex.getMessage());
+        }
     }
 
     /** The text of {@code file} as UTF-8, or an empty text when it cannot be read. */
@@ -236,40 +289,27 @@ public final class ConfigManager {
     }
 
     /**
-     * Notes, without blocking the load, the other loaded code files that list a code a player could type to reach
-     * one of {@code codes}, which were just registered as the codes of {@code id}, and the file whose code such a
-     * player gets.
+     * Notes, without blocking the load, the other code files in {@code index} that list a code a player could type
+     * to reach one of {@code codes}, which were just registered as the codes of {@code id}, and the file whose code
+     * such a player gets.
      */
     private static void warnSharedCodes(String fileName, String id, List<VoucherCode> codes, VoucherRegistry into,
-                                        List<String> errors) {
-        if (codes.isEmpty()) {
-            return;
-        }
-        Map<String, List<Map.Entry<String, VoucherCode>>> others = new HashMap<>();
-        for (String other : into.codeFileIds()) {
-            if (other.equals(id)) {
-                continue;
-            }
-            String otherName = into.codeFileName(other);
-            for (VoucherCode code : into.listedCodes(other)) {
-                others.computeIfAbsent(fold(code.code()), text -> new ArrayList<>()).add(Map.entry(otherName, code));
-            }
-        }
+                                        CodeIndex index, List<String> errors) {
         Map<List<String>, List<String>> shared = new TreeMap<>(Comparator.comparing(List::toString));
         for (VoucherCode code : codes) {
             Map<String, Set<String>> filesByUsed = new TreeMap<>();
-            for (Map.Entry<String, VoucherCode> other : others.getOrDefault(fold(code.code()), List.of())) {
-                VoucherCode otherCode = other.getValue();
-                if (!code.matches(otherCode.code()) && !otherCode.matches(code.code())) {
+            for (CodeIndex.Listed other : index.reachable(code)) {
+                if (other.fileId().equals(id)) {
                     continue;
                 }
+                VoucherCode otherCode = other.code();
                 String input = isAscii(code.code()) || !isAscii(otherCode.code()) || !code.matches(otherCode.code())
                     ? code.code() : otherCode.code();
                 VoucherCode answer = into.findCode(input);
                 String owner = answer == null ? null : into.codeFile(answer.key());
                 if (owner != null) {
                     String used = owner.equals(id) ? fileName : into.codeFileName(owner);
-                    filesByUsed.computeIfAbsent(used, name -> new TreeSet<>()).add(other.getKey());
+                    filesByUsed.computeIfAbsent(used, name -> new TreeSet<>()).add(other.fileName());
                 }
             }
             filesByUsed.forEach((used, files) -> shared.computeIfAbsent(List.of(names(files), used),
@@ -303,6 +343,55 @@ public final class ConfigManager {
 
     private static boolean isAscii(String text) {
         return text.chars().allMatch(c -> c < 0x80);
+    }
+
+    /**
+     * The codes that loaded code files list, by their {@linkplain ConfigManager#fold folded} text, to find the codes
+     * a player could type to reach a given code. Built from a registry on first use, or filled file by file during a
+     * full reload.
+     */
+    private static final class CodeIndex {
+
+        /** A code that the file {@code fileId}, named {@code fileName}, lists. */
+        record Listed(String fileId, String fileName, VoucherCode code) {
+        }
+
+        private final Map<String, List<Listed>> byFold = new HashMap<>();
+        private @Nullable VoucherRegistry source;
+
+        private CodeIndex(@Nullable VoucherRegistry source) {
+            this.source = source;
+        }
+
+        /** An index of the code files {@code registry} holds, built when it is first read. */
+        static CodeIndex of(VoucherRegistry registry) {
+            return new CodeIndex(registry);
+        }
+
+        void add(String fileId, String fileName, Collection<VoucherCode> codes) {
+            for (VoucherCode code : codes) {
+                byFold.computeIfAbsent(fold(code.code()), text -> new ArrayList<>())
+                    .add(new Listed(fileId, fileName, code));
+            }
+        }
+
+        /** The listed codes that some input matches together with {@code code}. */
+        List<Listed> reachable(VoucherCode code) {
+            if (source != null) {
+                VoucherRegistry registry = source;
+                source = null;
+                for (String fileId : registry.codeFileIds()) {
+                    add(fileId, registry.codeFileName(fileId), registry.listedCodes(fileId));
+                }
+            }
+            List<Listed> reachable = new ArrayList<>();
+            for (Listed other : byFold.getOrDefault(fold(code.code()), List.of())) {
+                if (code.matches(other.code().code()) || other.code().matches(code.code())) {
+                    reachable.add(other);
+                }
+            }
+            return reachable;
+        }
     }
 
     /**

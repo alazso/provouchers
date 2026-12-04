@@ -11,6 +11,7 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -412,8 +413,90 @@ class ConfigManagerTest {
         assertThat(registry.findCode("SECOND")).isNotNull();
 
         Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: THIRD\n");
-        assertThat(manager.reloadOne("x")).isEmpty();
+        assertThat(manager.reloadOne("x")).containsExactly("x.YML: not loaded, as x.yml has the same id");
         assertThat(registry.findCode("THIRD")).isNotNull();
         assertThat(registry.findCode("FIRST")).isNull();
+    }
+
+    @Test
+    void reloadingAnIdWrittenInAnotherCaseReadsTheFileWhoseNameSortsLast() throws Exception {
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: FIRST\n");
+        Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: SECOND\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 2, "needs a case-sensitive file system");
+        }
+        manager.reload();
+
+        Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: THIRD\n");
+
+        assertThat(manager.reloadOne("X")).containsExactly("x.YML: not loaded, as x.yml has the same id");
+        assertThat(registry.findCode("THIRD")).isNotNull();
+        assertThat(registry.findCode("FIRST")).isNull();
+    }
+
+    @Test
+    void ofTwoCodeFilesWithTheSameIdTheOneBeforeIsLoadedWhenTheLastFails() throws Exception {
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: FIRST\n");
+        Files.writeString(codes.resolve("x.yml"), "code: [\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 2, "needs a case-sensitive file system");
+        }
+
+        assertThat(manager.reload()).singleElement().asString().startsWith("x.yml is not valid YAML");
+        assertThat(registry.findCode("FIRST")).isNotNull();
+
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: SECOND\n");
+
+        assertThat(manager.reloadOne("x")).singleElement().asString().startsWith("x.yml is not valid YAML");
+        assertThat(registry.findCode("SECOND")).isNotNull();
+        assertThat(registry.findCode("FIRST")).isNull();
+    }
+
+    @Test
+    void aCodeFileThatIsNotLoadedForTheSameIdReportsNoSharedCode() throws Exception {
+        Files.writeString(codes.resolve("a.yml"), GOOD_CODE + "code: SHARED\n");
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: SHARED\n");
+        Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: OWN\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 3, "needs a case-sensitive file system");
+        }
+
+        assertThat(manager.reload()).containsExactly("x.YML: not loaded, as x.yml has the same id");
+        assertThat(registry.codeFile("shared")).isEqualTo("a");
+        assertThat(registry.codeFile("own")).isEqualTo("x");
+    }
+
+    @Test
+    void aCodeFileLoadedInPlaceOfOneWithTheSameIdKeepsItsOwnPlaceInNameOrder() throws Exception {
+        Files.writeString(codes.resolve("promo.YML"), GOOD_CODE + "code: SUMMER\n");
+        Files.writeString(codes.resolve("promo.old.yml"), GOOD_CODE + "code: SUMMER\n");
+        Files.writeString(codes.resolve("promo.yml"), "code: [\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 3, "needs a case-sensitive file system");
+        }
+
+        List<String> errors = manager.reload();
+
+        assertThat(errors).hasSize(2);
+        assertThat(errors.getFirst()).startsWith("promo.yml is not valid YAML");
+        assertThat(errors.getLast())
+            .isEqualTo("promo.old.yml: code 'SUMMER' is also in promo.YML; the one in promo.old.yml is used");
+        assertThat(registry.codeFile("summer")).isEqualTo("promo.old");
+    }
+
+    @Test
+    void codeFilesWithTheSameIdThatBothLoadRegisterUnderTheNameOfTheOneUsed() throws Exception {
+        Files.writeString(codes.resolve("promo.YML"), GOOD_CODE + "code: SUMMER\n");
+        Files.writeString(codes.resolve("promo.old.yml"), GOOD_CODE + "code: SUMMER\n");
+        Files.writeString(codes.resolve("promo.yml"), GOOD_CODE + "code: SUMMER\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 3, "needs a case-sensitive file system");
+        }
+
+        assertThat(manager.reload()).containsExactly(
+            "promo.YML: not loaded, as promo.yml has the same id",
+            "promo.yml: code 'SUMMER' is also in promo.old.yml; the one in promo.yml is used");
+        assertThat(registry.codeFile("summer")).isEqualTo("promo");
+        assertThat(registry.codeFileName("promo")).isEqualTo("promo.yml");
     }
 }

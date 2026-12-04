@@ -53,12 +53,20 @@ public final class CodeBatches {
     private static final String TEMPLATE_NOTE =
         "Each code has its own use count, so max-uses and uses-per-player apply to each code.";
 
+    /** The start and end of {@link #TEMPLATE_NOTE}, which an owner's edit of the setting names leaves in place. */
+    private static final String TEMPLATE_NOTE_START = "Each code has its own use count, so ";
+    private static final String TEMPLATE_NOTE_END = " apply to each code.";
+
     /** The start of the second header line of a batch made without a template. */
     private static final String SKELETON_NOTE = "Add rewards, set enabled: true, then run /voucher reload ";
 
     /** The comment a batch file gets right above its codes. */
     private static final String CODES_NOTE = "The codes of this batch. Remove one and run /voucher reload to stop it,"
         + " or set enabled: false to stop them all.";
+
+    /** The start and end of {@link #CODES_NOTE}, which an owner's edit of {@code enabled: false} leaves in place. */
+    private static final String CODES_NOTE_START = "The codes of this batch. Remove one and run /voucher reload";
+    private static final String CODES_NOTE_END = " to stop them all.";
 
     /** The settings of a batch made without a template. */
     private static final String SKELETON = """
@@ -155,8 +163,10 @@ public final class CodeBatches {
     public Outcome create(String batch, int amount, @Nullable String template) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         String sourceId = template == null ? batch : template;
-        Path sourceFile = codesFolder.resolve(sourceId + ".yml");
-        String sourceName = "codes/" + sourceId + ".yml";
+        String loadedName = template == null ? null : registry.codeFileName(template);
+        String sourceFileName = loadedName == null ? sourceId + ".yml" : loadedName;
+        Path sourceFile = codesFolder.resolve(sourceFileName);
+        String sourceName = "codes/" + sourceFileName;
         byte[] original;
         if (template == null) {
             original = SKELETON.getBytes(StandardCharsets.UTF_8);
@@ -170,14 +180,20 @@ public final class CodeBatches {
         }
         YamlConfiguration document;
         CodeFile templateCodes;
-        List<String> codesComments;
+        Yaml.KeyComments codesComments;
+        List<String> codeComments;
+        List<String> keys;
         try {
-            document = Yaml.parse(original, sourceName);
-            String text = document.isSet("codes") ? "" : new String(original, StandardCharsets.UTF_8);
-            templateCodes = VoucherParser.parseCodes(document, sourceId, text);
-            List<String> bareKeyComments = Yaml.rootKeyComments(text, "codes");
-            codesComments = document.isSet("codes") ? document.getComments("codes")
-                : bareKeyComments == null ? List.of() : bareKeyComments;
+            document = parseTemplate(original, sourceName, new YamlConfiguration().options().parseComments());
+            String raw = new String(original, StandardCharsets.UTF_8);
+            templateCodes = VoucherParser.parseCodes(document, sourceId, document.isSet("codes") ? "" : raw);
+            Yaml.KeyComments read = Yaml.rootKeyComments(raw, "codes", true);
+            codesComments = read != null ? read
+                : new Yaml.KeyComments(document.getComments("codes"), document.getInlineComments("codes"));
+            Yaml.KeyComments codeKey = Yaml.rootKeyComments(raw, "code");
+            codeComments = codeKey != null ? codeKey.above() : document.getComments("code");
+            List<String> rootKeys = Yaml.rootKeys(raw);
+            keys = rootKeys != null ? rootKeys : List.copyOf(document.getKeys(false));
         } catch (VoucherParseException | IOException ex) {
             return new BadTemplate(ex.getMessage());
         } catch (InvalidConfigurationException | RuntimeException | StackOverflowError ex) {
@@ -192,7 +208,7 @@ public final class CodeBatches {
             return new Failed(ex.getMessage());
         }
 
-        String text = batchText(document, codesComments, codes, List.of(
+        String text = batchText(document, codesComments, codeComments, keys, codes, List.of(
             STAMP + now + (template == null ? " without a template" : " from " + sourceName)
                 + ": " + codes.size() + " codes.",
             template == null ? SKELETON_NOTE + batch + "." : TEMPLATE_NOTE));
@@ -226,6 +242,26 @@ public final class CodeBatches {
             exportProblem, template != null && !templateCodes.pool() && templateCodes.settings().enabled());
     }
 
+    /**
+     * The template parsed with its comments, or without them when this server reads YAML without comments
+     * ({@code commentsByDefault} is {@code false}, as {@code -DPaper.parseYamlCommentsByDefault=false} sets) and only
+     * the comment parser rejects it, as a reload of the template then loads it. Either way the document writes
+     * comments when saved.
+     */
+    static YamlConfiguration parseTemplate(byte[] content, String name, boolean commentsByDefault)
+        throws IOException, InvalidConfigurationException {
+        try {
+            return Yaml.parse(content, name);
+        } catch (InvalidConfigurationException | RuntimeException ex) {
+            if (commentsByDefault) {
+                throw ex;
+            }
+            YamlConfiguration yaml = Yaml.parse(content, name, false);
+            yaml.options().parseComments(true);
+            return yaml;
+        }
+    }
+
     /** Whether a code equals a loaded code, ignoring case. */
     private Predicate<String> takenCodes() {
         Set<String> taken = new HashSet<>();
@@ -236,59 +272,140 @@ public final class CodeBatches {
     }
 
     /**
-     * {@code document} with {@code header} before its own header, less the lines an earlier batch got there, its
-     * {@code code:} key removed, and {@code codes} as the last key, after {@code codesComments}, the comments on the
-     * document's {@code codes:} key, less the line an earlier batch put there, and the comments that ended the
-     * document.
+     * {@code document} with {@code header} before its own header, its {@code code:} key removed, and {@code codes}
+     * as the last key, under {@code codesComments}, the comments on the template's {@code codes:} key, and the
+     * comments that ended the document. {@code codeComments}, the comments above the template's {@code code:} key,
+     * move to the next of {@code keys}, the template's top-level keys in order, that the document holds, or above
+     * {@code codes:} when none follows. The lines an earlier batch generated are left out wherever they are.
      */
-    static String batchText(YamlConfiguration document, List<String> codesComments, List<String> codes,
-                            List<String> header) {
-        List<String> comments = new ArrayList<>(codesComments);
-        if (!comments.isEmpty() && CODES_NOTE.equals(comments.getLast())) {
-            comments.removeLast();
-            if (!comments.isEmpty() && comments.getLast() == null) {
-                comments.removeLast();
+    static String batchText(YamlConfiguration document, Yaml.KeyComments codesComments, List<String> codeComments,
+                            List<String> keys, List<String> codes, List<String> header) {
+        for (String key : document.getKeys(false)) {
+            List<String> above = document.getComments(key);
+            List<String> kept = withoutGenerated(above);
+            if (kept.size() != above.size()) {
+                document.setComments(key, kept);
             }
         }
-        List<String> footer = document.options().getFooter();
-        if (!footer.isEmpty()) {
-            if (!comments.isEmpty()) {
-                comments.add(null);
+        List<String> comments = trimBlankLines(withoutGenerated(codesComments.above()));
+        List<String> moved = withoutGenerated(codeComments);
+        if (!moved.isEmpty()) {
+            String next = keyAfterCode(document, keys);
+            if (next != null) {
+                List<String> merged = new ArrayList<>(moved);
+                merged.addAll(document.getComments(next));
+                document.setComments(next, withoutDoubleBlankLines(merged));
+            } else {
+                comments = joinParagraphs(trimBlankLines(moved), comments);
             }
-            comments.addAll(footer);
         }
-        if (!comments.isEmpty()) {
-            comments.add(null);
-        }
-        comments.add(CODES_NOTE);
+        comments = joinParagraphs(comments, trimBlankLines(withoutGenerated(document.options().getFooter())));
+        comments = joinParagraphs(comments, List.of(CODES_NOTE));
         document.options().setFooter(List.of());
         document.set("code", null);
         document.set("codes", null);
         document.set("codes", codes);
         document.setComments("codes", comments);
-        List<String> lines = new ArrayList<>(header);
-        List<String> own = new ArrayList<>(document.options().getHeader());
-        if (!own.isEmpty() && own.getFirst() != null && own.getFirst().strip().startsWith(STAMP)) {
-            own.removeFirst();
-            int line = 0;
-            while (line < own.size() && own.get(line) != null && !own.get(line).isBlank()) {
-                String text = own.get(line).strip();
-                if (text.equals(TEMPLATE_NOTE) || text.startsWith(SKELETON_NOTE)) {
-                    own.remove(line);
-                } else {
-                    line++;
-                }
+        document.setInlineComments("codes", codesComments.inline());
+        String first = document.getKeys(false).iterator().next();
+        List<String> firstComments = document.getComments(first);
+        if (!firstComments.isEmpty() && isBlankLine(firstComments.getFirst())) {
+            List<String> trimmed = new ArrayList<>(firstComments);
+            while (!trimmed.isEmpty() && isBlankLine(trimmed.getFirst())) {
+                trimmed.removeFirst();
             }
-            if (line == 0 && !own.isEmpty()) {
-                own.removeFirst();
-            }
+            document.setComments(first, trimmed);
         }
-        if (!own.isEmpty()) {
-            lines.add(null);
-            lines.addAll(own);
-        }
-        document.options().setHeader(lines);
+        List<String> own = trimBlankLines(withoutGenerated(document.options().getHeader()));
+        document.options().setHeader(joinParagraphs(header, own));
         return document.saveToString();
+    }
+
+    /**
+     * The first of {@code keys} after {@code code} that {@code document} holds, other than {@code codes}, or
+     * {@code null} when none follows.
+     */
+    private static @Nullable String keyAfterCode(YamlConfiguration document, List<String> keys) {
+        int code = keys.indexOf("code");
+        if (code < 0) {
+            return null;
+        }
+        for (String key : keys.subList(code + 1, keys.size())) {
+            if (!key.equals("code") && !key.equals("codes") && document.contains(key)) {
+                return key;
+            }
+        }
+        return null;
+    }
+
+    /** {@code lines} with each run of blank lines shortened to one. */
+    private static List<String> withoutDoubleBlankLines(List<String> lines) {
+        List<String> kept = new ArrayList<>();
+        for (String line : lines) {
+            if (!isBlankLine(line) || kept.isEmpty() || !isBlankLine(kept.getLast())) {
+                kept.add(line);
+            }
+        }
+        return kept;
+    }
+
+    /** {@code first} and {@code second} with one blank line between them when both have lines. */
+    private static List<String> joinParagraphs(List<String> first, List<String> second) {
+        List<String> joined = new ArrayList<>(first);
+        if (!first.isEmpty() && !second.isEmpty()) {
+            joined.add(null);
+        }
+        joined.addAll(second);
+        return joined;
+    }
+
+    /**
+     * {@code lines} without the lines a batch generates (its stamp, its note and the line above its codes), and
+     * without the blank lines that leaves at the start, at the end or next to another blank line. The other lines
+     * stay in order.
+     */
+    private static List<String> withoutGenerated(List<String> lines) {
+        List<String> kept = new ArrayList<>();
+        boolean removed = false;
+        for (String line : lines) {
+            if (isGenerated(line)) {
+                removed = true;
+            } else if (!removed || !isBlankLine(line) || !kept.isEmpty() && !isBlankLine(kept.getLast())) {
+                removed &= isBlankLine(line);
+                kept.add(line);
+            }
+        }
+        while (removed && !kept.isEmpty() && isBlankLine(kept.getLast())) {
+            kept.removeLast();
+        }
+        return kept;
+    }
+
+    private static boolean isGenerated(@Nullable String line) {
+        if (line == null) {
+            return false;
+        }
+        String text = line.strip();
+        return text.startsWith(STAMP) || text.startsWith(SKELETON_NOTE)
+            || text.startsWith(TEMPLATE_NOTE_START) && text.endsWith(TEMPLATE_NOTE_END)
+            || text.startsWith(CODES_NOTE_START) && text.endsWith(CODES_NOTE_END);
+    }
+
+    private static boolean isBlankLine(@Nullable String line) {
+        return line == null;
+    }
+
+    /** {@code lines} without the blank lines at its start and end. */
+    private static List<String> trimBlankLines(List<String> lines) {
+        int start = 0;
+        int end = lines.size();
+        while (start < end && isBlankLine(lines.get(start))) {
+            start++;
+        }
+        while (end > start && isBlankLine(lines.get(end - 1))) {
+            end--;
+        }
+        return new ArrayList<>(lines.subList(start, end));
     }
 
     /**

@@ -43,7 +43,6 @@ import java.util.Map;
  */
 public final class VoucherParser {
 
-    /** A top-level {@code codes} key at the start of a line, optionally quoted, after an optional byte order mark. */
     private VoucherParser() {
     }
 
