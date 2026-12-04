@@ -1,5 +1,6 @@
 package so.alaz.provouchers.config;
 
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.condition.ConditionRegistry;
@@ -12,6 +13,7 @@ import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +22,9 @@ import java.util.Map;
  * Loads voucher and code definitions from the plugin data folder into a
  * {@link VoucherRegistry}. Each {@code vouchers/*.yml} file is one voucher and
  * each {@code codes/*.yml} file is one code. A file that fails validation is
- * reported and skipped; the other files still load.
+ * reported and skipped; the other files still load. Files load sorted by name in character-code
+ * order (every uppercase letter before every lowercase one), so when two files define the same
+ * voucher id or code, the one whose name sorts last is kept.
  */
 public final class ConfigManager {
 
@@ -52,13 +56,17 @@ public final class ConfigManager {
 
     /**
      * Reloads a single voucher and/or code file by its id (the file name without extension),
-     * leaving every other loaded entry in place. A file that fails to parse is reported, and
+     * leaving every other loaded entry in place. An id that starts with a dot names no file, as
+     * {@link #reload()} skips such files. A file that fails to parse is reported, and
      * its previously loaded entry stays registered.
      *
      * @return the per-file errors, or {@code null} when no voucher or code file by that id exists
      */
     @Nullable
     public List<String> reloadOne(String id) {
+        if (id.startsWith(".")) {
+            return null;
+        }
         File voucherFile = new File(new File(dataFolder, "vouchers"), id + ".yml");
         File codeFile = new File(new File(dataFolder, "codes"), id + ".yml");
         if (!voucherFile.isFile() && !codeFile.isFile()) {
@@ -75,15 +83,18 @@ public final class ConfigManager {
     }
 
     private void loadVouchers(List<String> errors) {
-        for (File file : ymlFiles(new File(dataFolder, "vouchers"))) {
+        for (File file : ConfigFile.yamlFiles(new File(dataFolder, "vouchers"))) {
             loadVoucherFile(file, errors);
         }
     }
 
     private void loadVoucherFile(File file, List<String> errors) {
         String id = stripExtension(file.getName());
+        YamlConfiguration yaml = read(file, errors);
+        if (yaml == null) {
+            return;
+        }
         try {
-            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
             Voucher voucher = VoucherParser.parseVoucher(yaml, id);
             requireKnownConditions(voucher.conditionMaps());
             registry.register(voucher);
@@ -98,15 +109,18 @@ public final class ConfigManager {
     }
 
     private void loadCodes(List<String> errors) {
-        for (File file : ymlFiles(new File(dataFolder, "codes"))) {
+        for (File file : ConfigFile.yamlFiles(new File(dataFolder, "codes"))) {
             loadCodeFile(file, errors);
         }
     }
 
     private void loadCodeFile(File file, List<String> errors) {
         String id = stripExtension(file.getName());
+        YamlConfiguration yaml = read(file, errors);
+        if (yaml == null) {
+            return;
+        }
         try {
-            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
             VoucherCode code = VoucherParser.parseCode(yaml, id);
             requireKnownConditions(code.conditionMaps());
             registry.register(code);
@@ -119,6 +133,19 @@ public final class ConfigManager {
         }
     }
 
+    /**
+     * Parses {@code file}, or adds one line saying why it cannot be loaded and returns {@code null}.
+     */
+    private static @Nullable YamlConfiguration read(File file, List<String> errors) {
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.load(file);
+            return yaml;
+        } catch (IOException | InvalidConfigurationException | RuntimeException | StackOverflowError ex) {
+            errors.add(ConfigFile.describe(file, ex));
+            return null;
+        }
+    }
     /**
      * Throws {@link VoucherParseException} for a condition whose {@code type} is not registered, so
      * an unknown type fails the load and never leaves a gate unenforced.
@@ -195,14 +222,6 @@ public final class ConfigManager {
     private static String deprecationNotice(String fileName) {
         return fileName + ": uses deprecated curly-brace placeholders ({player}, {arg}, {random:..}); switch to "
             + "%player%, %arg%, and %random:..% (the curly-brace form still works for now)";
-    }
-
-    private static File[] ymlFiles(File folder) {
-        if (!folder.isDirectory()) {
-            return new File[0];
-        }
-        File[] files = folder.listFiles((dir, name) -> name.toLowerCase().endsWith(".yml"));
-        return files == null ? new File[0] : files;
     }
 
     private static String stripExtension(String name) {

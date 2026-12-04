@@ -13,6 +13,7 @@ All notable changes to ProVouchers are documented here. This project follows
   failed, a shutdown step that failed, and an integration that is installed but
   incompatible. `metrics.enabled: false` still submits nothing at all.
 - Updated the SQLite driver to 3.54.1.0.
+- Updated the PostgreSQL driver to 42.7.15.
 - Updated FastStats to 0.33.0. With `submitMetrics=false` in
   `plugins/faststats/config.properties`, an error report now also carries the server details
   and ProVouchers' chart values; add `submitAdditionalMetrics=false` to leave the chart values
@@ -37,6 +38,27 @@ All notable changes to ProVouchers are documented here. This project follows
   use in that player's count only, so `max-uses` allowed more redemptions than configured.
   A count that already fell behind is corrected by the next `/voucher resetuses <id>`, which
   resets every count of it to zero.
+- A code longer than 64 characters is now reported as a load error for its file. On
+  MySQL, MariaDB and PostgreSQL such a code loaded, but every redeem of it failed with a
+  database error; a SQLite server that uses one needs to shorten it.
+- A voucher or code file that is not valid YAML is now reported at startup and by
+  `/voucher reload` as one line, `<file> is not valid YAML: <problem>`, with the line and
+  column where YAML gives them, and is not loaded. A broken code file used to load as a
+  working code with no rewards, so a player who redeemed it used up their redemption and
+  got nothing, and `/voucher reload <id>` replaced a working code with it while reporting
+  success. A broken voucher file was reported as missing its `item` section.
+- The warning `/voucher reload` logs for an unreadable `config.yml` now fits on one line
+  and names the problem, with its line and column where YAML gives them.
+- Files in `vouchers/`, `codes/` and `lang/` whose name starts with a dot, such as the
+  `._name.yml` files macOS writes beside copied files, are no longer loaded. Such a file
+  used to show up as an extra code with no rewards, or as an error on every reload. Files
+  now load sorted by name, with every uppercase letter before every lowercase one, so when
+  two files define the same voucher id or code, the file whose name sorts last wins on
+  every server (`a.yml` wins over `B.yml`). A file you named with a leading dot on purpose
+  needs renaming.
+- On servers whose system language is Turkish or Azerbaijani, the `region` condition now
+  matches WorldGuard regions with an uppercase I in their name, which it used to deny, and
+  reward warnings spell the reward type with a plain i (`item`, not `ıtem`).
 
 ### Added
 - `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed

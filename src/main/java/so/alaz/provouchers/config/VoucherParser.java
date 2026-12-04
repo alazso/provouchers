@@ -165,6 +165,10 @@ public final class VoucherParser {
         if (code == null || code.isBlank()) {
             throw new VoucherParseException("code '" + id + "': code must not be blank");
         }
+        // The use-counter column holds 64 characters, and every code counts its uses under the code itself.
+        if (code.codePointCount(0, code.length()) > 64) {
+            throw new VoucherParseException("code '" + id + "': a code can be at most 64 characters long");
+        }
         int usesPerPlayer = section.getInt("uses-per-player", 1);
         if (usesPerPlayer < 1) {
             throw new VoucherParseException("code '" + code + "': uses-per-player must be at least 1");

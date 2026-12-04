@@ -23,6 +23,9 @@ dependencies:
     WorldGuard:
       load: BEFORE
       required: false
+    WorldEdit:
+      load: BEFORE
+      required: false
     LuckPerms:
       load: BEFORE
       required: false
