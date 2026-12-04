@@ -2,12 +2,23 @@ package so.alaz.provouchers.config;
 
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.jetbrains.annotations.Nullable;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.comments.CommentLine;
+import org.yaml.snakeyaml.comments.CommentType;
+import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.NodeTuple;
+import org.yaml.snakeyaml.nodes.ScalarNode;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Reads and writes YAML documents with their comments kept. */
 public final class Yaml {
@@ -35,6 +46,55 @@ public final class Yaml {
         yaml.options().width(Integer.MAX_VALUE);
         yaml.loadFromString(decode(content, fileName));
         return yaml;
+    }
+
+    /**
+     * The comments above the top-level key {@code key} of a YAML text, one string per line and {@code null} for a
+     * blank line, as {@link YamlConfiguration#getComments} gives them; or {@code null} when the text is not a
+     * mapping with that key. It also finds a key with no value, such as {@code codes:} with nothing under it, which
+     * {@link YamlConfiguration} drops together with its comments.
+     */
+    static @Nullable List<String> rootKeyComments(String text, String key) {
+        LoaderOptions options = new LoaderOptions();
+        options.setProcessComments(true);
+        options.setMaxAliasesForCollections(Integer.MAX_VALUE);
+        options.setCodePointLimit(Integer.MAX_VALUE);
+        options.setNestingDepthLimit(100);
+        Node root;
+        try {
+            root = new org.yaml.snakeyaml.Yaml(options).compose(
+                new StringReader(text.startsWith(BYTE_ORDER_MARK) ? text.substring(1) : text));
+        } catch (RuntimeException | StackOverflowError ex) {
+            return null;
+        }
+        if (!(root instanceof MappingNode mapping)) {
+            return null;
+        }
+        List<NodeTuple> entries = mapping.getValue();
+        for (int i = 0; i < entries.size(); i++) {
+            if (!(entries.get(i).getKeyNode() instanceof ScalarNode scalar) || !scalar.getValue().equals(key)) {
+                continue;
+            }
+            List<CommentLine> lines = scalar.getBlockComments() == null ? List.of() : scalar.getBlockComments();
+            if (i == 0 && mapping.getBlockComments() == null) {
+                // YamlConfiguration reads the first key's comments up to the last blank line as the header.
+                int lastBlank = -1;
+                for (int line = 0; line < lines.size(); line++) {
+                    if (lines.get(line).getCommentType() == CommentType.BLANK_LINE) {
+                        lastBlank = line;
+                    }
+                }
+                lines = lines.subList(lastBlank + 1, lines.size());
+            }
+            List<String> comments = new ArrayList<>();
+            for (CommentLine line : lines) {
+                String value = line.getValue();
+                comments.add(line.getCommentType() == CommentType.BLANK_LINE ? null
+                    : value.startsWith(" ") ? value.substring(1) : value);
+            }
+            return comments;
+        }
+        return null;
     }
 
     private static String decode(byte[] content, String fileName) throws IOException {

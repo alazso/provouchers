@@ -236,4 +236,56 @@ class CodeBatchesTest {
         assertThat(second).contains("from codes/first.yml: 2 codes.", "# Spring sale codes")
             .doesNotContain("from codes/spring.yml");
     }
+
+    @Test
+    void keepsTheCommentsOnTheTemplatesCodesKeyThroughABatchMadeFromABatch() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), """
+            # Spring header
+            # sold on store
+            codes:
+            max-uses: 1
+            rewards:
+              - "message: hi"
+            # trailing note
+            """);
+
+        batches.create("first", 2, "spring");
+        batches.create("second", 2, "first");
+
+        for (String name : List.of("first.yml", "second.yml")) {
+            String batch = Files.readString(codes.resolve(name));
+            assertThat(batch).as(name).contains("# Spring header", "# sold on store", "# trailing note");
+            assertThat(batch.split("# The codes of this batch", -1)).as(name).hasSize(2);
+            assertThat(batch.split("# trailing note", -1)).as(name).hasSize(2);
+            assertThat(batch.indexOf("# trailing note")).as(name).isLessThan(batch.indexOf("codes:\n"));
+        }
+    }
+
+    @Test
+    void keepsTheCommentsOnAnEmptyCodesList() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"),
+            TEMPLATE.replace("code: SPRING-TEMPLATE   # the template's own code", "# template only\ncodes: []"));
+
+        batches.create("out", 2, "spring");
+
+        String batch = Files.readString(codes.resolve("out.yml"));
+        assertThat(batch.indexOf("# template only")).isPositive()
+            .isLessThan(batch.indexOf("# The codes of this batch"));
+    }
+
+    @Test
+    void keepsTheOwnersLinesUnderTheStampOfABatchMadeFromABatch() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), TEMPLATE.replace("code: SPRING-TEMPLATE", "codes: []"));
+        batches.create("first", 2, "spring");
+        Path first = codes.resolve("first.yml");
+        Files.writeString(first, Files.readString(first).replace("# Each code has its own use count",
+            "# Sold on Tebex in January, do not reuse\n# Each code has its own use count"));
+
+        batches.create("second", 1, "first");
+
+        String second = Files.readString(codes.resolve("second.yml"));
+        assertThat(second).contains("# Sold on Tebex in January, do not reuse", "# Spring sale codes");
+        assertThat(second.split("Each code has its own use count", -1)).hasSize(2);
+        assertThat(second.split("Made by /voucher gencodes", -1)).hasSize(2);
+    }
 }

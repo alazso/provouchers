@@ -186,9 +186,9 @@ All notable changes to ProVouchers are documented here. This project follows
   sets a `prefix` and a `length` of 8 or more. The permission is `provouchers.gencodes`.
 - A code file can list many codes under `codes:` instead of one `code:`, each with the
   file's settings. `codes: []`, or `codes:` with nothing under it, lists none, which keeps
-  the file as a template. A code defined by two files is reported at `/voucher reload`,
-  naming both files and the one used. When the file whose code is used stops listing it,
-  the other file's code takes over.
+  the file as a template. A code that more than one file defines is reported at
+  `/voucher reload`, naming the files and the one whose code is used. When that file stops
+  listing it, the code of the file whose name sorts last among the others takes over.
 
 ## [1.6.0] - 2026-10-28
 

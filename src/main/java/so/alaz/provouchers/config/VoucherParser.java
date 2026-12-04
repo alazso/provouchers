@@ -36,7 +36,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
  * Turns a parsed YAML section into a {@link Voucher} or {@link VoucherCode}, validating
@@ -45,9 +44,6 @@ import java.util.regex.Pattern;
 public final class VoucherParser {
 
     /** A top-level {@code codes} key at the start of a line, optionally quoted, after an optional byte order mark. */
-    private static final Pattern CODES_KEY =
-        Pattern.compile("^﻿?(?:codes|\"codes\"|'codes')[ \\t]*:(?:[ \\t]|$)", Pattern.MULTILINE);
-
     private VoucherParser() {
     }
 
@@ -201,7 +197,7 @@ public final class VoucherParser {
      */
     public static CodeFile parseCodes(ConfigurationSection section, String id, String fileText) {
         CodeGeneration generation = parseGeneration(section, id);
-        if (!section.isSet("codes") && !CODES_KEY.matcher(fileText).find()) {
+        if (!section.isSet("codes") && Yaml.rootKeyComments(fileText, "codes") == null) {
             VoucherCode code = parseCode(section, id);
             return new CodeFile(code, List.of(code), false, generation);
         }

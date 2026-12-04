@@ -814,4 +814,18 @@ class VoucherParserTest {
         assertThatThrownBy(() -> VoucherParser.parseCodes(config, "x", fileText))
             .isInstanceOf(VoucherParseException.class).hasMessage(message);
     }
+
+    @Test
+    void findsAnEmptyCodesKeyInEveryYamlFormButNotInsideAValue() throws Exception {
+        for (String text : List.of("{codes: ~, enabled: true}\n", "{\"codes\": null}\n", "  codes:\n  enabled: true\n",
+            "? codes\n:\n", "&k codes:\n")) {
+            CodeFile file = VoucherParser.parseCodes(yaml(text), "spring", text);
+            assertThat(file.pool()).as(text).isTrue();
+            assertThat(file.codes()).as(text).isEmpty();
+        }
+        for (String text : List.of("name: \"hello\ncodes: x\"\n", "extra: {\ncodes: ~\n}\n")) {
+            assertThat(VoucherParser.parseCodes(yaml(text), "spring", text).codes()).as(text)
+                .extracting(VoucherCode::code).containsExactly("spring");
+        }
+    }
 }

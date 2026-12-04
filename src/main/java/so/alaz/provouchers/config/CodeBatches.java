@@ -49,6 +49,17 @@ public final class CodeBatches {
     /** The start of the first header line a batch file gets. */
     private static final String STAMP = "Made by /voucher gencodes on ";
 
+    /** The second header line of a batch made from a template. */
+    private static final String TEMPLATE_NOTE =
+        "Each code has its own use count, so max-uses and uses-per-player apply to each code.";
+
+    /** The start of the second header line of a batch made without a template. */
+    private static final String SKELETON_NOTE = "Add rewards, set enabled: true, then run /voucher reload ";
+
+    /** The comment a batch file gets right above its codes. */
+    private static final String CODES_NOTE = "The codes of this batch. Remove one and run /voucher reload to stop it,"
+        + " or set enabled: false to stop them all.";
+
     /** The settings of a batch made without a template. */
     private static final String SKELETON = """
         enabled: false
@@ -133,7 +144,8 @@ public final class CodeBatches {
      * Makes {@code amount} codes into the new file {@code codes/<batch>.yml} and writes them to an export file. The
      * batch copies the settings of {@code codes/<template>.yml} and the comments on its keys, without its
      * {@code code:} key or the header lines an earlier batch got, and lists the codes under {@code codes:}, after
-     * the comments that ended the template. Comments between list entries are not kept. Without a template it is a
+     * the comments on the template's {@code codes:} key and the comments that ended the template. Comments between
+     * list entries are not kept. Without a template it is a
      * disabled file with one use per code and a placeholder reward. The codes come from the template's
      * {@code generate:} block, and none equals a loaded code ignoring case.
      *
@@ -158,10 +170,14 @@ public final class CodeBatches {
         }
         YamlConfiguration document;
         CodeFile templateCodes;
+        List<String> codesComments;
         try {
             document = Yaml.parse(original, sourceName);
-            templateCodes = VoucherParser.parseCodes(document, sourceId,
-                document.isSet("codes") ? "" : new String(original, StandardCharsets.UTF_8));
+            String text = document.isSet("codes") ? "" : new String(original, StandardCharsets.UTF_8);
+            templateCodes = VoucherParser.parseCodes(document, sourceId, text);
+            List<String> bareKeyComments = Yaml.rootKeyComments(text, "codes");
+            codesComments = document.isSet("codes") ? document.getComments("codes")
+                : bareKeyComments == null ? List.of() : bareKeyComments;
         } catch (VoucherParseException | IOException ex) {
             return new BadTemplate(ex.getMessage());
         } catch (InvalidConfigurationException | RuntimeException | StackOverflowError ex) {
@@ -176,12 +192,10 @@ public final class CodeBatches {
             return new Failed(ex.getMessage());
         }
 
-        String text = batchText(document, codes, List.of(
+        String text = batchText(document, codesComments, codes, List.of(
             STAMP + now + (template == null ? " without a template" : " from " + sourceName)
                 + ": " + codes.size() + " codes.",
-            template == null
-                ? "Add rewards, set enabled: true, then run /voucher reload " + batch + "."
-                : "Each code has its own use count, so max-uses and uses-per-player apply to each code."));
+            template == null ? SKELETON_NOTE + batch + "." : TEMPLATE_NOTE));
         CodeFile batchFile;
         try {
             YamlConfiguration check = new YamlConfiguration();
@@ -223,15 +237,30 @@ public final class CodeBatches {
 
     /**
      * {@code document} with {@code header} before its own header, less the lines an earlier batch got there, its
-     * {@code code:} key removed, and {@code codes} as the last key, after the comments that ended the document.
+     * {@code code:} key removed, and {@code codes} as the last key, after {@code codesComments}, the comments on the
+     * document's {@code codes:} key, less the line an earlier batch put there, and the comments that ended the
+     * document.
      */
-    static String batchText(YamlConfiguration document, List<String> codes, List<String> header) {
-        List<String> comments = new ArrayList<>(document.options().getFooter());
+    static String batchText(YamlConfiguration document, List<String> codesComments, List<String> codes,
+                            List<String> header) {
+        List<String> comments = new ArrayList<>(codesComments);
+        if (!comments.isEmpty() && CODES_NOTE.equals(comments.getLast())) {
+            comments.removeLast();
+            if (!comments.isEmpty() && comments.getLast() == null) {
+                comments.removeLast();
+            }
+        }
+        List<String> footer = document.options().getFooter();
+        if (!footer.isEmpty()) {
+            if (!comments.isEmpty()) {
+                comments.add(null);
+            }
+            comments.addAll(footer);
+        }
         if (!comments.isEmpty()) {
             comments.add(null);
         }
-        comments.add("The codes of this batch. Remove one and run /voucher reload to stop it, or set enabled: false"
-            + " to stop them all.");
+        comments.add(CODES_NOTE);
         document.options().setFooter(List.of());
         document.set("code", null);
         document.set("codes", null);
@@ -240,8 +269,17 @@ public final class CodeBatches {
         List<String> lines = new ArrayList<>(header);
         List<String> own = new ArrayList<>(document.options().getHeader());
         if (!own.isEmpty() && own.getFirst() != null && own.getFirst().strip().startsWith(STAMP)) {
-            own.subList(0, Math.min(2, own.size())).clear();
-            if (!own.isEmpty() && (own.getFirst() == null || own.getFirst().isBlank())) {
+            own.removeFirst();
+            int line = 0;
+            while (line < own.size() && own.get(line) != null && !own.get(line).isBlank()) {
+                String text = own.get(line).strip();
+                if (text.equals(TEMPLATE_NOTE) || text.startsWith(SKELETON_NOTE)) {
+                    own.remove(line);
+                } else {
+                    line++;
+                }
+            }
+            if (line == 0 && !own.isEmpty()) {
                 own.removeFirst();
             }
         }

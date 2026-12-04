@@ -27,10 +27,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class VoucherRegistry {
 
     /**
-     * Every code one file lists, by key, including those another file's code answers to, and whether the file
-     * lists them under {@code codes:}. Never changed after it is made.
+     * Every code one file lists, by key, including those another file's code answers to, whether the file lists
+     * them under {@code codes:}, and the file's name. Never changed after it is made.
      */
-    private record FileCodes(Map<String, VoucherCode> listed, boolean pool) {
+    private record FileCodes(Map<String, VoucherCode> listed, boolean pool, String fileName) {
     }
 
     /**
@@ -69,16 +69,18 @@ public final class VoucherRegistry {
      * Makes {@code codes} the codes of the code file {@code fileId}: registers each one, replacing any code with the
      * same key, and releases every code this file listed before that is not among them.
      *
-     * @param pool whether the file lists its codes under {@code codes:}
+     * @param fileName the name of the file, which decides the file a released code passes to
+     * @param pool     whether the file lists its codes under {@code codes:}
      */
-    public synchronized void replaceFileCodes(String fileId, List<VoucherCode> codes, boolean pool) {
+    public synchronized void replaceFileCodes(String fileId, String fileName, List<VoucherCode> codes, boolean pool) {
         Contents current = contents;
         Map<String, VoucherCode> listed = new LinkedHashMap<>();
         for (VoucherCode code : codes) {
             listed.put(code.key(), code);
             put(current, code, fileId);
         }
-        FileCodes previous = current.files().put(fileId, new FileCodes(Collections.unmodifiableMap(listed), pool));
+        FileCodes previous = current.files().put(fileId,
+            new FileCodes(Collections.unmodifiableMap(listed), pool, fileName));
         if (previous != null) {
             for (String key : previous.listed().keySet()) {
                 if (!listed.containsKey(key)) {
@@ -114,11 +116,14 @@ public final class VoucherRegistry {
             return;
         }
         String heir = null;
+        String heirName = null;
         for (Map.Entry<String, FileCodes> file : into.files().entrySet()) {
             String id = file.getKey();
+            String name = file.getValue().fileName();
             if (!id.equals(fileId) && file.getValue().listed().containsKey(key)
-                && (heir == null || (id + ".yml").compareTo(heir + ".yml") > 0)) {
+                && (heirName == null || name.compareTo(heirName) > 0)) {
                 heir = id;
+                heirName = name;
             }
         }
         if (heir != null) {
@@ -215,6 +220,22 @@ public final class VoucherRegistry {
     /** Whether a code file with exactly this id is loaded. */
     public boolean hasCodeFile(String fileId) {
         return contents.files().containsKey(fileId);
+    }
+
+    /**
+     * Every code the code file {@code fileId} lists, including those another file's code answers to; empty when no
+     * such file is loaded.
+     */
+    public Collection<VoucherCode> listedCodes(String fileId) {
+        FileCodes file = contents.files().get(fileId);
+        return file == null ? List.of() : file.listed().values();
+    }
+
+    /** The file name of the loaded code file {@code fileId}, or {@code null} when none is loaded. */
+    @Nullable
+    public String codeFileName(String fileId) {
+        FileCodes file = contents.files().get(fileId);
+        return file == null ? null : file.fileName();
     }
 
     /** The id of the code file that registered the code with this key, or {@code null} when none did. */

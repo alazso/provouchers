@@ -97,7 +97,8 @@ class VoucherMetricsTest {
         registry.register(code("WELCOME"));
         assertThat(chart(configured, "uses_code_batches").boolSupplier.get()).isFalse();
 
-        registry.replaceFileCodes("spring", List.of(code("SPRING-A"), code("SPRING-B"), code("SPRING-C")), true);
+        registry.replaceFileCodes("spring", "spring.yml",
+            List.of(code("SPRING-A"), code("SPRING-B"), code("SPRING-C")), true);
 
         assertThat(registry.codeCount()).isEqualTo(4);
         assertThat(chart(configured, "loaded_codes").intSupplier.get()).isEqualTo(2);
