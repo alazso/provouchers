@@ -204,6 +204,17 @@ All notable changes to ProVouchers are documented here. This project follows
   that is not loaded, or that would give more than 2304 of one voucher at once, is refused
   whole. `/voucher reload` names such a voucher, `/voucher list` and `/voucher doctor` count
   bundles, and a commented `bundles/example.yml` is saved when missing.
+- The `voucher:` and `bundle:` rewards. `voucher: crate_key 3` gives copies of a voucher and
+  `bundle: starter 2` gives copies of a voucher bundle, delivered as `/voucher give` and
+  `/voucher bundle give` deliver them, so what does not fit follows `stash.overflow`. The id
+  is looked up when the reward runs, and a placeholder such as `%arg%` must stay one word. A
+  bundle reward gives each voucher it lists that is loaded and comes to at most 2304 at
+  once, and logs the others. Neither is skipped when a stack is mass-opened.
+- `auto-give.first-join` takes a bundle as `@` and its id, such as `@starter`, next to
+  voucher ids.
+- API: `VoucherService.bundleIds()`, `giveBundle(Player, String, int)` and
+  `stashBundle(UUID, String, int)`. A bundle is given or stashed only when it can be given
+  whole.
 
 ## [1.6.0] - 2026-10-28
 

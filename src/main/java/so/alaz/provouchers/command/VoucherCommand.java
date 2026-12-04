@@ -376,10 +376,10 @@ public final class VoucherCommand {
                 "ids", MiniMessage.miniMessage().escapeTags(String.join(", ", plan.unknownIds()))));
             return null;
         }
-        VoucherBundle.Entry overLimit = plan.overLimit();
-        if (overLimit != null) {
+        if (!plan.overLimit().isEmpty()) {
+            String voucher = plan.overLimit().getFirst().voucherId();
             reply(source, messages.get(viewer, "command.bundle.too-many", "bundle", bundleName(bundle),
-                "amount", times, "voucher", MiniMessage.miniMessage().escapeTags(overLimit.voucherId()),
+                "amount", times, "voucher", MiniMessage.miniMessage().escapeTags(voucher),
                 "max", MAX_AMOUNT));
             return null;
         }
@@ -457,7 +457,7 @@ public final class VoucherCommand {
         if (target == null) {
             return;
         }
-        bundles.stash(target.id(), plan, StashSource.ADMIN);
+        bundles.stash(stashService, target.id(), plan, StashSource.ADMIN);
         reply(source, messages.get(viewer, "command.bundle.stash.success",
             "amount", times, "bundle", bundleName(plan.bundle()), "target", target.name()));
     }

@@ -215,10 +215,12 @@ public final class ProVouchersPlugin extends JavaPlugin {
         VoucherStamp stamp = new VoucherStamp(this);
         VoucherItemFactory factory = new VoucherItemFactory(text, stamp, itemResolver);
         discordWebhook = new DiscordWebhook();
+        MetricCounters counters = new MetricCounters();
+        giveService = new VoucherGiveService(factory, scheduler, getComponentLogger());
+        BundleService bundleService = new BundleService(registry, giveService, counters);
         RewardExecutor rewardExecutor = new RewardExecutor(
             scheduler, text, itemResolver, factory, hooks,
-            getComponentLogger(), discordWebhook, stamp);
-        giveService = new VoucherGiveService(factory, scheduler, getComponentLogger());
+            getComponentLogger(), discordWebhook, stamp, registry, giveService, bundleService);
         PreviewGui previewGui = new PreviewGui(registry, factory, giveService,
             new VoucherAdminMenu(text), guiManager, scheduler,
             text);
@@ -226,8 +228,6 @@ public final class ProVouchersPlugin extends JavaPlugin {
 
         CooldownService cooldowns = new CooldownService(
             new CooldownManager(), storage, scheduler);
-
-        MetricCounters counters = new MetricCounters();
 
         redeemHandler = new RedeemHandler(
             registry,
@@ -279,7 +279,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         List<String> firstJoin = getConfig().getStringList("auto-give.first-join");
         if (!firstJoin.isEmpty()) {
             getServer().getPluginManager().registerEvents(
-                new FirstJoinListener(registry, giveService, firstJoin, getComponentLogger()), this);
+                new FirstJoinListener(registry, giveService, bundleService, firstJoin, getComponentLogger()), this);
         }
         getServer().getOnlinePlayers().forEach(player -> cooldowns.hydrate(player.getUniqueId()));
         // The metrics handle is read live, since metrics start after the command is registered.
@@ -293,14 +293,13 @@ public final class ProVouchersPlugin extends JavaPlugin {
             new CrazyVouchersMigrator(getDataFolder(), registry));
         CodeBatches codeBatches = new CodeBatches(getDataFolder(), registry, new CodeGenerator(), Clock.systemUTC(),
             counters::recordCodesGenerated);
-        BundleService bundleService = new BundleService(registry, giveService, stashService, counters);
         new VoucherCommand(registry, giveService, redeemHandler, configManager, previewGui, text,
             messages, diagnostics, storage, scheduler, fromhandGui, migrationService, stashService, bundleService,
             codeBatches, this::onConfigReloaded)
             .register(this, getConfig().getStringList("command-aliases"));
 
         getServer().getServicesManager().register(VoucherService.class,
-            new VoucherServiceImpl(registry, giveService, stashService), this,
+            new VoucherServiceImpl(registry, giveService, stashService, bundleService), this,
             ServicePriority.Normal);
 
         metrics = VoucherMetrics.start(this, registry, counters,

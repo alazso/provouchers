@@ -18,7 +18,9 @@ display-name: "<gold>Example Pack"   # optional; shown in command replies instea
 # The vouchers, in the order they are given. Each entry is a voucher id, or an
 # id and an amount from 1 to 2304. Entries for the same voucher add up. Quote an
 # id YAML would read as a number or yes/no, such as "010". A voucher that is not
-# loaded stops the bundle from being given, and /voucher reload names it.
+# loaded stops the /voucher bundle commands from giving the bundle, and /voucher
+# reload names it. A bundle: reward or an @ entry in auto-give.first-join gives
+# the other vouchers and logs the ones left out.
 vouchers:
   - example                          # 1 copy
 # - crate_key 3                      # 3 copies

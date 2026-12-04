@@ -55,6 +55,7 @@ rewards:
   # - "currency: give 500"                            # Vault
   # - "effect: haste 5m 2"                             # potion effect, duration, level (Haste II)
   # - "teleport: spawn"                                # the main world's spawn; or world x y z [yaw pitch]
+  # - "bundle: starter"                                # a voucher bundle from bundles/
   # - "broadcast: <gold>%player% <yellow>redeemed a code!"
 
 # ---- Random rewards: one weighted set is rolled, on top of rewards ----------

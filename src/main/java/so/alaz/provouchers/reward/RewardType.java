@@ -47,7 +47,14 @@ public enum RewardType {
     /** Repair damaged items in the player's hands, armor or whole inventory. */
     REPAIR,
     /** Teleport the player to coordinates, a named location or a world's spawn point. */
-    TELEPORT;
+    TELEPORT,
+    /** Give copies of a voucher, as {@code /voucher give} does. */
+    VOUCHER,
+    /**
+     * Give copies of a voucher bundle: each voucher it lists that is loaded and fits one give, delivered as
+     * {@code /voucher bundle give} delivers it. The others are logged.
+     */
+    BUNDLE;
 
     /**
      * Resolves a reward keyword (case-insensitive) to its type, or {@code null}
@@ -74,6 +81,8 @@ public enum RewardType {
             case "effect", "potion-effect", "potion" -> POTION_EFFECT;
             case "repair", "fix" -> REPAIR;
             case "teleport", "tp" -> TELEPORT;
+            case "voucher" -> VOUCHER;
+            case "bundle" -> BUNDLE;
             default -> null;
         };
     }
@@ -87,7 +96,7 @@ public enum RewardType {
             case HEAL, FEED -> "full";
             case REPAIR -> "held";
             case CONSOLE_COMMAND, PLAYER_COMMAND, MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, ITEM, CURRENCY, XP,
-                 GROUP, PERMISSION, DISCORD, POTION_EFFECT, TELEPORT -> null;
+                 GROUP, PERMISSION, DISCORD, POTION_EFFECT, TELEPORT, VOUCHER, BUNDLE -> null;
         };
     }
 
