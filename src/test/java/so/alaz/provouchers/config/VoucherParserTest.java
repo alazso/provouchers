@@ -446,6 +446,24 @@ class VoucherParserTest {
     }
 
     @Test
+    void codeLongerThanTheUseCounterColumnIsRejected() throws Exception {
+        assertThat(VoucherParser.parseCode(yaml("code: " + "A".repeat(64) + "\n"), "x").code()).hasSize(64);
+        assertThatThrownBy(() -> VoucherParser.parseCode(yaml("code: " + "A".repeat(65) + "\n"), "x"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("at most 64 characters");
+    }
+
+    @Test
+    void codeLengthCountsCharactersNotUtf16Units() throws Exception {
+        String face = "\uD83D\uDE00";
+        assertThat(VoucherParser.parseCode(yaml("code: " + face.repeat(64) + "\n"), "x").code())
+            .isEqualTo(face.repeat(64));
+        assertThatThrownBy(() -> VoucherParser.parseCode(yaml("code: " + face.repeat(65) + "\n"), "x"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("at most 64 characters");
+    }
+
+    @Test
     void invalidCodeEffectsSoundKeyIsRejected() throws Exception {
         YamlConfiguration config = yaml("code: X\neffects:\n  sound: \"bad$key\"\n");
         assertThatThrownBy(() -> VoucherParser.parseCode(config, "x"))

@@ -4,6 +4,7 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.config.ConfigFile;
 
 import java.io.File;
 import java.io.IOException;
@@ -65,13 +66,10 @@ public final class Messages {
     /** Reloads every {@code lang/<code>.yml} from disk. */
     public void reload() {
         Map<String, Map<String, String>> loaded = new HashMap<>();
-        File[] files = langDir.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
-        if (files != null) {
-            for (File file : files) {
-                String name = file.getName();
-                String code = name.substring(0, name.length() - ".yml".length()).toLowerCase(Locale.ROOT);
-                loaded.put(code, flatten(YamlConfiguration.loadConfiguration(file)));
-            }
+        for (File file : ConfigFile.yamlFiles(langDir)) {
+            String name = file.getName();
+            String code = name.substring(0, name.length() - ".yml".length()).toLowerCase(Locale.ROOT);
+            loaded.put(code, flatten(YamlConfiguration.loadConfiguration(file)));
         }
         this.languages = loaded;
     }

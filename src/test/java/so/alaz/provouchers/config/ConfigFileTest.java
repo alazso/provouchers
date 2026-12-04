@@ -38,7 +38,16 @@ class ConfigFileTest {
     void reportsAFileThatDoesNotParse() throws Exception {
         Path file = Files.writeString(folder.resolve("config.yml"), "stash:\n\trows: 6\n");
 
-        assertThat(ConfigFile.unreadableReason(file.toFile())).isNotNull();
+        assertThat(ConfigFile.unreadableReason(file.toFile())).isEqualTo("found character '\\t(TAB)' that cannot "
+            + "start any token. (Do not use \\t(TAB) for indentation) at line 2, column 1");
+    }
+
+    @Test
+    void reportsAValueYamlCannotConstruct() throws Exception {
+        Path file = Files.writeString(folder.resolve("config.yml"), "storage:\n  pool-size: !!int abc\n");
+
+        assertThat(ConfigFile.unreadableReason(file.toFile()))
+            .isEqualTo("NumberFormatException: For input string: \"abc\"");
     }
 
     @Test

@@ -59,4 +59,16 @@ class MessagesTest {
         assertThat(messages.getForLocale(Locale.GERMAN, "redeem.expired"))
             .isEqualTo("<red>This voucher has expired.");
     }
+
+    @Test
+    void skipsLanguageFilesWhoseNameStartsWithADot() throws Exception {
+        Path lang = dir.resolve("lang");
+        Files.createDirectories(lang);
+        Files.writeString(lang.resolve("de.yml"), "redeem:\n  expired: \"<red>Abgelaufen.\"\n");
+        Files.writeString(lang.resolve("._de.yml"), "redeem:\n  expired: \"<red>x\"\n");
+
+        Messages messages = new Messages(dir.toFile(), "en", true);
+
+        assertThat(messages.loadedLanguages()).containsExactly("de");
+    }
 }

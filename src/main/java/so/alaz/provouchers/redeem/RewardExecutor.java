@@ -34,6 +34,7 @@ import so.alaz.provouchers.voucher.VoucherItemFactory;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ThreadLocalRandom;
@@ -88,8 +89,8 @@ public final class RewardExecutor {
             try {
                 execute(player, source, reward, arg, quiet, namedRolls, definedItems, webhooks);
             } catch (RuntimeException ex) {
-                warn(source, reward.type().name().toLowerCase(), reward.payload(), ex.getMessage());
-                ErrorReports.report("reward." + reward.type().name().toLowerCase(), ex);
+                warn(source, reward.type().name().toLowerCase(Locale.ROOT), reward.payload(), ex.getMessage());
+                ErrorReports.report("reward." + reward.type().name().toLowerCase(Locale.ROOT), ex);
             }
         }
     }
@@ -107,7 +108,7 @@ public final class RewardExecutor {
             case CONSOLE_COMMAND -> scheduler.global(() ->
                 Bukkit.dispatchCommand(Bukkit.getConsoleSender(), payload));
             case PLAYER_COMMAND -> scheduler.entity(player, () -> player.performCommand(payload),
-                () -> warn(source, reward.type().name().toLowerCase(), payload,
+                () -> warn(source, reward.type().name().toLowerCase(Locale.ROOT), payload,
                     "the player logged out before the command ran"));
             case MESSAGE -> player.sendMessage(text.render(payload, player));
             case BROADCAST -> {

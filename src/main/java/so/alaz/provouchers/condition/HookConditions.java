@@ -98,11 +98,11 @@ final class HookConditions {
             if (regionHook == null) {
                 return denied(context, "condition.region-unavailable");
             }
-            // Region ids compare case-insensitively: WorldGuard lowercases ids, and the configured
-            // set is lowercased at construction.
+            // WorldGuard lowercases region ids in the server's default locale, which on a Turkish or
+            // Azerbaijani server turns I into a dotless i that no Locale.ROOT lowercase produces;
+            // equalsIgnoreCase matches both forms.
             return regionHook.regionsAt(context.player().getLocation()).stream()
-                .map(id -> id.toLowerCase(Locale.ROOT))
-                .anyMatch(regions::contains)
+                .anyMatch(id -> regions.stream().anyMatch(id::equalsIgnoreCase))
                 ? pass() : denied(context, "condition.region");
         }
     }
