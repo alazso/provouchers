@@ -7,6 +7,7 @@ import com.comficonf.api.schema.ConfigField;
 import com.comficonf.api.schema.ConfigSchema;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.config.Yaml;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -76,7 +77,7 @@ class ConfigYmlMappingTest {
 
     @Test
     void readsTheShippedFileAndAcceptsIt() throws Exception {
-        ConfigValues values = MAPPER.read(Yaml.parse(shippedConfig()));
+        ConfigValues values = MAPPER.read(Yaml.parse(shippedConfig(), "config.yml"));
         assertThat(values.getString("storage.backend")).isEqualTo("sqlite");
         assertThat(values.getStringList("command-aliases")).containsExactly("vouchers");
         assertThat(values.getLong("stash.rows")).isEqualTo(6L);
@@ -91,7 +92,7 @@ class ConfigYmlMappingTest {
 
     @Test
     void acceptsTheFileOfTheFirstRelease() throws Exception {
-        ConfigValues values = MAPPER.read(Yaml.parse(CONFIG_0_1_0.getBytes(StandardCharsets.UTF_8)));
+        ConfigValues values = MAPPER.read(Yaml.parse(CONFIG_0_1_0.getBytes(StandardCharsets.UTF_8), "config.yml"));
         assertThat(values.get("locale.default")).isNull();
         assertThat(values.get("stash.enabled")).isNull();
         assertThat(values.get("storage.ssl-mode")).isNull();
@@ -111,12 +112,13 @@ class ConfigYmlMappingTest {
     }
 
     private static YamlConfiguration assertRoundTrip(byte[] content) throws Exception {
-        YamlConfiguration yaml = Yaml.parse(content);
+        YamlConfiguration yaml = Yaml.parse(content, "config.yml");
         String before = yaml.saveToString();
         ConfigValues values = MAPPER.read(yaml);
         MAPPER.write(values, yaml);
         assertThat(yaml.saveToString()).isEqualTo(before);
-        assertThat(MAPPER.read(Yaml.parse(yaml.saveToString().getBytes(StandardCharsets.UTF_8)))).isEqualTo(values);
+        assertThat(MAPPER.read(Yaml.parse(yaml.saveToString().getBytes(StandardCharsets.UTF_8), "config.yml")))
+            .isEqualTo(values);
         return yaml;
     }
 

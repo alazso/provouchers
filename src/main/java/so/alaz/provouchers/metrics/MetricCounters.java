@@ -27,6 +27,7 @@ public final class MetricCounters {
     private final LongAdder stashed = new LongAdder();
     private final LongAdder stashClaims = new LongAdder();
     private final LongAdder stashExpired = new LongAdder();
+    private final LongAdder codesGenerated = new LongAdder();
     private final Map<RewardType, LongAdder> rewardsGranted = new EnumMap<>(RewardType.class);
     private final LongAdder placeholderRequests = new LongAdder();
     private final Set<String> placeholdersRequested = ConcurrentHashMap.newKeySet();
@@ -76,6 +77,11 @@ public final class MetricCounters {
         stashExpired.add(count);
     }
 
+    /** Records {@code count} codes written by {@code /voucher gencodes}. */
+    public void recordCodesGenerated(int count) {
+        codesGenerated.add(count);
+    }
+
     /** Records a request for one of ProVouchers' own placeholders, by its name or prefix. */
     public void recordPlaceholderRequest(String name) {
         placeholderRequests.increment();
@@ -117,6 +123,10 @@ public final class MetricCounters {
 
     public long stashExpired() {
         return stashExpired.sum();
+    }
+
+    public long codesGenerated() {
+        return codesGenerated.sum();
     }
 
     public long placeholderRequests() {

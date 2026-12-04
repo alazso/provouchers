@@ -81,6 +81,7 @@ Create vouchers and redeemable codes backed by a **powerful ecosystem of integra
 **Admin and developer tools**
 - **Live reload** of everything, or a single file by id.
 - **`/voucher fromhand`**: capture the item in your hand as a new voucher, behind a confirm GUI.
+- **`/voucher gencodes`**: generate up to 10,000 unique codes from a template into a new code file, with a text export for a store or a giveaway.
 - **Import from CrazyVouchers** (`/voucher import`): vouchers and codes, with a full report of anything that needs review.
 - **`/voucher doctor`** diagnostics and a reward **preview GUI**.
 - **Published developer API** with cancellable pre-redeem and post-redeem events.

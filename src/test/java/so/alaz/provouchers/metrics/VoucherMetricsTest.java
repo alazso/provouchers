@@ -2,9 +2,11 @@ package so.alaz.provouchers.metrics;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +46,7 @@ class VoucherMetricsTest {
             "uses_soulbound:BOOL",
             "uses_two_step:BOOL",
             "uses_batch_open:BOOL",
+            "uses_code_batches:BOOL",
             "stash_overflow:STRING",
             "uses_stash_expiry:BOOL",
             "redemptions:COUNTER",
@@ -55,6 +58,7 @@ class VoucherMetricsTest {
             "stashed:COUNTER",
             "stash_claims:COUNTER",
             "stash_expired:COUNTER",
+            "codes_generated:COUNTER",
             "placeholder_backends:STRING_LIST",
             "placeholder_requests:COUNTER",
             "placeholders_requested:STRING_LIST");
@@ -83,6 +87,28 @@ class VoucherMetricsTest {
 
         assertThat(chart(configured, "stash_overflow").stringSupplier.get()).isEqualTo("stash");
         assertThat(chart(configured, "uses_stash_expiry").boolSupplier.get()).isTrue();
+    }
+
+    @Test
+    void countsACodeFileThatListsManyCodesOnce() {
+        VoucherRegistry registry = new VoucherRegistry();
+        List<MetricChart> configured = VoucherMetrics.charts(registry, new MetricCounters(), () -> "sqlite",
+            () -> "none", YamlConfiguration::new);
+        registry.register(code("WELCOME"));
+        assertThat(chart(configured, "uses_code_batches").boolSupplier.get()).isFalse();
+
+        registry.replaceFileCodes("spring", "spring.yml",
+            List.of(code("SPRING-A"), code("SPRING-B"), code("SPRING-C")), true);
+
+        assertThat(registry.codeCount()).isEqualTo(4);
+        assertThat(chart(configured, "loaded_codes").intSupplier.get()).isEqualTo(2);
+        assertThat(chart(configured, "code_count_bucket").stringSupplier.get()).isEqualTo("1-5");
+        assertThat(chart(configured, "uses_code_batches").boolSupplier.get()).isTrue();
+    }
+
+    private static VoucherCode code(String value) {
+        return new VoucherCode(value, false, -1, 1, null, null, List.<Map<String, Object>>of(), List.of(), List.of(),
+            Map.of(), false, true, null, Map.of(), Map.of());
     }
 
     private static MetricChart chart(List<MetricChart> charts, String id) {

@@ -708,4 +708,124 @@ class VoucherParserTest {
             .isInstanceOf(VoucherParseException.class)
             .hasMessageContaining("effects.sound");
     }
+
+    @Test
+    void aCodesListMakesOneCodeForEachEntryWithTheFileSettings() throws Exception {
+        CodeFile file = VoucherParser.parseCodes(yaml("""
+            max-uses: 1
+            uses-per-player: 1
+            rewards:
+              - "message: hi"
+            codes:
+              - SPRING-AAAA
+              - spring.b+c_d
+            """), "spring");
+        assertThat(file.pool()).isTrue();
+        assertThat(file.codes()).extracting(VoucherCode::code).containsExactly("SPRING-AAAA", "spring.b+c_d");
+        assertThat(file.codes()).allSatisfy(code -> {
+            assertThat(code.maxUses()).isEqualTo(1);
+            assertThat(code.rewards()).hasSize(1);
+        });
+        assertThat(file.generation()).isEqualTo(CodeGeneration.DEFAULT);
+    }
+
+    @Test
+    void anEmptyCodesListIsATemplateWithNoCode() throws Exception {
+        CodeFile file = VoucherParser.parseCodes(yaml("codes: []\nrewards:\n  - \"message: hi\"\n"), "template");
+        assertThat(file.pool()).isTrue();
+        assertThat(file.codes()).isEmpty();
+    }
+
+    @Test
+    void aFileWithoutCodesIsOneCode() throws Exception {
+        CodeFile file = VoucherParser.parseCodes(yaml("code: WELCOME\n"), "welcome");
+        assertThat(file.pool()).isFalse();
+        assertThat(file.codes()).extracting(VoucherCode::code).containsExactly("WELCOME");
+        assertThat(file.settings().code()).isEqualTo("WELCOME");
+    }
+
+    @Test
+    void rejectsACodesListThatCannotBeRedeemedAsWritten() throws Exception {
+        assertCodesProblem("code: A\ncodes: [B]\n", "code 'x': set code or codes, not both");
+        assertCodesProblem("codes: SPRING\n",
+            "code 'x': codes must be a list, such as codes: [SPRING-7KQ2M9XAPF], or codes: [] for a template");
+        assertCodesProblem("codes: [A, 12]\n", "code 'x': codes entry 2 is not text; write it in quotes");
+        assertCodesProblem("codes: [A, null]\n", "code 'x': codes entry 2 is empty");
+        assertCodesProblem("codes: [\" \"]\n", "code 'x': codes entry 1 is blank");
+        assertCodesProblem("codes: [" + "A".repeat(65) + "]\n",
+            "code 'x': codes entry 1 is longer than 64 characters");
+        assertCodesProblem("codes: [\"A B\"]\n", "code 'x': codes entry 1, 'A B', holds a character other than"
+            + " ASCII letters, digits and _ . + -, so /voucher redeem cannot read it");
+        assertCodesProblem("codes: [\"café\"]\n", "code 'x': codes entry 1, 'café', holds a character"
+            + " other than ASCII letters, digits and _ . + -, so /voucher redeem cannot read it");
+        assertCodesProblem("codes: [AB, C, ab]\n", "code 'x': codes entries 1 and 3 are the same code, 'ab'");
+        assertThat(VoucherParser.parseCodes(yaml("case-sensitive: true\ncodes: [AB, ab]\n"), "x").codes())
+            .hasSize(2);
+    }
+
+    @Test
+    void readsAGenerateBlockAndRejectsOneThatCannotMakeCodes() throws Exception {
+        assertThat(VoucherParser.parseCodes(yaml("codes: []\ngenerate:\n  prefix: \"VIP-\"\n  length: 12\n"), "x")
+            .generation()).isEqualTo(new CodeGeneration("VIP-", 12));
+        assertThat(VoucherParser.parseGeneration(yaml("generate:\n  length: 8\n"), "x"))
+            .isEqualTo(new CodeGeneration("", 8));
+        assertThat(VoucherParser.parseGeneration(yaml("generate:\n  prefix: \"" + "P".repeat(56) + "\"\n"
+            + "  length: 8\n"), "x").length()).isEqualTo(8);
+
+        assertGenerationProblem("generate: 10\n", "generate must be a section with prefix and length");
+        assertGenerationProblem("generate:\n  prefix: 12\n", "generate.prefix must be text; write it in quotes");
+        assertGenerationProblem("generate:\n  prefix: \"A B\"\n", "generate.prefix 'A B' holds a character");
+        assertGenerationProblem("generate:\n  prefix: \"" + "P".repeat(57) + "\"\n",
+            "generate.prefix is 57 characters long, which leaves fewer than 8");
+        assertGenerationProblem("generate:\n  length: 7\n", "generate.length");
+        assertGenerationProblem("generate:\n  prefix: \"" + "P".repeat(50) + "\"\n  length: 15\n",
+            "generate.length");
+        assertGenerationProblem("generate:\n  length: ten\n", "generate.length must be a whole number");
+    }
+
+    private static void assertCodesProblem(String content, String message) throws Exception {
+        YamlConfiguration config = yaml(content);
+        assertThatThrownBy(() -> VoucherParser.parseCodes(config, "x"))
+            .isInstanceOf(VoucherParseException.class).hasMessage(message);
+    }
+
+    private static void assertGenerationProblem(String content, String message) throws Exception {
+        YamlConfiguration config = yaml(content);
+        assertThatThrownBy(() -> VoucherParser.parseGeneration(config, "x"))
+            .isInstanceOf(VoucherParseException.class).hasMessageContaining(message);
+    }
+
+    @Test
+    void aCodesKeyWithNothingUnderItListsNoCode() throws Exception {
+        for (String text : List.of("codes:\nrewards:\n  - \"message: hi\"\n", "codes: ~\n",
+            "codes:\n#  - SPRING-A\n", "﻿codes:\n", "'codes':\n")) {
+            CodeFile file = VoucherParser.parseCodes(yaml(text.replace("﻿", "")), "spring", text);
+            assertThat(file.pool()).as(text).isTrue();
+            assertThat(file.codes()).as(text).isEmpty();
+        }
+        String commented = "# codes:\nrewards: []\n";
+        assertThat(VoucherParser.parseCodes(yaml(commented), "spring", commented).codes())
+            .extracting(VoucherCode::code).containsExactly("spring");
+        assertCodesProblem("code: A\ncodes:\n", "code 'x': set code or codes, not both", "code: A\ncodes:\n");
+    }
+
+    private static void assertCodesProblem(String content, String message, String fileText) throws Exception {
+        YamlConfiguration config = yaml(content);
+        assertThatThrownBy(() -> VoucherParser.parseCodes(config, "x", fileText))
+            .isInstanceOf(VoucherParseException.class).hasMessage(message);
+    }
+
+    @Test
+    void findsAnEmptyCodesKeyInEveryYamlFormButNotInsideAValue() throws Exception {
+        for (String text : List.of("{codes: ~, enabled: true}\n", "{\"codes\": null}\n", "  codes:\n  enabled: true\n",
+            "? codes\n:\n", "&k codes:\n")) {
+            CodeFile file = VoucherParser.parseCodes(yaml(text), "spring", text);
+            assertThat(file.pool()).as(text).isTrue();
+            assertThat(file.codes()).as(text).isEmpty();
+        }
+        for (String text : List.of("name: \"hello\ncodes: x\"\n", "extra: {\ncodes: ~\n}\n")) {
+            assertThat(VoucherParser.parseCodes(yaml(text), "spring", text).codes()).as(text)
+                .extracting(VoucherCode::code).containsExactly("spring");
+        }
+    }
 }

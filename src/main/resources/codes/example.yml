@@ -14,6 +14,20 @@ code: WELCOME2026                 # optional; defaults to the file name
 case-sensitive: false             # true = "WELCOME2026" and "welcome2026" are different
 # enabled: true                   # set false to keep the code loaded but not redeemable
 
+# ---- Many codes with these settings -----------------------------------------
+# Instead of code:, a file can list many codes. Each code has its own use count,
+# so max-uses and uses-per-player below apply to each code. codes: [] lists none,
+# which keeps a file as a template for /voucher gencodes.
+# codes:
+#   - SPRING-7KQ2M9XAPF
+#   - SPRING-3HN8W2RTCB
+# /voucher gencodes <batch> <amount> <template> writes such a file from a
+# template. generate: sets how its codes look: the prefix, then a random part
+# of letters and digits without 0, O, 1, I and L, 8 characters or more.
+# generate:
+#   prefix: "SPRING-"
+#   length: 10
+
 # ---- Effects: a sound and/or firework played to the redeemer on success -----
 # effects:
 #   sound: "minecraft:entity.player.levelup 1 1"   # key [volume] [pitch]

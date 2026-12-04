@@ -12,6 +12,8 @@ import so.alaz.provouchers.command.StashCommand;
 import so.alaz.provouchers.command.VoucherCommand;
 import so.alaz.provouchers.comficonf.ComfiConfIntegration;
 import so.alaz.provouchers.condition.ConditionRegistry;
+import so.alaz.provouchers.config.CodeBatches;
+import so.alaz.provouchers.config.CodeGenerator;
 import so.alaz.provouchers.config.ConfigFile;
 import so.alaz.provouchers.config.ConfigManager;
 import so.alaz.provouchers.config.LiveSettings;
@@ -78,6 +80,7 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -286,8 +289,10 @@ public final class ProVouchersPlugin extends JavaPlugin {
         FromhandGui fromhandGui = new FromhandGui(guiManager, configManager, messages, text, getDataFolder());
         MigrationService migrationService = new MigrationService(
             new CrazyVouchersMigrator(getDataFolder(), registry));
+        CodeBatches codeBatches = new CodeBatches(getDataFolder(), registry, new CodeGenerator(), Clock.systemUTC(),
+            counters::recordCodesGenerated);
         new VoucherCommand(registry, giveService, redeemHandler, configManager, previewGui, text,
-            messages, diagnostics, storage, scheduler, fromhandGui, migrationService, stashService,
+            messages, diagnostics, storage, scheduler, fromhandGui, migrationService, stashService, codeBatches,
             this::onConfigReloaded)
             .register(this, getConfig().getStringList("command-aliases"));
 

@@ -18,6 +18,7 @@ import com.comficonf.api.schema.ConfigSchema;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.config.Yaml;
 import so.alaz.provouchers.storage.StorageConfig;
 
 import java.io.IOException;
@@ -87,7 +88,7 @@ final class ConfigYmlProvider implements ConfigProvider {
     @Override
     public ConfigSnapshot read() throws IOException, InvalidConfigurationException {
         byte[] content = Files.readAllBytes(file);
-        return ConfigSnapshot.of(mapper.read(Yaml.parse(content)), Revisions.of(content));
+        return ConfigSnapshot.of(mapper.read(Yaml.parse(content, "config.yml")), Revisions.of(content));
     }
 
     /** Text config.yml cannot store unchanged, then the plugin's rules that the schema cannot express. */
@@ -136,10 +137,10 @@ final class ConfigYmlProvider implements ConfigProvider {
         if (!storable.isValid()) {
             return ApplyResult.rejected(storable);
         }
-        YamlConfiguration yaml = Yaml.parse(current);
+        YamlConfiguration yaml = Yaml.parse(current, "config.yml");
         mapper.write(context.proposed(), yaml);
         byte[] updated = Yaml.encodeLike(yaml.saveToString(), current);
-        List<String> altered = alteredPaths(context.proposed(), Yaml.parse(updated));
+        List<String> altered = alteredPaths(context.proposed(), Yaml.parse(updated, "config.yml"));
         if (!altered.isEmpty()) {
             ValidationResult.Builder rejection = ValidationResult.builder();
             for (String path : altered) {
@@ -224,7 +225,7 @@ final class ConfigYmlProvider implements ConfigProvider {
      */
     private ConfigValues readStartupValues() {
         try {
-            return mapper.read(Yaml.parse(Files.readAllBytes(file)));
+            return mapper.read(Yaml.parse(Files.readAllBytes(file), "config.yml"));
         } catch (IOException | InvalidConfigurationException | RuntimeException e) {
             return ConfigValues.empty();
         }

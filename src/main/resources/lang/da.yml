@@ -49,6 +49,22 @@ command:
     created: "{prefix}<green>Oprettede og indlæste <gold>{id}</gold> (<yellow>{file}</yellow>)."  # {id} {file}
     cancelled: "{prefix}<gray>Annulleret; intet blev gemt."
     failed: "{prefix}<red>Kunne ikke indfange genstanden. Prøv igen."
+  gencodes:
+    success: "{prefix}<green>Lavede <yellow>{count}</yellow> kode(r) i <gold>{file}</gold>."  # {count} {file}
+    limits: "<gray>  Hver kode kan indløses <yellow>{uses}</yellow> gang(e) i alt og <yellow>{per-player}</yellow> gang(e) pr. spiller."  # {uses} {per-player}
+    limits-unlimited: "<gray>  Hver kode kan indløses et ubegrænset antal gange i alt og <yellow>{per-player}</yellow> gang(e) pr. spiller."  # {per-player}
+    code-line: "<gray>  - <click:copy_to_clipboard:'{code}'><hover:show_text:'<gray>Klik for at kopiere'><yellow>{code}</yellow></hover></click>"  # {code}
+    more: "<gray>  ...og <yellow>{count}</yellow> mere i <gold>{file}</gold>."  # {count} {file}
+    export: "{prefix}<gray>Alle koder, én pr. linje: <gold>{file}</gold>"  # {file}
+    export-failed: "{prefix}<yellow>Eksportfilen kunne ikke skrives ({problem}). Koderne står i <gold>{file}</gold>."  # {problem} {file}
+    disabled-note: "{prefix}<yellow>Koderne er slået fra. Tjek belønningerne, sæt enabled: true i <gold>{file}</gold>, og kør så <white>/voucher reload {id}</white>."  # {file} {id}
+    template-redeemable: "{prefix}<yellow><gold>{file}</gold> har sin egen kode, som spillere stadig kan indløse. Skriv codes: [] der i stedet for code: for kun at bruge den som skabelon."  # {file}
+    bad-id: "{prefix}<red><gold>{id}</gold> er ikke et gyldigt filnavn (bogstaver, tal, - og _)."  # {id}
+    exists: "{prefix}<red>Der findes allerede en kodefil med navnet <gold>{id}</gold>."  # {id}
+    unknown-template: "{prefix}<red>Ingen kodefil med navnet <gold>{id}</gold> er indlæst."  # {id}
+    bad-template: "{prefix}<red>Skabelonen kan ikke bruges: <gray>{problem}"  # {problem}
+    busy: "{prefix}<red>En anden omgang koder er ved at blive lavet. Prøv igen om et øjeblik."
+    failed: "{prefix}<red>Der blev ikke lavet nogen koder: <gray>{problem}"  # {problem}
   import:
     not-found: "{prefix}<red>Ukendt importkilde, eller dens datamappe blev ikke fundet."
     summary: "{prefix}<green>Importerede <yellow>{imported}</yellow>, sprang <yellow>{skipped}</yellow> over."  # {imported} {skipped}
@@ -69,6 +85,7 @@ command:
       reload: "Genindlæs alt, eller én fil efter id"
       resetuses: "Nulstil registrerede anvendelser for en voucher eller kode"
       fromhand: "Indfang den holdte genstand som en ny voucher"
+      gencodes: "Lav unikke koder i en ny kodefil"
       import: "Importer vouchers fra CrazyVouchers"
       doctor: "Vis en diagnoserapport"
       help: "Vis denne hjælpemenu"

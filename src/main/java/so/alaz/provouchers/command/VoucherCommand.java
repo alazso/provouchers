@@ -21,6 +21,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.config.CodeBatches;
 import so.alaz.provouchers.config.ConfigManager;
 import so.alaz.provouchers.migrate.MigrationReport;
 import so.alaz.provouchers.migrate.MigrationService;
@@ -37,6 +38,7 @@ import so.alaz.provouchers.stash.StashService;
 import so.alaz.provouchers.stash.StashSource;
 import so.alaz.provouchers.storage.VoucherStorage;
 import so.alaz.provouchers.voucher.Voucher;
+import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.sql.SQLException;
@@ -50,6 +52,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * The {@code /voucher} command tree, built on Paper's Brigadier command API. Arguments
@@ -70,11 +73,15 @@ public final class VoucherCommand {
     private static final String PERM_DOCTOR = "provouchers.doctor";
     private static final String PERM_RESETUSES = "provouchers.resetuses";
     private static final String PERM_FROMHAND = "provouchers.fromhand";
+    private static final String PERM_GENCODES = "provouchers.gencodes";
     private static final String PERM_IMPORT = "provouchers.import";
     private static final String PERM_STASHGIVE = "provouchers.stashgive";
 
     /** Valid voucher ids for files created in-game: file-name safe, lower-cased on use. */
     private static final Pattern FILE_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+
+    /** How many codes of a new batch {@code /voucher gencodes} lists in chat. */
+    private static final int SHOWN_CODES = 10;
 
     /** A subcommand's help metadata. */
     private record Sub(String name, String usage, @Nullable String permission) {
@@ -94,6 +101,7 @@ public final class VoucherCommand {
         new Sub("reload", "reload [id]", PERM_RELOAD),
         new Sub("resetuses", "resetuses <id> [player]", PERM_RESETUSES),
         new Sub("fromhand", "fromhand <id>", PERM_FROMHAND),
+        new Sub("gencodes", "gencodes <batch> <amount> [template]", PERM_GENCODES),
         new Sub("import", "import <source>", PERM_IMPORT),
         new Sub("doctor", "doctor", PERM_DOCTOR),
         new Sub("help", "help", null));
@@ -116,6 +124,7 @@ public final class VoucherCommand {
     private final FromhandGui fromhandGui;
     private final MigrationService migrationService;
     private final StashService stashService;
+    private final CodeBatches codeBatches;
     /** Runs after {@code /voucher reload} re-read config.yml. */
     private final BooleanSupplier configReloaded;
     /** Set when the command is registered; used to re-read config.yml on reload. */
@@ -135,6 +144,7 @@ public final class VoucherCommand {
         FromhandGui fromhandGui,
         MigrationService migrationService,
         StashService stashService,
+        CodeBatches codeBatches,
         BooleanSupplier configReloaded
     ) {
         this.registry = registry;
@@ -150,6 +160,7 @@ public final class VoucherCommand {
         this.fromhandGui = fromhandGui;
         this.migrationService = migrationService;
         this.stashService = stashService;
+        this.codeBatches = codeBatches;
         this.configReloaded = configReloaded;
     }
 
@@ -178,7 +189,7 @@ public final class VoucherCommand {
             .then(Commands.literal("reload").requires(perm(PERM_RELOAD))
                 .executes(run(ctx -> reloadAll(ctx.getSource())))
                 .then(Commands.argument("id", StringArgumentType.word())
-                    .suggests((ctx, builder) -> suggest(builder, registry.voucherIds()))
+                    .suggests((ctx, builder) -> suggest(builder, fileIds()))
                     .executes(run(ctx -> reloadOne(ctx.getSource(), StringArgumentType.getString(ctx, "id"))))))
             .then(Commands.literal("resetuses").requires(perm(PERM_RESETUSES))
                 .then(Commands.argument("id", StringArgumentType.word())
@@ -189,6 +200,13 @@ public final class VoucherCommand {
             .then(Commands.literal("fromhand").requires(perm(PERM_FROMHAND))
                 .then(Commands.argument("id", StringArgumentType.word())
                     .executes(run(this::fromhand))))
+            .then(Commands.literal("gencodes").requires(perm(PERM_GENCODES))
+                .then(Commands.argument("batch", StringArgumentType.word())
+                    .then(Commands.argument("amount", IntegerArgumentType.integer(1, CodeBatches.MAX_CODES))
+                        .executes(run(ctx -> genCodes(ctx, false)))
+                        .then(Commands.argument("template", StringArgumentType.word())
+                            .suggests((ctx, builder) -> suggest(builder, registry.codeFileIds()))
+                            .executes(run(ctx -> genCodes(ctx, true)))))))
             .then(Commands.literal("import").requires(perm(PERM_IMPORT))
                 .then(Commands.argument("source", StringArgumentType.word())
                     .suggests((ctx, builder) -> suggest(builder, migrationService.presentIds()))
@@ -488,6 +506,117 @@ public final class VoucherCommand {
     }
 
     /**
+     * Makes a batch of new codes into {@code codes/<batch>.yml} off the server thread, then loads that file on the
+     * global thread and reports the codes. One batch is made at a time.
+     */
+    private void genCodes(CommandContext<CommandSourceStack> ctx, boolean hasTemplate) {
+        CommandSourceStack source = ctx.getSource();
+        Player viewer = asPlayer(source);
+        String batch = StringArgumentType.getString(ctx, "batch").toLowerCase(Locale.ROOT);
+        int amount = IntegerArgumentType.getInteger(ctx, "amount");
+        if (!FILE_ID.matcher(batch).matches()) {
+            reply(source, messages.get(viewer, "command.gencodes.bad-id", "id", batch));
+            return;
+        }
+        List<String> codeFiles = registry.codeFileIds();
+        if (codeBatches.exists(batch) || codeFiles.stream().anyMatch(batch::equalsIgnoreCase)) {
+            reply(source, messages.get(viewer, "command.gencodes.exists", "id", batch));
+            return;
+        }
+        String template = null;
+        if (hasTemplate) {
+            String typed = StringArgumentType.getString(ctx, "template");
+            template = codeFiles.contains(typed) ? typed
+                : codeFiles.stream().filter(typed::equalsIgnoreCase).findFirst().orElse(null);
+            if (template == null) {
+                reply(source, messages.get(viewer, "command.gencodes.unknown-template", "id", typed));
+                return;
+            }
+        }
+        if (!codeBatches.tryStart()) {
+            reply(source, messages.get(viewer, "command.gencodes.busy"));
+            return;
+        }
+        String from = template;
+        try {
+            scheduler.async(() -> {
+                CodeBatches.Outcome made;
+                try {
+                    made = codeBatches.create(batch, amount, from);
+                } catch (RuntimeException ex) {
+                    made = new CodeBatches.Failed(ex.toString());
+                }
+                CodeBatches.Outcome outcome = made;
+                try {
+                    scheduler.global(() -> {
+                        try {
+                            reportBatch(source, viewer, batch, from, outcome);
+                        } finally {
+                            codeBatches.finish();
+                        }
+                    });
+                } catch (RuntimeException ex) {
+                    codeBatches.finish();
+                }
+            });
+        } catch (RuntimeException ex) {
+            codeBatches.finish();
+            throw ex;
+        }
+    }
+
+    private void reportBatch(CommandSourceStack source, @Nullable Player viewer, String batch,
+                             @Nullable String template, CodeBatches.Outcome outcome) {
+        switch (outcome) {
+            case CodeBatches.Exists exists ->
+                reply(source, messages.get(viewer, "command.gencodes.exists", "id", batch));
+            case CodeBatches.BadTemplate bad ->
+                reply(source, messages.get(viewer, "command.gencodes.bad-template", "problem", bad.problem()));
+            case CodeBatches.Failed failed ->
+                reply(source, messages.get(viewer, "command.gencodes.failed", "problem", failed.problem()));
+            case CodeBatches.Created created -> reportCreated(source, viewer, batch, template, created);
+        }
+    }
+
+    private void reportCreated(CommandSourceStack source, @Nullable Player viewer, String batch,
+                               @Nullable String template, CodeBatches.Created created) {
+        String file = "codes/" + batch + ".yml";
+        List<String> errors = configManager.reloadCodeFile(batch);
+        List<String> codes = created.codes();
+        VoucherCode settings = created.settings();
+        reply(source, messages.get(viewer, "command.gencodes.success", "count", codes.size(), "file", file));
+        if (errors == null) {
+            reply(source, messages.get(viewer, "command.reload.unknown-file", "id", batch));
+        } else if (!errors.isEmpty()) {
+            reportReloadErrors(source, viewer, errors);
+        }
+        reply(source, settings.hasGlobalLimit()
+            ? messages.get(viewer, "command.gencodes.limits", "uses", settings.maxUses(),
+                "per-player", settings.usesPerPlayer())
+            : messages.get(viewer, "command.gencodes.limits-unlimited", "per-player", settings.usesPerPlayer()));
+        for (String code : codes.subList(0, Math.min(SHOWN_CODES, codes.size()))) {
+            reply(source, messages.get(viewer, "command.gencodes.code-line", "code", code));
+        }
+        String export = created.exportFile();
+        if (codes.size() > SHOWN_CODES) {
+            reply(source, messages.get(viewer, "command.gencodes.more", "count", codes.size() - SHOWN_CODES,
+                "file", export == null ? file : export));
+        }
+        reply(source, export != null
+            ? messages.get(viewer, "command.gencodes.export", "file", export)
+            : messages.get(viewer, "command.gencodes.export-failed", "problem", created.exportProblem(),
+                "file", file));
+        if (!settings.enabled()) {
+            reply(source, messages.get(viewer, "command.gencodes.disabled-note", "file", file, "id", batch));
+        }
+        if (created.templateRedeemable() && template != null) {
+            String templateFile = registry.codeFileName(template);
+            reply(source, messages.get(viewer, "command.gencodes.template-redeemable",
+                "file", "codes/" + (templateFile == null ? template + ".yml" : templateFile)));
+        }
+    }
+
+    /**
      * Clears the persistent use counters recorded for {@code id}, either for one player or
      * for everyone, under both the voucher key and the code key.
      */
@@ -592,6 +721,12 @@ public final class VoucherCommand {
 
     private static Predicate<CommandSourceStack> perm(String node) {
         return source -> source.getSender().hasPermission(node);
+    }
+
+    /** The ids of the loaded voucher and code files, sorted, each once. */
+    private List<String> fileIds() {
+        return Stream.concat(registry.voucherIds().stream(), registry.codeFileIds().stream())
+            .distinct().sorted().toList();
     }
 
     /** Offers the candidates that match what the player has typed so far, case-insensitively. */

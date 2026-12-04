@@ -11,10 +11,12 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** Loading voucher and code files from the data folder. */
 class ConfigManagerTest {
@@ -162,7 +164,7 @@ class ConfigManagerTest {
               - "message: one"
             """);
 
-        assertThat(manager.reload()).isEmpty();
+        assertThat(manager.reload()).containsExactly("a.yml: code 'SAME' is also in B.yml; the one in a.yml is used");
         assertThat(registry.findCode("SAME").rewards()).hasSize(2);
     }
 
@@ -201,5 +203,300 @@ class ConfigManagerTest {
         assertThat(manager.reload()).containsExactly("loop.yml is not valid YAML: it nests too deeply to load, "
             + "as a value that refers to itself through an anchor does");
         assertThat(registry.findCode("welcome")).isNotNull();
+    }
+
+    @Test
+    void aCodeFileWithACodesListRegistersEachCode() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-A, SPRING-B]\n");
+        Files.writeString(codes.resolve("template.yml"), GOOD_CODE + "codes: []\n");
+
+        assertThat(manager.reload()).isEmpty();
+        assertThat(registry.findCode("spring-a")).isNotNull();
+        assertThat(registry.findCode("SPRING-B")).isNotNull();
+        assertThat(registry.codeCount()).isEqualTo(2);
+        assertThat(registry.codeFileIds()).containsExactly("spring", "template");
+        assertThat(registry.anyCodePool()).isTrue();
+    }
+
+    @Test
+    void reloadingOneCodeFileDropsTheCodesItNoLongerDefines() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-A, SPRING-B]\n");
+        Files.writeString(codes.resolve("welcome.yml"), GOOD_CODE + "code: WELCOME\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-B, SPRING-C]\n");
+        Files.writeString(codes.resolve("welcome.yml"), GOOD_CODE + "code: HELLO\n");
+        assertThat(manager.reloadOne("spring")).isEmpty();
+        assertThat(manager.reloadOne("welcome")).isEmpty();
+
+        assertThat(registry.findCode("SPRING-A")).isNull();
+        assertThat(registry.findCode("SPRING-B")).isNotNull();
+        assertThat(registry.findCode("SPRING-C")).isNotNull();
+        assertThat(registry.findCode("WELCOME")).isNull();
+        assertThat(registry.findCode("HELLO")).isNotNull();
+    }
+
+    @Test
+    void aFileThatFailsToReloadKeepsItsCodes() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-A]\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-A, \"bad code\"]\n");
+        assertThat(manager.reloadOne("spring")).hasSize(1);
+
+        assertThat(registry.findCode("SPRING-A")).isNotNull();
+    }
+
+    @Test
+    void reportsACodeTwoFilesDefineAndUsesTheFileLoadedLast() throws Exception {
+        Files.writeString(codes.resolve("a.yml"), GOOD_CODE + "codes: [SHARED, ONLY-A, ALSO-A, KEPT-A]\n");
+        Files.writeString(codes.resolve("b.yml"), GOOD_CODE + "code: shared\n");
+        Files.writeString(codes.resolve("c.yml"), GOOD_CODE + "codes: [SHARED, ONLY-A, ALSO-A, OTHER]\n");
+
+        assertThat(manager.reload()).containsExactly(
+            "b.yml: code 'shared' is also in a.yml; the one in b.yml is used",
+            "c.yml: code 'SHARED' is also in a.yml and b.yml; the one in c.yml is used",
+            "c.yml: 2 codes, such as 'ONLY-A', are also in a.yml; the one in c.yml is used");
+        assertThat(registry.codeFile("shared")).isEqualTo("c");
+        assertThat(registry.codeFile("only-a")).isEqualTo("c");
+        assertThat(registry.codeFile("kept-a")).isEqualTo("a");
+        assertThat(registry.codeCount()).isEqualTo(5);
+    }
+
+    @Test
+    void aCodesListEmptiedToABareKeyRegistersNoCode() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-A]\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes:\n");
+        assertThat(manager.reloadOne("spring")).isEmpty();
+
+        assertThat(registry.findCode("SPRING-A")).isNull();
+        assertThat(registry.findCode("spring")).isNull();
+        assertThat(registry.codeCount()).isZero();
+        assertThat(manager.reload()).isEmpty();
+        assertThat(registry.findCode("spring")).isNull();
+    }
+
+    @Test
+    void aSharedCodePassesToTheOtherFileWhenTheFileUsingItDropsIt() throws Exception {
+        Files.writeString(codes.resolve("a.yml"), GOOD_CODE + "codes: [SHARED, ONLY-A]\n");
+        Files.writeString(codes.resolve("b.yml"), GOOD_CODE + "code: SHARED\n");
+        assertThat(manager.reload()).hasSize(1);
+        assertThat(registry.codeFile("shared")).isEqualTo("b");
+
+        Files.writeString(codes.resolve("b.yml"), GOOD_CODE + "code: OTHER\n");
+        assertThat(manager.reloadOne("b")).isEmpty();
+
+        assertThat(registry.findCode("SHARED")).isNotNull();
+        assertThat(registry.codeFile("shared")).isEqualTo("a");
+    }
+
+    @Test
+    void reloadingADeletedCodeFileDropsItsCodes() throws Exception {
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-A, SPRING-B]\n");
+        Files.writeString(codes.resolve("welcome.yml"), GOOD_CODE + "code: WELCOME\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.delete(codes.resolve("spring.yml"));
+        assertThat(manager.reloadOne("spring")).isEmpty();
+
+        assertThat(registry.findCode("SPRING-A")).isNull();
+        assertThat(registry.codeFileIds()).containsExactly("welcome");
+        assertThat(manager.reloadOne("spring")).isNull();
+    }
+
+    @Test
+    void reloadsTheFileWhoseNameDiffersInCaseUnderItsOwnId() throws Exception {
+        Files.writeString(codes.resolve("Spring.yml"), GOOD_CODE + "codes: [SPRING-A, SPRING-B]\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.writeString(codes.resolve("Spring.yml"), GOOD_CODE + "codes: [SPRING-A]\n");
+        assertThat(manager.reloadOne("SPRING")).isEmpty();
+
+        assertThat(registry.findCode("SPRING-B")).isNull();
+        assertThat(registry.codeFileIds()).containsExactly("Spring");
+    }
+
+    @Test
+    void reportsACodeTwoFilesDefineWithDifferentCaseSensitivity() throws Exception {
+        Files.writeString(codes.resolve("a.yml"), GOOD_CODE + "codes: [SPRING-A]\n");
+        Files.writeString(codes.resolve("z.yml"), GOOD_CODE + "case-sensitive: true\ncode: SPRING-A\n");
+
+        assertThat(manager.reload())
+            .containsExactly("z.yml: code 'SPRING-A' is also in a.yml; the one in a.yml is used");
+
+        Files.writeString(codes.resolve("a.yml"), GOOD_CODE + "case-sensitive: true\ncodes: [SPRING-A]\n");
+        Files.writeString(codes.resolve("z.yml"), GOOD_CODE + "code: spring-a\n");
+
+        assertThat(manager.reload())
+            .containsExactly("z.yml: code 'spring-a' is also in a.yml; the one in z.yml is used");
+        assertThat(registry.findCode("SPRING-A").code()).isEqualTo("spring-a");
+    }
+
+    @Test
+    void reloadingOnlyACodeFileLeavesTheVoucherOfTheSameName() throws Exception {
+        Files.writeString(codes.resolve("starter.yml"), GOOD_CODE + "code: STARTER\n");
+        assertThat(manager.reload()).isEmpty();
+        Files.writeString(vouchers.resolve("starter.yml"), "item:\n  material: PAPER\nrewards:\n  - \"message: hi\"\n");
+
+        assertThat(manager.reloadCodeFile("starter")).isEmpty();
+        assertThat(registry.getVoucher("starter")).isEmpty();
+        assertThat(manager.reloadCodeFile("missing")).isNull();
+        assertThat(manager.reloadOne("starter")).isEmpty();
+        assertThat(registry.getVoucher("starter")).isPresent();
+    }
+
+    @Test
+    void reloadingTheFileWhoseSharedCodeIsUsedStillNamesTheOtherFile() throws Exception {
+        Files.writeString(codes.resolve("a.yml"), GOOD_CODE + "code: SHARED\n");
+        Files.writeString(codes.resolve("b.yml"), GOOD_CODE + "codes: [SHARED, B]\n");
+        assertThat(manager.reload())
+            .containsExactly("b.yml: code 'SHARED' is also in a.yml; the one in b.yml is used");
+
+        Files.writeString(codes.resolve("b.yml"), GOOD_CODE + "codes: [SHARED, B, C]\n");
+
+        assertThat(manager.reloadOne("b"))
+            .containsExactly("b.yml: code 'SHARED' is also in a.yml; the one in b.yml is used");
+    }
+
+    @Test
+    void reportsACaseSensitiveCodeThatAReloadedCodeNowShadows() throws Exception {
+        Files.writeString(codes.resolve("a.yml"), GOOD_CODE + "case-sensitive: true\ncode: PROMO\n");
+        Files.writeString(codes.resolve("b.yml"), GOOD_CODE + "case-sensitive: true\ncode: Promo\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.writeString(codes.resolve("b.yml"), GOOD_CODE + "code: promo\n");
+
+        assertThat(manager.reloadOne("b"))
+            .containsExactly("b.yml: code 'promo' is also in a.yml; the one in b.yml is used");
+        assertThat(registry.findCode("PROMO").code()).isEqualTo("promo");
+    }
+
+    @Test
+    void namesTheFileWhoseCodeAnAsciiInputReachesForACodeThatIsNotAllAscii() throws Exception {
+        Files.writeString(codes.resolve("b.yml"), GOOD_CODE + "code: DISCOUNT\n");
+        Files.writeString(codes.resolve("z.yml"), GOOD_CODE + "code: DıSCOUNT\n");
+
+        assertThat(manager.reload())
+            .containsExactly("z.yml: code 'DıSCOUNT' is also in b.yml; the one in b.yml is used");
+        assertThat(registry.findCode("DISCOUNT").code()).isEqualTo("DISCOUNT");
+    }
+
+    @Test
+    void aCodeFileRenamedToAnotherCaseDropsTheCodesOfItsOldId() throws Exception {
+        Files.writeString(codes.resolve("Spring.yml"), GOOD_CODE + "codes: [SPRING-A, SPRING-X]\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.delete(codes.resolve("Spring.yml"));
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-A, SPRING-X]\n");
+        assertThat(manager.reloadOne("spring")).isEmpty();
+        assertThat(registry.codeFileIds()).containsExactly("spring");
+
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "codes: [SPRING-A]\n");
+        assertThat(manager.reloadOne("Spring")).isEmpty();
+
+        assertThat(registry.findCode("SPRING-X")).isNull();
+        assertThat(registry.codeFileIds()).containsExactly("spring");
+    }
+
+    @Test
+    void ofTwoCodeFilesWithTheSameIdTheOneWhoseNameSortsLastIsLoaded() throws Exception {
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: FIRST\n");
+        Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: SECOND\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 2, "needs a case-sensitive file system");
+        }
+
+        assertThat(manager.reload()).containsExactly("x.YML: not loaded, as x.yml has the same id");
+        assertThat(registry.findCode("FIRST")).isNull();
+        assertThat(registry.findCode("SECOND")).isNotNull();
+
+        Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: THIRD\n");
+        assertThat(manager.reloadOne("x")).containsExactly("x.YML: not loaded, as x.yml has the same id");
+        assertThat(registry.findCode("THIRD")).isNotNull();
+        assertThat(registry.findCode("FIRST")).isNull();
+    }
+
+    @Test
+    void reloadingAnIdWrittenInAnotherCaseReadsTheFileWhoseNameSortsLast() throws Exception {
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: FIRST\n");
+        Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: SECOND\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 2, "needs a case-sensitive file system");
+        }
+        manager.reload();
+
+        Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: THIRD\n");
+
+        assertThat(manager.reloadOne("X")).containsExactly("x.YML: not loaded, as x.yml has the same id");
+        assertThat(registry.findCode("THIRD")).isNotNull();
+        assertThat(registry.findCode("FIRST")).isNull();
+    }
+
+    @Test
+    void ofTwoCodeFilesWithTheSameIdTheOneBeforeIsLoadedWhenTheLastFails() throws Exception {
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: FIRST\n");
+        Files.writeString(codes.resolve("x.yml"), "code: [\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 2, "needs a case-sensitive file system");
+        }
+
+        assertThat(manager.reload()).singleElement().asString().startsWith("x.yml is not valid YAML");
+        assertThat(registry.findCode("FIRST")).isNotNull();
+
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: SECOND\n");
+
+        assertThat(manager.reloadOne("x")).singleElement().asString().startsWith("x.yml is not valid YAML");
+        assertThat(registry.findCode("SECOND")).isNotNull();
+        assertThat(registry.findCode("FIRST")).isNull();
+    }
+
+    @Test
+    void aCodeFileThatIsNotLoadedForTheSameIdReportsNoSharedCode() throws Exception {
+        Files.writeString(codes.resolve("a.yml"), GOOD_CODE + "code: SHARED\n");
+        Files.writeString(codes.resolve("x.YML"), GOOD_CODE + "code: SHARED\n");
+        Files.writeString(codes.resolve("x.yml"), GOOD_CODE + "code: OWN\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 3, "needs a case-sensitive file system");
+        }
+
+        assertThat(manager.reload()).containsExactly("x.YML: not loaded, as x.yml has the same id");
+        assertThat(registry.codeFile("shared")).isEqualTo("a");
+        assertThat(registry.codeFile("own")).isEqualTo("x");
+    }
+
+    @Test
+    void aCodeFileLoadedInPlaceOfOneWithTheSameIdKeepsItsOwnPlaceInNameOrder() throws Exception {
+        Files.writeString(codes.resolve("promo.YML"), GOOD_CODE + "code: SUMMER\n");
+        Files.writeString(codes.resolve("promo.old.yml"), GOOD_CODE + "code: SUMMER\n");
+        Files.writeString(codes.resolve("promo.yml"), "code: [\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 3, "needs a case-sensitive file system");
+        }
+
+        List<String> errors = manager.reload();
+
+        assertThat(errors).hasSize(2);
+        assertThat(errors.getFirst()).startsWith("promo.yml is not valid YAML");
+        assertThat(errors.getLast())
+            .isEqualTo("promo.old.yml: code 'SUMMER' is also in promo.YML; the one in promo.old.yml is used");
+        assertThat(registry.codeFile("summer")).isEqualTo("promo.old");
+    }
+
+    @Test
+    void codeFilesWithTheSameIdThatBothLoadRegisterUnderTheNameOfTheOneUsed() throws Exception {
+        Files.writeString(codes.resolve("promo.YML"), GOOD_CODE + "code: SUMMER\n");
+        Files.writeString(codes.resolve("promo.old.yml"), GOOD_CODE + "code: SUMMER\n");
+        Files.writeString(codes.resolve("promo.yml"), GOOD_CODE + "code: SUMMER\n");
+        try (var files = Files.list(codes)) {
+            assumeTrue(files.count() == 3, "needs a case-sensitive file system");
+        }
+
+        assertThat(manager.reload()).containsExactly(
+            "promo.YML: not loaded, as promo.yml has the same id",
+            "promo.yml: code 'SUMMER' is also in promo.old.yml; the one in promo.yml is used");
+        assertThat(registry.codeFile("summer")).isEqualTo("promo");
+        assertThat(registry.codeFileName("promo")).isEqualTo("promo.yml");
     }
 }

@@ -87,9 +87,9 @@ public final class VoucherMetrics {
             MetricChart.stringList("active_integrations", VoucherMetrics::activeIntegrations),
             // Configuration shape
             MetricChart.number("loaded_vouchers", registry::voucherCount),
-            MetricChart.number("loaded_codes", registry::codeCount),
+            MetricChart.number("loaded_codes", () -> registry.codeDefinitions().size()),
             MetricChart.string("voucher_count_bucket", () -> bucket(registry.voucherCount())),
-            MetricChart.string("code_count_bucket", () -> bucket(registry.codeCount())),
+            MetricChart.string("code_count_bucket", () -> bucket(registry.codeDefinitions().size())),
             MetricChart.string("most_common_reward", () -> mostCommonReward(registry)),
             MetricChart.stringList("reward_types_used", () -> rewardTypes(registry)),
             MetricChart.stringList("condition_types_used", () -> conditionTypes(registry)),
@@ -101,6 +101,7 @@ public final class VoucherMetrics {
             MetricChart.bool("uses_soulbound", () -> anySoulbound(registry)),
             MetricChart.bool("uses_two_step", () -> anyTwoStep(registry)),
             MetricChart.bool("uses_batch_open", () -> anyBatchOpen(registry)),
+            MetricChart.bool("uses_code_batches", registry::anyCodePool),
             // Stash configuration shape
             MetricChart.string("stash_overflow", () -> stashOverflow(config.get())),
             MetricChart.bool("uses_stash_expiry", () -> usesStashExpiry(config.get())),
@@ -114,6 +115,7 @@ public final class VoucherMetrics {
             MetricChart.counter("stashed", counters::stashed),
             MetricChart.counter("stash_claims", counters::stashClaims),
             MetricChart.counter("stash_expired", counters::stashExpired),
+            MetricChart.counter("codes_generated", counters::codesGenerated),
             // Placeholders
             MetricChart.stringList("placeholder_backends", counters::placeholderBackends),
             MetricChart.counter("placeholder_requests", counters::placeholderRequests),
@@ -165,7 +167,7 @@ public final class VoucherMetrics {
         for (Voucher voucher : registry.vouchers()) {
             collectRewardTypes(voucher.rewards(), voucher.randomRewards(), types);
         }
-        for (VoucherCode code : registry.codes()) {
+        for (VoucherCode code : registry.codeDefinitions()) {
             collectRewardTypes(code.rewards(), code.randomRewards(), types);
         }
         return types;
@@ -188,7 +190,7 @@ public final class VoucherMetrics {
         for (Voucher voucher : registry.vouchers()) {
             collectConditionTypes(voucher.conditionMaps(), types);
         }
-        for (VoucherCode code : registry.codes()) {
+        for (VoucherCode code : registry.codeDefinitions()) {
             collectConditionTypes(code.conditionMaps(), types);
         }
         return types;
@@ -231,7 +233,7 @@ public final class VoucherMetrics {
                 return true;
             }
         }
-        for (VoucherCode code : registry.codes()) {
+        for (VoucherCode code : registry.codeDefinitions()) {
             if (!code.randomRewards().isEmpty()) {
                 return true;
             }
@@ -254,7 +256,7 @@ public final class VoucherMetrics {
                 return true;
             }
         }
-        for (VoucherCode code : registry.codes()) {
+        for (VoucherCode code : registry.codeDefinitions()) {
             if (code.expiry() != null) {
                 return true;
             }
@@ -268,7 +270,7 @@ public final class VoucherMetrics {
                 return true;
             }
         }
-        for (VoucherCode code : registry.codes()) {
+        for (VoucherCode code : registry.codeDefinitions()) {
             if (!code.conditionMaps().isEmpty()) {
                 return true;
             }
