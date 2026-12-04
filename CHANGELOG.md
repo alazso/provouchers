@@ -169,9 +169,8 @@ All notable changes to ProVouchers are documented here. This project follows
   not a host name, an IPv4 address or an IPv6 address in brackets, or a `storage.database`
   other than up to 64 letters, digits, `_`, `$` and `-`, as Taffy requires, so connection
   options such as `provouchers?useSSL=false` cannot override the mode. The web editor refuses
-  such values too. An existing
-  `config.yml` does not get the key; add it to choose another mode. `/voucher doctor` shows
-  the mode next to the backend.
+  such values too. An existing `config.yml` does not get the key; add it to choose another
+  mode. `/voucher doctor` shows the mode next to the backend.
 
 ## [1.6.0] - 2026-10-28
 
