@@ -340,6 +340,58 @@ class VoucherParserTest {
     }
 
     @Test
+    void anUnquotedRewardLineFailsTheFileAndSaysHowToQuoteIt() throws Exception {
+        YamlConfiguration config = yaml("""
+            item:
+              material: PAPER
+            rewards:
+              - "message: hi"
+              - xp: 30
+            """);
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(config, "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessage("voucher 'bad': rewards[2] is not in quotes, so YAML reads it as a mapping; write it as "
+                + "- \"xp: 30\"");
+    }
+
+    @Test
+    void anUnquotedLineInARandomSetNamesTheSetAndTheLine() throws Exception {
+        YamlConfiguration config = yaml("""
+            random-rewards:
+              - weight: 1
+                rewards:
+                  - command: say hi
+            """);
+        assertThatThrownBy(() -> VoucherParser.parseCode(config, "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessage("voucher 'bad': random-rewards[1]: rewards[1] is not in quotes, so YAML reads it as a "
+                + "mapping; write it as - \"command: say hi\"");
+    }
+
+    @Test
+    void rewardsThatAreNotAListFailTheFile() throws Exception {
+        YamlConfiguration config = yaml("""
+            rewards: "message: hi"
+            """);
+        assertThatThrownBy(() -> VoucherParser.parseCode(config, "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessage("voucher 'bad': rewards must be a list of reward lines");
+    }
+
+    @Test
+    void anEmptyRewardEntryIsSkippedAndOtherScalarsAreRead() throws Exception {
+        YamlConfiguration config = yaml("""
+            rewards:
+              -
+              - "message: hi"
+            """);
+        assertThat(VoucherParser.parseCode(config, "ok").rewards()).hasSize(1);
+        assertThatThrownBy(() -> VoucherParser.parseCode(yaml("rewards:\n  - 5\n"), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("separator");
+    }
+
+    @Test
     void invalidMaterialIsRejectedAtLoad() throws Exception {
         assertThatThrownBy(() -> VoucherParser.parseVoucher(yaml("item:\n  material: DIMAOND\n"), "bad"))
             .isInstanceOf(VoucherParseException.class)

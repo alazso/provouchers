@@ -68,7 +68,7 @@ public final class VoucherParser {
 
         Map<String, DefinedItem> definedItems = parseDefinedItems(section, voucherId);
         Map<String, WebhookSpec> discordWebhooks = parseWebhooks(section, voucherId);
-        List<RewardLine> rewards = parseRewards(section.getStringList("rewards"), voucherId);
+        List<RewardLine> rewards = parseRewards(section, voucherId);
         List<RewardSet> randomRewards = parseRandomRewards(section, voucherId);
         validateItemRefs(rewards, randomRewards, definedItems, voucherId);
         validateWebhookRefs(rewards, randomRewards, discordWebhooks, voucherId);
@@ -175,7 +175,7 @@ public final class VoucherParser {
         }
         Map<String, DefinedItem> definedItems = parseDefinedItems(section, code);
         Map<String, WebhookSpec> discordWebhooks = parseWebhooks(section, code);
-        List<RewardLine> rewards = parseRewards(section.getStringList("rewards"), code);
+        List<RewardLine> rewards = parseRewards(section, code);
         List<RewardSet> randomRewards = parseRandomRewards(section, code);
         validateItemRefs(rewards, randomRewards, definedItems, code);
         validateWebhookRefs(rewards, randomRewards, discordWebhooks, code);
@@ -449,16 +449,50 @@ public final class VoucherParser {
         return raw;
     }
 
-    private static List<RewardLine> parseRewards(List<String> lines, String id) {
+    /**
+     * Parses the {@code rewards} list. An empty entry is skipped. An entry that is not text, such as an unquoted
+     * {@code - heal: full} that YAML reads as a mapping, fails the file.
+     */
+    private static List<RewardLine> parseRewards(ConfigurationSection section, String id) {
+        Object raw = section.get("rewards");
+        if (raw == null) {
+            return List.of();
+        }
+        if (!(raw instanceof List<?> lines)) {
+            throw new VoucherParseException("voucher '" + id + "': rewards must be a list of reward lines");
+        }
         List<RewardLine> rewards = new ArrayList<>(lines.size());
-        for (String line : lines) {
+        int index = 0;
+        for (Object line : lines) {
+            index++;
+            if (line == null) {
+                continue;
+            }
             try {
-                rewards.add(RewardLineParser.parse(line));
+                rewards.add(rewardLine(line, index));
             } catch (IllegalArgumentException ex) {
                 throw new VoucherParseException("voucher '" + id + "': " + ex.getMessage(), ex);
             }
         }
         return rewards;
+    }
+
+    /**
+     * Parses one entry of a rewards list, the {@code index}th counting from 1.
+     *
+     * @throws IllegalArgumentException when the entry is not text or not a valid reward line
+     */
+    private static RewardLine rewardLine(Object entry, int index) {
+        if (entry instanceof Map<?, ?> map) {
+            String line = map.size() == 1
+                ? map.keySet().iterator().next() + ": " + map.values().iterator().next() : "<type>: <value>";
+            throw new IllegalArgumentException("rewards[" + index + "] is not in quotes, so YAML reads it as a "
+                + "mapping; write it as - \"" + line + "\"");
+        }
+        if (entry instanceof List<?>) {
+            throw new IllegalArgumentException("rewards[" + index + "] is a list, not a reward line");
+        }
+        return RewardLineParser.parse(String.valueOf(entry));
     }
 
     private static List<RewardSet> parseRandomRewards(ConfigurationSection section, String id) {
@@ -482,13 +516,22 @@ public final class VoucherParser {
                     + "].rewards must be a non-empty list");
             }
             List<RewardLine> lines = new ArrayList<>(rewardList.size());
+            int lineIndex = 0;
             for (Object rewardLine : rewardList) {
+                lineIndex++;
+                if (rewardLine == null) {
+                    continue;
+                }
                 try {
-                    lines.add(RewardLineParser.parse(String.valueOf(rewardLine)));
+                    lines.add(rewardLine(rewardLine, lineIndex));
                 } catch (IllegalArgumentException ex) {
                     throw new VoucherParseException("voucher '" + id + "': random-rewards[" + index
                         + "]: " + ex.getMessage(), ex);
                 }
+            }
+            if (lines.isEmpty()) {
+                throw new VoucherParseException("voucher '" + id + "': random-rewards[" + index
+                    + "].rewards must be a non-empty list");
             }
             sets.add(new RewardSet(weight, lines));
         }

@@ -34,6 +34,11 @@ All notable changes to ProVouchers are documented here. This project follows
   recorded before then stays in the database the server used before.
 
 ### Fixed
+- A line under `rewards:` written without quotes, such as `- heal: full`, is read by YAML
+  as a mapping and was skipped without a word, so the voucher or code loaded without that
+  reward. It now fails the file at `/voucher reload` with the fix to make, as the same
+  mistake under `random-rewards:` already did, where the message now names the line too.
+  A `rewards:` that is not a list fails the same way.
 - When a use-count change failed part way and the database then failed to roll it back,
   the part already written could still be committed, leaving a player's count and the
   overall count out of step. The connection is now closed and dropped from the pool
