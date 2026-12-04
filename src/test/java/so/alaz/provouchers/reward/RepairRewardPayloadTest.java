@@ -55,6 +55,48 @@ class RepairRewardPayloadTest {
     }
 
     @Test
+    void countsDamageAboveTheMaximumAsTheMaximum() {
+        assertThat(RepairRewardPayload.parse("hand 20").repairedDamage(150, 100)).isEqualTo(80);
+        assertThat(RepairRewardPayload.parse("hand 25%").repairedDamage(150, 100)).isEqualTo(75);
+        assertThat(RepairRewardPayload.parse("hand full").repairedDamage(150, 100)).isZero();
+    }
+
+    @Test
+    void readsFullInAnyCase() {
+        assertThat(RepairRewardPayload.parse("hand full").restore()).isEqualTo(RestoreAmount.FULL);
+        assertThat(RepairRewardPayload.parse("FULL").targets()).containsExactly(HELD);
+        assertThat(RepairRewardPayload.parse("armor Full").repairedDamage(900, 1561)).isZero();
+        assertThatThrownBy(() -> RepairRewardPayload.parse("full hand"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("repair amount 'full' must come after the targets");
+    }
+
+    @Test
+    void fillsInOnlyTheAmountAndKeepsTheTargetsAsWritten() {
+        RepairRewardPayload repair = RepairRewardPayload.parse("hand %arg%");
+
+        RepairRewardPayload filled = repair.withAmount(raw -> "250");
+        assertThat(filled.targets()).containsExactly(HAND);
+        assertThat(filled.restore()).isEqualTo(new RestoreAmount(RestoreAmount.Kind.POINTS, 250));
+        assertThatThrownBy(() -> repair.withAmount(raw -> "")).isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("repair amount is empty");
+        assertThatThrownBy(() -> repair.withAmount(raw -> "all").restore())
+            .isInstanceOf(IllegalArgumentException.class);
+        RepairRewardPayload literal = RepairRewardPayload.parse("armor 25%");
+        assertThat(literal.withAmount(raw -> "full")).isSameAs(literal);
+    }
+
+    @Test
+    void namesASecondAmountOrATargetTypoWithADigit() {
+        assertThatThrownBy(() -> RepairRewardPayload.parse("armor 25% 10"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("repair takes one amount, found '25%' and '10'");
+        assertThatThrownBy(() -> RepairRewardPayload.parse("armor2 hand"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("unknown repair target 'armor2' (use held, hand, offhand, armor or all)");
+    }
+
+    @Test
     void repairsOnlyADamagedBreakableItemThatIsNotAVoucher() {
         assertThat(RepairRewardPayload.canRepair(false, false, 250, 10)).isTrue();
         assertThat(RepairRewardPayload.canRepair(true, false, 250, 10)).isFalse();

@@ -7,6 +7,8 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 /**
  * The payload of a {@code repair} reward, {@code "[targets...] [amount]"}.
@@ -14,7 +16,7 @@ import java.util.TreeSet;
  * <p>The targets are {@code held} (both hands, the default), {@code hand}, {@code offhand}, {@code armor} and
  * {@code all}, in any combination. The amount is {@code full} (the default), a whole number of durability
  * points, or a percent of each item's maximum durability, rounded up. An amount that starts with {@code %} or
- * <code>{</code> is a placeholder, checked once it is filled in.
+ * <code>{</code> is a placeholder, checked once it is filled in; it fills in the amount only, never a target.
  */
 public record RepairRewardPayload(Set<Target> targets, String amount) {
 
@@ -37,6 +39,8 @@ public record RepairRewardPayload(Set<Target> targets, String amount) {
 
     /** The off hand slot in {@code PlayerInventory.getItem(int)}. */
     public static final int OFFHAND_SLOT = 40;
+
+    private static final Pattern AMOUNT_SHAPE = Pattern.compile("full|-?\\d[\\d.]*%?", Pattern.CASE_INSENSITIVE);
 
     public RepairRewardPayload {
         if (targets == null || targets.isEmpty()) {
@@ -64,8 +68,7 @@ public record RepairRewardPayload(Set<Target> targets, String amount) {
                 targets.add(target);
             } else if (looksLikeAmount(tokens[i])) {
                 if (i != tokens.length - 1) {
-                    throw new IllegalArgumentException("repair amount '" + tokens[i] + "' must come after the "
-                        + "targets");
+                    throw misplacedAmount(tokens, i);
                 }
                 amount = tokens[i];
             } else {
@@ -82,6 +85,16 @@ public record RepairRewardPayload(Set<Target> targets, String amount) {
             parsed.restore();
         }
         return parsed;
+    }
+
+    /**
+     * This payload with a placeholder amount filled in by {@code fill}, and the targets as written, so a placeholder
+     * can never add a target. An amount with no placeholder is kept.
+     *
+     * @throws IllegalArgumentException when {@code fill} leaves the amount empty
+     */
+    public RepairRewardPayload withAmount(UnaryOperator<String> fill) {
+        return RestoreAmount.isDeferred(amount) ? new RepairRewardPayload(targets, fill.apply(amount)) : this;
     }
 
     /**
@@ -131,9 +144,11 @@ public record RepairRewardPayload(Set<Target> targets, String amount) {
     /**
      * The damage an item has after the repair, from {@code damage} out of {@code maxDamage}: none for
      * {@code full}, otherwise the damage less the points, or less the percent of {@code maxDamage} rounded up,
-     * never below zero.
+     * never below zero. A damage above {@code maxDamage}, which an item can store, counts as {@code maxDamage}, as
+     * the game reads it.
      */
     public int repairedDamage(int damage, int maxDamage) {
+        damage = Math.min(damage, maxDamage);
         RestoreAmount restore = restore();
         double repaired = switch (restore.kind()) {
             case FULL -> damage;
@@ -160,6 +175,27 @@ public record RepairRewardPayload(Set<Target> targets, String amount) {
             case "all" -> Target.ALL;
             default -> null;
         };
+    }
+
+    /** The error for an amount-like token that is not the last one. */
+    private static IllegalArgumentException misplacedAmount(String[] tokens, int index) {
+        String token = tokens[index];
+        if (!isAmount(token)) {
+            return new IllegalArgumentException("unknown repair target '" + token
+                + "' (use held, hand, offhand, armor or all)");
+        }
+        for (int i = index + 1; i < tokens.length; i++) {
+            if (target(tokens[i]) != null) {
+                return new IllegalArgumentException("repair amount '" + token + "' must come after the targets");
+            }
+        }
+        return new IllegalArgumentException("repair takes one amount, found '" + token + "' and '"
+            + tokens[index + 1] + "'");
+    }
+
+    /** Whether a token is written as an amount, valid or not: {@code full}, a placeholder, or a number. */
+    private static boolean isAmount(String token) {
+        return RestoreAmount.isDeferred(token) || AMOUNT_SHAPE.matcher(token).matches();
     }
 
     private static boolean looksLikeAmount(String token) {

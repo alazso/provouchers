@@ -150,7 +150,8 @@ public final class RewardExecutor {
             case HEAL -> () -> heal(player, maxHealth(player), payload);
             case FEED -> () -> feed(player, payload);
             case POTION_EFFECT -> () -> applyEffect(player, payload);
-            case REPAIR -> () -> repair(player, payload);
+            case REPAIR -> () -> repair(player, RepairRewardPayload.parse(reward.payload()).withAmount(raw ->
+                Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(), namedRolls)));
         };
         action.run();
     }
@@ -260,8 +261,7 @@ public final class RewardExecutor {
      * Repairs every item in the target slots that {@link RepairRewardPayload#canRepair} accepts and no available
      * item hook keeps the durability of. A slot with nothing to repair is left as it is.
      */
-    private void repair(Player player, String payload) {
-        RepairRewardPayload spec = RepairRewardPayload.parse(payload);
+    private void repair(Player player, RepairRewardPayload spec) {
         spec.restore();
         PlayerInventory inventory = player.getInventory();
         for (int slot : spec.slots(inventory.getHeldItemSlot())) {
