@@ -4,6 +4,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.function.UnaryOperator;
 
 /**
  * The parsed payload of a {@code teleport} reward, in one of four forms:
@@ -17,8 +18,11 @@ import java.util.Locale;
  *
  * <p>A world, a name or a number may be a placeholder such as {@code %arg%} or {@code %random:-500-500%}: a part
  * that holds {@code %} or <code>{</code> is accepted as written and checked once the placeholders are replaced, when
- * the reward runs. Literal numbers must be plain decimals, and a pitch must be between -90 and 90. A world name is
- * not checked against the loaded worlds, since a world can be loaded after the voucher files.
+ * the reward runs. {@link #withPlaceholders} replaces them in each part on its own, so a value cannot change the
+ * form or move a number to another place. Literal numbers must be plain decimals, and a pitch must be between -90
+ * and 90. A world is named as Bukkit names it, such as {@code world_nether}, or by its key, such as
+ * {@code minecraft:the_nether}, and is not checked against the loaded worlds, since a world can be loaded after the
+ * voucher files.
  *
  * @param kind which form the payload has
  * @param target the location's name in lower case for {@link Kind#NAMED}, the world for {@link Kind#SPAWN} or
@@ -74,6 +78,32 @@ public record TeleportRewardPayload(Kind kind, @Nullable String target, List<Str
         }
         throw new IllegalArgumentException("teleport reward '" + trimmed + "' is not '<world> <x> <y> <z> [<yaw>"
             + " <pitch>]', '@<name>', 'spawn' or 'spawn <world>'");
+    }
+
+    /**
+     * This payload with {@code substitute} applied to the world or name and to each number on its own. Parts without
+     * a placeholder stay as they are, and the name of a {@link Kind#NAMED} payload is lower-cased again.
+     *
+     * @throws IllegalArgumentException if a part with a placeholder becomes empty or holds whitespace
+     */
+    public TeleportRewardPayload withPlaceholders(UnaryOperator<String> substitute) {
+        String replaced = target == null ? null : replace(target, substitute);
+        if (kind == Kind.NAMED && replaced != null) {
+            replaced = replaced.toLowerCase(Locale.ROOT);
+        }
+        return new TeleportRewardPayload(kind, replaced,
+            numbers.stream().map(number -> replace(number, substitute)).toList());
+    }
+
+    private static String replace(String part, UnaryOperator<String> substitute) {
+        if (!isPlaceholder(part)) {
+            return part;
+        }
+        String value = substitute.apply(part);
+        if (value.isEmpty() || value.chars().anyMatch(Character::isWhitespace)) {
+            throw new IllegalArgumentException("'" + part + "' became '" + value + "', which is not one word");
+        }
+        return value;
     }
 
     /** Whether a name in this payload still has to be looked up, because it holds a placeholder. */

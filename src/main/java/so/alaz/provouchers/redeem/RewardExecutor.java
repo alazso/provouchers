@@ -5,6 +5,7 @@ import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
@@ -58,18 +59,21 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Runs reward actions for a player. Must be called on the player's region thread: messages, titles,
- * action bars, sounds, item grants, health, food, potion effects, repairs and teleports act on the player
- * directly, while console commands and broadcasts are routed through the scheduler to stay Folia-safe. Placeholders such as
+ * action bars, sounds, item grants, health, food, potion effects and repairs act on the player
+ * directly, while console commands and broadcasts are routed through the scheduler to stay Folia-safe, and a
+ * teleport moves the player on the player's next tick. Placeholders such as
  * {@code %player%}, {@code %arg%}, and {@code %random:min-max%} are substituted first, then
  * MiniMessage and PlaceholderAPI are resolved by the text renderer.
  *
  * <p>Each reward is executed independently: a single failing reward is logged
- * with its source and never aborts the others. A player command or a defined item
+ * with its source and never aborts the others. A player command, a defined item or a teleport
  * still waiting for the player's thread when the player logs out is logged the
  * same way.
  */
@@ -86,6 +90,12 @@ public final class RewardExecutor {
     private final ComponentLogger logger;
     private final DiscordWebhook discord;
     private final VoucherStamp stamp;
+    /** The teleport each player is waiting for; a newer one started before it ran replaces it. */
+    private final Map<UUID, PendingTeleport> pendingTeleports = new ConcurrentHashMap<>();
+
+    /** A resolved teleport waiting for the player's next tick. */
+    private record PendingTeleport(Location target, String source, String payload) {
+    }
 
     public RewardExecutor(Scheduler scheduler, Text text, ItemResolver items,
                           VoucherItemFactory factory, HookRegistry hooks, ComponentLogger logger,
@@ -102,7 +112,8 @@ public final class RewardExecutor {
 
     /**
      * Runs every reward line for {@code player}, substituting {@code arg}, in the order given except that a
-     * teleport runs last. A reward that fails is logged against {@code source} (the voucher or code) and skipped.
+     * teleport is resolved last, and moves the player on the player's next tick. A reward that fails is logged
+     * against {@code source} (the voucher or code) and skipped.
      * {@code refs} resolves the {@code @name} references.
      */
     public void execute(Player player, String source, List<RewardLine> rewards, @Nullable String arg,
@@ -168,17 +179,20 @@ public final class RewardExecutor {
             case POTION_EFFECT -> () -> applyEffect(player, payload);
             case REPAIR -> () -> repair(player, RepairRewardPayload.parse(reward.payload()).withAmount(raw ->
                 Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(), namedRolls)));
-            case TELEPORT -> () -> teleport(player, source, payload, refs.locations());
+            case TELEPORT -> () -> teleport(player, source, reward.payload(),
+                TeleportRewardPayload.parse(reward.payload()).withPlaceholders(raw -> Placeholders.apply(raw,
+                    player.getName(), arg, ThreadLocalRandom.current(), namedRolls)), refs.locations());
         };
         action.run();
     }
 
     /**
-     * Starts the teleport. A world that is not loaded, a y outside the world's height or an unknown location name
-     * throws; a teleport that another plugin cancels or that fails later is logged.
+     * Resolves the target now and moves the player on its next tick, after the redeem that called this has finished
+     * on the player's thread. A world that is not loaded, a y outside the world's height or an unknown location name
+     * throws. A player moved several times before that tick goes to the last target only.
      */
-    private void teleport(Player player, String source, String payload, Map<String, LocationSpec> locations) {
-        TeleportRewardPayload spec = TeleportRewardPayload.parse(payload);
+    private void teleport(Player player, String source, String payload, TeleportRewardPayload spec,
+                          Map<String, LocationSpec> locations) {
         Location target = switch (spec.kind()) {
             case COORDINATES -> location(spec.location(), player);
             case NAMED -> {
@@ -193,13 +207,47 @@ public final class RewardExecutor {
                 yield world.getSpawnLocation().add(0.5, 0, 0.5);
             }
         };
-        player.teleportAsync(target, PlayerTeleportEvent.TeleportCause.PLUGIN).whenComplete((moved, error) -> {
-            if (error != null) {
-                warn(source, "teleport", payload, "the teleport failed (" + reason(error) + ")");
-            } else if (!Boolean.TRUE.equals(moved)) {
-                warn(source, "teleport", payload, "the teleport was cancelled");
+        UUID id = player.getUniqueId();
+        if (pendingTeleports.put(id, new PendingTeleport(target, source, payload)) != null) {
+            return;
+        }
+        scheduler.entity(player, () -> {
+            PendingTeleport pending = pendingTeleports.remove(id);
+            if (pending != null) {
+                move(player, pending);
+            }
+        }, () -> {
+            PendingTeleport pending = pendingTeleports.remove(id);
+            if (pending != null) {
+                warn(pending.source(), "teleport", pending.payload(), "the player logged out before the teleport ran");
             }
         });
+    }
+
+    /**
+     * Takes the player off any vehicle and out of bed, which Folia's teleport refuses, and moves them. A teleport
+     * that is refused, cancelled or fails is logged.
+     */
+    private void move(Player player, PendingTeleport pending) {
+        if (player.isInsideVehicle()) {
+            player.leaveVehicle();
+        }
+        if (player.isSleeping()) {
+            player.wakeup(false);
+        }
+        if (player.isInsideVehicle()) {
+            warn(pending.source(), "teleport", pending.payload(), "the player could not leave their vehicle");
+            return;
+        }
+        player.teleportAsync(pending.target(), PlayerTeleportEvent.TeleportCause.PLUGIN)
+            .whenComplete((moved, error) -> {
+                if (error != null) {
+                    warn(pending.source(), "teleport", pending.payload(),
+                        "the teleport failed (" + reason(error) + ")");
+                } else if (!Boolean.TRUE.equals(moved)) {
+                    warn(pending.source(), "teleport", pending.payload(), "the teleport was refused or cancelled");
+                }
+            });
     }
 
     private static Location location(LocationSpec spec, Player player) {
@@ -214,8 +262,15 @@ public final class RewardExecutor {
             spec.pitch() != null ? spec.pitch() : current.getPitch());
     }
 
+    /** The loaded world named {@code name}, by its Bukkit name or, when it holds a colon, by its key. */
     private static World loadedWorld(String name) {
-        World world = Bukkit.getWorld(name);
+        World world;
+        if (name.indexOf(':') >= 0) {
+            NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
+            world = key == null ? null : Bukkit.getWorld(key);
+        } else {
+            world = Bukkit.getWorld(name);
+        }
         if (world == null) {
             throw new IllegalArgumentException("world '" + name + "' is not loaded");
         }

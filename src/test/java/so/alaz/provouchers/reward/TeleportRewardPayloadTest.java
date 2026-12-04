@@ -90,4 +90,35 @@ class TeleportRewardPayloadTest {
         assertThatThrownBy(() -> new LocationSpec(" ", 0, 0, 0, null, null))
             .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void replacesThePlaceholdersOfEachPartOnItsOwn() {
+        TeleportRewardPayload coordinates = TeleportRewardPayload.parse("%arg% %random:1-9% 64 0")
+            .withPlaceholders(raw -> raw.equals("%arg%") ? "world_nether" : "5");
+        assertThat(coordinates).isEqualTo(new TeleportRewardPayload(Kind.COORDINATES, "world_nether",
+            List.of("5", "64", "0")));
+        assertThat(coordinates.location()).isEqualTo(new LocationSpec("world_nether", 5, 64, 0, null, null));
+
+        assertThat(TeleportRewardPayload.parse("@%arg%").withPlaceholders(raw -> "Arena"))
+            .isEqualTo(new TeleportRewardPayload(Kind.NAMED, "arena", List.of()));
+        assertThat(TeleportRewardPayload.parse("spawn %arg%").withPlaceholders(raw -> "world_the_end"))
+            .isEqualTo(new TeleportRewardPayload(Kind.SPAWN, "world_the_end", List.of()));
+        TeleportRewardPayload literal = TeleportRewardPayload.parse("world 1 2 3");
+        assertThat(literal.withPlaceholders(raw -> {
+            throw new AssertionError("a part without a placeholder was replaced: " + raw);
+        })).isEqualTo(literal);
+    }
+
+    @Test
+    void aReplacedPartThatIsEmptyOrHoldsWhitespaceFailsInsteadOfChangingTheForm() {
+        assertThatThrownBy(() -> TeleportRewardPayload.parse("%arg% 0 100 0")
+            .withPlaceholders(raw -> "world 25000 90"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("'%arg%' became 'world 25000 90', which is not one word");
+        assertThatThrownBy(() -> TeleportRewardPayload.parse("spawn %arg%").withPlaceholders(raw -> ""))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("'%arg%' became '', which is not one word");
+        assertThatThrownBy(() -> TeleportRewardPayload.parse("world %arg% 64 0").withPlaceholders(raw -> "1\t2"))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
 }

@@ -405,6 +405,15 @@ class VoucherParserTest {
             """), "bad"))
             .isInstanceOf(VoucherParseException.class)
             .hasMessageContaining("locations must be a map");
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            locations:
+              home: "%player%_home 0 64 0"
+            """), "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessage("'bad': location 'home': the world cannot hold a placeholder here; placeholders work in the"
+                + " teleport line, such as teleport: %arg% 0 64 0");
     }
 
     @Test

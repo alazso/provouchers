@@ -141,13 +141,17 @@ All notable changes to ProVouchers are documented here. This project follows
 - A `teleport` reward (alias `tp`) that sends the player to coordinates,
   `teleport: world 100.5 64 -200.5`, optionally followed by a yaw and pitch, to a place named
   in the file's new `locations:` map, `teleport: @arena`, or to a world's spawn point,
-  `teleport: spawn` or `teleport: spawn world_nether`. Coordinates, world names and location
-  names may hold placeholders such as `%arg%`. The teleport runs after the other rewards of
-  the redeem, and a redeem teleports at most once: a file whose rewards could teleport twice
-  fails at `/voucher reload`. Rewards the server runs on a later tick (`command:`,
-  `broadcast:`, `player-command:`, `group:`, `permission:` and `item: @name`) are not ordered
-  against it. A world that is not loaded, a height outside the world and a teleport that
-  another plugin cancels are logged, and the voucher is used up all the same. A `warp:` line
+  `teleport: spawn` or `teleport: spawn world_nether`. A world is named as Bukkit names it or
+  by its key, such as `minecraft:the_nether`. In the teleport line, the world, the location
+  name and each number may hold a placeholder such as `%arg%`, and each is replaced on its own,
+  so a value with a space or an empty value fails the teleport; the `locations:` map takes no
+  placeholders. The player moves on the tick after the redeem, after every other reward that
+  acts at once and after `player-command:` lines; `command:`, `broadcast:`, `item: @name`,
+  `group:` and `permission:` lines are not ordered against it. A player on a vehicle or in a
+  bed is taken off it first. A redeem teleports at most once: a file whose rewards could
+  teleport twice fails at `/voucher reload`, and opening several copies at once moves the
+  player once. A world that is not loaded, a height outside the world and a teleport that is
+  refused or cancelled are logged, and the voucher is used up all the same. A `warp:` line
   fails at load with a hint to run the warp plugin's command instead, such as
   `command: warp <name> %player%`.
 

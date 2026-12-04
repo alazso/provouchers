@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
  * teleport runs, since a world can be loaded after the voucher files or unloaded later. A missing yaw or pitch
  * keeps the player's own.
  *
- * @param world the world's name
+ * @param world the world's Bukkit name, such as {@code world_nether}, or its key, such as
+ *     {@code minecraft:the_nether}
  * @param x the x coordinate
  * @param y the y coordinate
  * @param z the z coordinate

@@ -336,8 +336,13 @@ public final class VoucherParser {
         for (String name : locations.getKeys(false)) {
             try {
                 ConfigurationSection entry = locations.getConfigurationSection(name);
-                result.put(name.toLowerCase(Locale.ROOT), entry != null
-                    ? locationSection(entry) : LocationSpec.parse(locations.getString(name, "")));
+                LocationSpec location = entry != null
+                    ? locationSection(entry) : LocationSpec.parse(locations.getString(name, ""));
+                if (location.world().indexOf('%') >= 0 || location.world().indexOf('{') >= 0) {
+                    throw new IllegalArgumentException("the world cannot hold a placeholder here; placeholders work"
+                        + " in the teleport line, such as teleport: %arg% 0 64 0");
+                }
+                result.put(name.toLowerCase(Locale.ROOT), location);
             } catch (IllegalArgumentException ex) {
                 throw new VoucherParseException("'" + id + "': location '" + name + "': " + ex.getMessage());
             }
