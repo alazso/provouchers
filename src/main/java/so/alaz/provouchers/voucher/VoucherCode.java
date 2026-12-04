@@ -10,6 +10,7 @@ import so.alaz.provouchers.reward.WebhookSpec;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * An immutable, typeable redemption code. Codes share the reward and condition
@@ -50,6 +51,12 @@ public record VoucherCode(
     Map<String, LocationSpec> locations
 ) implements so.alaz.provouchers.api.VoucherCode {
 
+    /**
+     * The codes {@code /voucher redeem} can read: one or more ASCII letters, digits and {@code _ . + -}, the
+     * characters a Brigadier word accepts.
+     */
+    public static final Pattern TYPEABLE = Pattern.compile("[A-Za-z0-9_.+-]+");
+
     public VoucherCode {
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException("Code must not be blank");
@@ -68,6 +75,12 @@ public record VoucherCode(
     /** The named entries this file's reward lines refer to with {@code @name}. */
     public RewardRefs refs() {
         return new RewardRefs(definedItems, discordWebhooks, locations);
+    }
+
+    /** A copy of this code under the literal {@code otherCode}, with every other setting the same. */
+    public VoucherCode withCode(String otherCode) {
+        return new VoucherCode(otherCode, caseSensitive, maxUses, usesPerPlayer, expiry, activeFrom, conditionMaps,
+            rewards, randomRewards, definedItems, hasArgument, enabled, effects, discordWebhooks, locations);
     }
 
     /** The lookup key for this code: itself, or its lower-cased form when case-insensitive. */

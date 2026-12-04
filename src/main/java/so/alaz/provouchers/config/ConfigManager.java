@@ -17,18 +17,24 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 
 /**
  * Loads voucher and code definitions from the plugin data folder into a
  * {@link VoucherRegistry}. Each {@code vouchers/*.yml} file is one voucher and
- * each {@code codes/*.yml} file is one code. A file that fails validation is
- * reported and skipped; the other files still load. Files load sorted by name in character-code
- * order (every uppercase letter before every lowercase one), so when two files define the same
- * voucher id or code, the one whose name sorts last is kept.
+ * each {@code codes/*.yml} file is one code, or with a {@code codes:} list a pool of codes. A file that fails
+ * validation is reported and skipped; the other files still load. Files load sorted by name in character-code
+ * order (every uppercase letter before every lowercase one), so when two files define the same voucher id or code,
+ * the one whose name sorts last is kept, and a code defined twice is reported.
  */
 public final class ConfigManager {
 
@@ -72,32 +78,76 @@ public final class ConfigManager {
 
     /**
      * Reloads a single voucher and/or code file by its id (the file name without extension),
-     * leaving every other loaded entry in place. An id that starts with a dot names no file, as
-     * {@link #reload()} skips such files. A file that fails to parse is reported, and
-     * its previously loaded entry stays registered.
+     * leaving every other loaded entry in place. The id matches a file name exactly, or else ignoring case. An id
+     * that starts with a dot names no file, as {@link #reload()} skips such files. A file that fails to parse is
+     * reported, and its previously loaded entry stays registered. A code file that loads drops the codes it no
+     * longer lists, and a loaded code file that no longer exists drops all of its codes.
      *
-     * @return the per-file errors, or {@code null} when no voucher or code file by that id exists
+     * @return the per-file errors, or {@code null} when no voucher or code file by that id exists or is loaded
      */
     @Nullable
     public List<String> reloadOne(String id) {
+        return reload(id, true);
+    }
+
+    /**
+     * {@link #reloadOne} for the code file {@code codes/<id>.yml} alone.
+     *
+     * @return the file's errors, or {@code null} when no code file by that id exists or is loaded
+     */
+    @Nullable
+    public List<String> reloadCodeFile(String id) {
+        return reload(id, false);
+    }
+
+    private @Nullable List<String> reload(String id, boolean vouchers) {
         if (id.startsWith(".")) {
             return null;
         }
-        File voucherFile = new File(new File(dataFolder, "vouchers"), id + ".yml");
-        File codeFile = new File(new File(dataFolder, "codes"), id + ".yml");
-        if (!voucherFile.isFile() && !codeFile.isFile()) {
-            return null;
-        }
         synchronized (loading) {
+            File voucherFile = vouchers ? find(new File(dataFolder, "vouchers"), id) : null;
+            File codeFile = find(new File(dataFolder, "codes"), id);
+            String loadedCodeFile = codeFile != null ? null : loadedCodeFile(id);
+            if (voucherFile == null && codeFile == null && loadedCodeFile == null) {
+                return null;
+            }
             List<String> errors = new ArrayList<>();
-            if (voucherFile.isFile()) {
+            if (voucherFile != null) {
                 loadVoucherFile(voucherFile, errors, registry);
             }
-            if (codeFile.isFile()) {
+            if (codeFile != null) {
                 loadCodeFile(codeFile, errors, registry);
+            } else if (loadedCodeFile != null) {
+                registry.removeCodeFile(loadedCodeFile);
             }
             return errors;
         }
+    }
+
+    /** The file in {@code folder} named {@code id} exactly, or else ignoring case, or {@code null}. */
+    private static @Nullable File find(File folder, String id) {
+        File other = null;
+        for (File file : ConfigFile.yamlFiles(folder)) {
+            if (!file.isFile()) {
+                continue;
+            }
+            String name = stripExtension(file.getName());
+            if (name.equals(id)) {
+                return file;
+            }
+            if (other == null && name.equalsIgnoreCase(id)) {
+                other = file;
+            }
+        }
+        return other;
+    }
+
+    /** The id of the loaded code file named {@code id} exactly, or else ignoring case, or {@code null}. */
+    private @Nullable String loadedCodeFile(String id) {
+        if (registry.hasCodeFile(id)) {
+            return id;
+        }
+        return registry.codeFileIds().stream().filter(id::equalsIgnoreCase).findFirst().orElse(null);
     }
 
     private void loadVouchers(List<String> errors, VoucherRegistry into) {
@@ -140,17 +190,63 @@ public final class ConfigManager {
             return;
         }
         try {
-            VoucherCode code = VoucherParser.parseCode(yaml, id);
-            requireKnownConditions(code.conditionMaps());
-            requireKnownEffects(code.rewards(), code.randomRewards());
-            into.register(code);
-            warnCodePlaceholders(file.getName(), code, errors);
+            CodeFile codes = VoucherParser.parseCodes(yaml, id, yaml.isSet("codes") ? "" : text(file));
+            VoucherCode settings = codes.settings();
+            requireKnownConditions(settings.conditionMaps());
+            requireKnownEffects(settings.rewards(), settings.randomRewards());
+            warnSharedCodes(file.getName(), id, codes.codes(), into, errors);
+            into.replaceFileCodes(id, codes.codes(), codes.pool());
+            warnCodePlaceholders(file.getName(), settings, errors);
         } catch (VoucherParseException ex) {
             errors.add(file.getName() + ": " + ex.getMessage());
         } catch (RuntimeException ex) {
             errors.add(file.getName() + ": " + ex.getClass().getSimpleName() + " "
                 + ex.getMessage());
         }
+    }
+
+    /** The text of {@code file} as UTF-8, or an empty text when it cannot be read. */
+    private static String text(File file) {
+        try {
+            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException ex) {
+            return "";
+        }
+    }
+
+    /**
+     * Notes, without blocking the load, each other loaded code file that defines a code a player could type to
+     * reach one of {@code codes}, and which of the two answers once this file is loaded: this file's when both
+     * have the same key, or else the one that ignores case.
+     */
+    private static void warnSharedCodes(String fileName, String id, List<VoucherCode> codes, VoucherRegistry into,
+                                        List<String> errors) {
+        Map<String, VoucherCode> caseSensitive = null;
+        Map<List<String>, List<String>> shared = new TreeMap<>(Comparator.comparing(List::toString));
+        for (VoucherCode code : codes) {
+            VoucherCode other = into.findCode(code.code());
+            if (other == null && !code.caseSensitive()) {
+                if (caseSensitive == null) {
+                    caseSensitive = new HashMap<>();
+                    for (VoucherCode loaded : into.codes()) {
+                        if (loaded.caseSensitive()) {
+                            caseSensitive.putIfAbsent(loaded.code().toLowerCase(Locale.ROOT), loaded);
+                        }
+                    }
+                }
+                other = caseSensitive.get(code.key());
+            }
+            String owner = other == null ? null : into.codeFile(other.key());
+            if (owner == null || owner.equals(id)) {
+                continue;
+            }
+            String used = other.key().equals(code.key()) || !code.caseSensitive() ? fileName : owner + ".yml";
+            shared.computeIfAbsent(List.of(owner + ".yml", used), pair -> new ArrayList<>()).add(code.code());
+        }
+        shared.forEach((pair, list) -> errors.add(fileName + ": " + (list.size() == 1
+            ? "code '" + list.getFirst() + "' is"
+            : list.size() + " codes, such as '" + list.getFirst() + "', are")
+            + " also in " + pair.get(0) + "; the one in " + pair.get(1) + " is used"));
     }
 
     /**

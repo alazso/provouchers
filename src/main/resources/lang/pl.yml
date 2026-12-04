@@ -49,6 +49,22 @@ command:
     created: "{prefix}<green>Utworzono i wczytano <gold>{id}</gold> (<yellow>{file}</yellow>)."  # {id} {file}
     cancelled: "{prefix}<gray>Anulowano; niczego nie zapisano."
     failed: "{prefix}<red>Nie udało się przechwycić przedmiotu. Spróbuj ponownie."
+  gencodes:
+    success: "{prefix}<green>Utworzono kody (<yellow>{count}</yellow>) w <gold>{file}</gold>."  # {count} {file}
+    limits: "<gray>  Każdy kod można wykorzystać łącznie <yellow>{uses}</yellow> raz(y) i <yellow>{per-player}</yellow> raz(y) na gracza."  # {uses} {per-player}
+    limits-unlimited: "<gray>  Każdy kod można wykorzystać łącznie bez limitu i <yellow>{per-player}</yellow> raz(y) na gracza."  # {per-player}
+    code-line: "<gray>  - <click:copy_to_clipboard:'{code}'><hover:show_text:'<gray>Kliknij, aby skopiować'><yellow>{code}</yellow></hover></click>"  # {code}
+    more: "<gray>  ...i jeszcze <yellow>{count}</yellow> w <gold>{file}</gold>."  # {count} {file}
+    export: "{prefix}<gray>Wszystkie kody, po jednym w wierszu: <gold>{file}</gold>"  # {file}
+    export-failed: "{prefix}<yellow>Nie udało się zapisać pliku eksportu ({problem}). Kody są w <gold>{file}</gold>."  # {problem} {file}
+    disabled-note: "{prefix}<yellow>Kody są wyłączone. Sprawdź nagrody, ustaw enabled: true w <gold>{file}</gold>, a następnie wpisz <white>/voucher reload {id}</white>."  # {file} {id}
+    template-redeemable: "{prefix}<yellow><gold>{file}</gold> ma własny kod, który gracze nadal mogą wykorzystać. Wpisz tam codes: [] zamiast code:, aby używać go tylko jako szablonu."  # {file}
+    bad-id: "{prefix}<red><gold>{id}</gold> nie jest poprawną nazwą pliku (litery, cyfry, - i _)."  # {id}
+    exists: "{prefix}<red>Plik kodów o nazwie <gold>{id}</gold> już istnieje."  # {id}
+    unknown-template: "{prefix}<red>Nie wczytano pliku kodów o nazwie <gold>{id}</gold>."  # {id}
+    bad-template: "{prefix}<red>Nie można użyć szablonu: <gray>{problem}"  # {problem}
+    busy: "{prefix}<red>Trwa tworzenie innej partii kodów. Spróbuj ponownie za chwilę."
+    failed: "{prefix}<red>Nie utworzono żadnych kodów: <gray>{problem}"  # {problem}
   import:
     not-found: "{prefix}<red>Nieznane źródło importu lub nie znaleziono jego folderu danych."
     summary: "{prefix}<green>Zaimportowano: <yellow>{imported}</yellow>, pominięto: <yellow>{skipped}</yellow>."  # {imported} {skipped}
@@ -69,6 +85,7 @@ command:
       reload: "Przeładuj wszystko lub jeden plik po id"
       resetuses: "Zresetuj zapisane użycia vouchera lub kodu"
       fromhand: "Przechwyć trzymany przedmiot jako nowy voucher"
+      gencodes: "Wygeneruj unikalne kody w nowym pliku kodów"
       import: "Importuj vouchery z CrazyVouchers"
       doctor: "Pokaż raport diagnostyczny"
       help: "Pokaż to menu pomocy"

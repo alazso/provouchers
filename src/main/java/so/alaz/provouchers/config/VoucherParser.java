@@ -31,16 +31,22 @@ import so.alaz.provouchers.voucher.VoucherItem;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Turns a parsed YAML section into a {@link Voucher} or {@link VoucherCode}, validating
  * eagerly. Every failure throws a {@link VoucherParseException} naming the key at fault.
  */
 public final class VoucherParser {
+
+    /** A top-level {@code codes} key at the start of a line, optionally quoted, after an optional byte order mark. */
+    private static final Pattern CODES_KEY =
+        Pattern.compile("^﻿?(?:codes|\"codes\"|'codes')[ \\t]*:(?:[ \\t]|$)", Pattern.MULTILINE);
 
     private VoucherParser() {
     }
@@ -173,9 +179,114 @@ public final class VoucherParser {
             throw new VoucherParseException("code '" + id + "': code must not be blank");
         }
         // The use-counter column holds 64 characters, and every code counts its uses under the code itself.
-        if (code.codePointCount(0, code.length()) > 64) {
+        if (code.codePointCount(0, code.length()) > CodeGeneration.MAX_CODE_LENGTH) {
             throw new VoucherParseException("code '" + id + "': a code can be at most 64 characters long");
         }
+        return parseCodeSettings(section, code);
+    }
+
+    /** {@link #parseCodes(ConfigurationSection, String, String)} for a file whose text is not at hand. */
+    public static CodeFile parseCodes(ConfigurationSection section, String id) {
+        return parseCodes(section, id, "");
+    }
+
+    /**
+     * Parses a code file with id {@code id}. Without a {@code codes:} key the file defines one code, as
+     * {@link #parseCode} reads it. With a {@code codes:} list it is a pool: every entry is a code with the file's
+     * other settings, and the file id names no code. An empty list defines no code, and so does a {@code codes:}
+     * key with no value, which YAML loads as absent and only {@code fileText} still shows. The {@code generate:}
+     * block is checked in both forms.
+     *
+     * @param fileText the file's text, read for a top-level {@code codes:} key with no value
+     */
+    public static CodeFile parseCodes(ConfigurationSection section, String id, String fileText) {
+        CodeGeneration generation = parseGeneration(section, id);
+        if (!section.isSet("codes") && !CODES_KEY.matcher(fileText).find()) {
+            VoucherCode code = parseCode(section, id);
+            return new CodeFile(code, List.of(code), false, generation);
+        }
+        if (section.isSet("code")) {
+            throw new VoucherParseException("code '" + id + "': set code or codes, not both");
+        }
+        if (section.isSet("codes") && !section.isList("codes")) {
+            throw new VoucherParseException("code '" + id + "': codes must be a list, such as"
+                + " codes: [SPRING-7KQ2M9XAPF], or codes: [] for a template");
+        }
+        VoucherCode settings = parseCodeSettings(section, id);
+        List<?> listed = section.isSet("codes") ? section.getList("codes", List.of()) : List.of();
+        Map<String, Integer> positions = new HashMap<>();
+        List<VoucherCode> codes = new ArrayList<>(listed.size());
+        for (int i = 0; i < listed.size(); i++) {
+            int position = i + 1;
+            if (!(listed.get(i) instanceof String text)) {
+                throw new VoucherParseException("code '" + id + "': codes entry " + position + " is "
+                    + (listed.get(i) == null ? "empty" : "not text; write it in quotes"));
+            }
+            if (text.isBlank()) {
+                throw new VoucherParseException("code '" + id + "': codes entry " + position + " is blank");
+            }
+            if (text.codePointCount(0, text.length()) > CodeGeneration.MAX_CODE_LENGTH) {
+                throw new VoucherParseException("code '" + id + "': codes entry " + position
+                    + " is longer than 64 characters");
+            }
+            if (!VoucherCode.TYPEABLE.matcher(text).matches()) {
+                throw new VoucherParseException("code '" + id + "': codes entry " + position + ", '" + text
+                    + "', holds a character other than ASCII letters, digits and _ . + -, so /voucher redeem"
+                    + " cannot read it");
+            }
+            VoucherCode code = settings.withCode(text);
+            Integer earlier = positions.putIfAbsent(code.key(), position);
+            if (earlier != null) {
+                throw new VoucherParseException("code '" + id + "': codes entries " + earlier + " and " + position
+                    + " are the same code, '" + text + "'");
+            }
+            codes.add(code);
+        }
+        return new CodeFile(settings, codes, true, generation);
+    }
+
+    /** The {@code generate:} block of a code file, or {@link CodeGeneration#DEFAULT} when it has none. */
+    public static CodeGeneration parseGeneration(ConfigurationSection section, String id) {
+        if (!section.isSet("generate")) {
+            return CodeGeneration.DEFAULT;
+        }
+        ConfigurationSection generate = section.getConfigurationSection("generate");
+        if (generate == null) {
+            throw new VoucherParseException("code '" + id + "': generate must be a section with prefix and length");
+        }
+        String prefix = "";
+        if (generate.isSet("prefix")) {
+            if (!generate.isString("prefix")) {
+                throw new VoucherParseException("code '" + id + "': generate.prefix must be text; write it in quotes");
+            }
+            prefix = generate.getString("prefix", "");
+            if (!prefix.isEmpty() && !VoucherCode.TYPEABLE.matcher(prefix).matches()) {
+                throw new VoucherParseException("code '" + id + "': generate.prefix '" + prefix + "' holds a character"
+                    + " other than ASCII letters, digits and _ . + -");
+            }
+        }
+        int room = CodeGeneration.MAX_CODE_LENGTH - prefix.length();
+        if (room < CodeGeneration.MIN_LENGTH) {
+            throw new VoucherParseException("code '" + id + "': generate.prefix is " + prefix.length()
+                + " characters long, which leaves fewer than " + CodeGeneration.MIN_LENGTH
+                + " for the random part of a code of at most 64");
+        }
+        int length = CodeGeneration.DEFAULT_LENGTH;
+        if (generate.isSet("length")) {
+            if (!generate.isInt("length")) {
+                throw new VoucherParseException("code '" + id + "': generate.length must be a whole number");
+            }
+            length = generate.getInt("length");
+        }
+        if (length < CodeGeneration.MIN_LENGTH || length > room) {
+            throw new VoucherParseException("code '" + id + "': generate.length must be between "
+                + CodeGeneration.MIN_LENGTH + " and " + room + ", was " + length);
+        }
+        return new CodeGeneration(prefix, length);
+    }
+
+    /** Parses every setting of a code file but the code itself, which is {@code code}. */
+    private static VoucherCode parseCodeSettings(ConfigurationSection section, String code) {
         int usesPerPlayer = section.getInt("uses-per-player", 1);
         if (usesPerPlayer < 1) {
             throw new VoucherParseException("code '" + code + "': uses-per-player must be at least 1");

@@ -37,6 +37,9 @@ All notable changes to ProVouchers are documented here. This project follows
   TLS.
 
 ### Fixed
+- `/voucher reload <id>` of a code file whose `code:` changed left the old code redeemable
+  until the next full reload. The old code is now dropped, and so is the code of a code file
+  that was deleted. The id now also matches a file name written in another case.
 - A line under `rewards:` written without quotes, such as `- heal: full`, is read by YAML
   as a mapping and was skipped without a word, so the voucher or code loaded without that
   reward. It now fails the file at `/voucher reload` with the fix to make, as the same
@@ -171,6 +174,21 @@ All notable changes to ProVouchers are documented here. This project follows
   options such as `provouchers?useSSL=false` cannot override the mode. The web editor refuses
   such values too. An existing `config.yml` does not get the key; add it to choose another
   mode. `/voucher doctor` shows the mode next to the backend.
+- `/voucher gencodes <batch> <amount> [template]` makes up to 10,000 random codes into the
+  new code file `codes/<batch>.yml` and loads it. The file copies the settings of the
+  template, another code file, and the comments on its keys, and lists the codes under
+  `codes:`. Each code has its own use count, so `max-uses` and `uses-per-player` apply to
+  each code. Without a template the file is disabled, with one use per code and a reward to
+  replace. Chat shows the first 10 codes, which copy on click, and
+  `exports/<batch>-<time>.txt` holds every code, one per line, for a store or a giveaway.
+  Neither file ever replaces one that exists. A code is 10 letters and digits without 0, O,
+  1, I and L, none equal to a loaded code ignoring case; a `generate:` block in the template
+  sets a `prefix` and a `length` of 8 or more. The permission is `provouchers.gencodes`.
+- A code file can list many codes under `codes:` instead of one `code:`, each with the
+  file's settings. `codes: []`, or `codes:` with nothing under it, lists none, which keeps
+  the file as a template. A code defined by two files is reported at `/voucher reload`,
+  naming both files and the one used. When the file whose code is used stops listing it,
+  the other file's code takes over.
 
 ## [1.6.0] - 2026-10-28
 

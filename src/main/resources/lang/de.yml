@@ -49,6 +49,22 @@ command:
     created: "{prefix}<green><gold>{id}</gold> erstellt und geladen (<yellow>{file}</yellow>)."  # {id} {file}
     cancelled: "{prefix}<gray>Abgebrochen; nichts wurde gespeichert."
     failed: "{prefix}<red>Das Item konnte nicht erfasst werden. Bitte versuche es erneut."
+  gencodes:
+    success: "{prefix}<green><yellow>{count}</yellow> Code(s) in <gold>{file}</gold> erzeugt."  # {count} {file}
+    limits: "<gray>  Jeder Code kann insgesamt <yellow>{uses}</yellow>-mal und <yellow>{per-player}</yellow>-mal pro Spieler eingelöst werden."  # {uses} {per-player}
+    limits-unlimited: "<gray>  Jeder Code kann insgesamt beliebig oft und <yellow>{per-player}</yellow>-mal pro Spieler eingelöst werden."  # {per-player}
+    code-line: "<gray>  - <click:copy_to_clipboard:'{code}'><hover:show_text:'<gray>Klicken zum Kopieren'><yellow>{code}</yellow></hover></click>"  # {code}
+    more: "<gray>  ...und <yellow>{count}</yellow> weitere in <gold>{file}</gold>."  # {count} {file}
+    export: "{prefix}<gray>Alle Codes, einer pro Zeile: <gold>{file}</gold>"  # {file}
+    export-failed: "{prefix}<yellow>Die Exportdatei konnte nicht geschrieben werden ({problem}). Die Codes stehen in <gold>{file}</gold>."  # {problem} {file}
+    disabled-note: "{prefix}<yellow>Die Codes sind deaktiviert. Prüfe die Belohnungen, setze enabled: true in <gold>{file}</gold> und führe dann <white>/voucher reload {id}</white> aus."  # {file} {id}
+    template-redeemable: "{prefix}<yellow><gold>{file}</gold> hat einen eigenen Code, den Spieler weiterhin einlösen können. Schreibe dort codes: [] statt code:, um die Datei nur als Vorlage zu nutzen."  # {file}
+    bad-id: "{prefix}<red><gold>{id}</gold> ist kein gültiger Dateiname (Buchstaben, Zahlen, - und _)."  # {id}
+    exists: "{prefix}<red>Eine Code-Datei namens <gold>{id}</gold> existiert bereits."  # {id}
+    unknown-template: "{prefix}<red>Keine Code-Datei namens <gold>{id}</gold> ist geladen."  # {id}
+    bad-template: "{prefix}<red>Die Vorlage kann nicht verwendet werden: <gray>{problem}"  # {problem}
+    busy: "{prefix}<red>Es werden gerade andere Codes erzeugt. Versuche es gleich noch einmal."
+    failed: "{prefix}<red>Es wurden keine Codes erzeugt: <gray>{problem}"  # {problem}
   import:
     not-found: "{prefix}<red>Unbekannte Importquelle oder deren Datenordner wurde nicht gefunden."
     summary: "{prefix}<green><yellow>{imported}</yellow> importiert, <yellow>{skipped}</yellow> übersprungen."  # {imported} {skipped}
@@ -69,6 +85,7 @@ command:
       reload: "Alles oder eine Datei (per Id) neu laden"
       resetuses: "Erfasste Nutzungen eines Gutscheins oder Codes zurücksetzen"
       fromhand: "Das gehaltene Item als neuen Gutschein erfassen"
+      gencodes: "Eindeutige Codes in einer neuen Code-Datei erzeugen"
       import: "Gutscheine aus CrazyVouchers importieren"
       doctor: "Einen Diagnosebericht anzeigen"
       help: "Dieses Hilfemenü anzeigen"

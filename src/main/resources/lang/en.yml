@@ -57,6 +57,22 @@ command:
     created: "{prefix}<green>Created and loaded <gold>{id}</gold> (<yellow>{file}</yellow>)."  # {id} {file}
     cancelled: "{prefix}<gray>Cancelled; nothing was written."
     failed: "{prefix}<red>Could not capture that item. Please try again."
+  gencodes:
+    success: "{prefix}<green>Made <yellow>{count}</yellow> code(s) in <gold>{file}</gold>."  # {count} {file}
+    limits: "<gray>  Each code can be redeemed <yellow>{uses}</yellow> time(s) in all and <yellow>{per-player}</yellow> time(s) per player."  # {uses} {per-player}
+    limits-unlimited: "<gray>  Each code can be redeemed any number of times in all and <yellow>{per-player}</yellow> time(s) per player."  # {per-player}
+    code-line: "<gray>  - <click:copy_to_clipboard:'{code}'><hover:show_text:'<gray>Click to copy'><yellow>{code}</yellow></hover></click>"  # {code}
+    more: "<gray>  ...and <yellow>{count}</yellow> more in <gold>{file}</gold>."  # {count} {file}
+    export: "{prefix}<gray>Every code, one per line: <gold>{file}</gold>"  # {file}
+    export-failed: "{prefix}<yellow>The export file could not be written ({problem}). The codes are in <gold>{file}</gold>."  # {problem} {file}
+    disabled-note: "{prefix}<yellow>The codes are disabled. Check the rewards, set enabled: true in <gold>{file}</gold>, then run <white>/voucher reload {id}</white>."  # {file} {id}
+    template-redeemable: "{prefix}<yellow><gold>{file}</gold> has a code of its own, which players can still redeem. Write codes: [] there instead of code: to keep it as a template only."  # {file}
+    bad-id: "{prefix}<red><gold>{id}</gold> is not a valid file name (letters, numbers, - and _)."  # {id}
+    exists: "{prefix}<red>A code file named <gold>{id}</gold> already exists."  # {id}
+    unknown-template: "{prefix}<red>No code file named <gold>{id}</gold> is loaded."  # {id}
+    bad-template: "{prefix}<red>The template cannot be used: <gray>{problem}"  # {problem}
+    busy: "{prefix}<red>Another batch of codes is being made. Try again in a moment."
+    failed: "{prefix}<red>No codes were made: <gray>{problem}"  # {problem}
   import:
     not-found: "{prefix}<red>Unknown import source, or its data folder was not found."
     summary: "{prefix}<green>Imported <yellow>{imported}</yellow>, skipped <yellow>{skipped}</yellow>."  # {imported} {skipped}
@@ -77,6 +93,7 @@ command:
       reload: "Reload all, or one file by id, from disk"
       resetuses: "Reset recorded uses for a voucher or code"
       fromhand: "Capture the held item as a new voucher"
+      gencodes: "Generate unique codes into a new code file"
       import: "Import vouchers from CrazyVouchers"
       doctor: "Show a diagnostic health report"
       help: "Show this help menu"

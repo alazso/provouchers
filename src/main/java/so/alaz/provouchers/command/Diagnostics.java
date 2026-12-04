@@ -63,7 +63,7 @@ public final class Diagnostics {
         lines.add("<gray>Storage: <white>" + backend.get()
             + (storage.isReady() ? " <green>(connected)" : " <red>(unavailable)"));
         lines.add("<gray>Content: <white>" + registry.voucherCount() + " vouchers<gray>, <white>"
-            + registry.codeCount() + " codes");
+            + registry.codeCount() + " codes<gray> in <white>" + registry.codeFileCount() + " code files");
         lines.add("<gray>Economy: " + providerName(hooks.get(EconomyHook.class)));
         lines.add("<gray>Permissions: " + providerName(hooks.get(PermissionHook.class)));
         lines.add("<gray>Items: " + itemProviders());

@@ -49,6 +49,22 @@ command:
     created: "{prefix}<green><gold>{id}</gold> creado y cargado (<yellow>{file}</yellow>)."  # {id} {file}
     cancelled: "{prefix}<gray>Cancelado; no se escribió nada."
     failed: "{prefix}<red>No se pudo capturar el objeto. Inténtalo de nuevo."
+  gencodes:
+    success: "{prefix}<green>Se crearon <yellow>{count}</yellow> código(s) en <gold>{file}</gold>."  # {count} {file}
+    limits: "<gray>  Cada código se puede canjear <yellow>{uses}</yellow> vez/veces en total y <yellow>{per-player}</yellow> vez/veces por jugador."  # {uses} {per-player}
+    limits-unlimited: "<gray>  Cada código se puede canjear sin límite en total y <yellow>{per-player}</yellow> vez/veces por jugador."  # {per-player}
+    code-line: "<gray>  - <click:copy_to_clipboard:'{code}'><hover:show_text:'<gray>Haz clic para copiar'><yellow>{code}</yellow></hover></click>"  # {code}
+    more: "<gray>  ...y <yellow>{count}</yellow> más en <gold>{file}</gold>."  # {count} {file}
+    export: "{prefix}<gray>Todos los códigos, uno por línea: <gold>{file}</gold>"  # {file}
+    export-failed: "{prefix}<yellow>No se pudo escribir el archivo de exportación ({problem}). Los códigos están en <gold>{file}</gold>."  # {problem} {file}
+    disabled-note: "{prefix}<yellow>Los códigos están desactivados. Revisa las recompensas, pon enabled: true en <gold>{file}</gold> y luego ejecuta <white>/voucher reload {id}</white>."  # {file} {id}
+    template-redeemable: "{prefix}<yellow><gold>{file}</gold> tiene un código propio que los jugadores aún pueden canjear. Escribe codes: [] allí en lugar de code: para usarlo solo como plantilla."  # {file}
+    bad-id: "{prefix}<red><gold>{id}</gold> no es un nombre de archivo válido (letras, números, - y _)."  # {id}
+    exists: "{prefix}<red>Ya existe un archivo de códigos llamado <gold>{id}</gold>."  # {id}
+    unknown-template: "{prefix}<red>No hay ningún archivo de códigos cargado llamado <gold>{id}</gold>."  # {id}
+    bad-template: "{prefix}<red>No se puede usar la plantilla: <gray>{problem}"  # {problem}
+    busy: "{prefix}<red>Ya se está creando otro lote de códigos. Inténtalo de nuevo en un momento."
+    failed: "{prefix}<red>No se creó ningún código: <gray>{problem}"  # {problem}
   import:
     not-found: "{prefix}<red>Fuente de importación desconocida, o no se encontró su carpeta de datos."
     summary: "{prefix}<green>Se importaron <yellow>{imported}</yellow>, se omitieron <yellow>{skipped}</yellow>."  # {imported} {skipped}
@@ -69,6 +85,7 @@ command:
       reload: "Recargar todo, o un solo archivo por id"
       resetuses: "Restablecer los usos registrados de un vale o código"
       fromhand: "Capturar el objeto en mano como nuevo vale"
+      gencodes: "Generar códigos únicos en un nuevo archivo de códigos"
       import: "Importar vales desde CrazyVouchers"
       doctor: "Mostrar un informe de diagnóstico"
       help: "Mostrar este menú de ayuda"
