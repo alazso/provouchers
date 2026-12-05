@@ -126,7 +126,10 @@ public final class VoucherMetrics {
             MetricChart.counter("bundle_gives", counters::bundleGives),
             // Redeem limits
             MetricChart.bool("uses_rate_limit", () -> RedeemLimits.from(config.get(), ignored -> { }).rateLimit()),
-            MetricChart.counter("rate_limited", counters::rateLimited));
+            MetricChart.bool("uses_code_guessing_limit",
+                () -> RedeemLimits.from(config.get(), ignored -> { }).codeGuessing()),
+            MetricChart.counter("rate_limited", counters::rateLimited),
+            MetricChart.counter("code_limits_reached", counters::codeLimitsReached));
     }
 
     private static List<String> activeIntegrations() {

@@ -576,8 +576,8 @@ public final class VoucherCommand {
             return;
         }
         String arg = hasArg ? StringArgumentType.getString(ctx, "arg") : null;
-        // Only the player's own command counts toward the rate limit: not the console, a command block, another
-        // sender's execute as, or a player-command: reward line.
+        // Only the player's own command counts toward the rate limit and the unknown-code limit: not the console, a
+        // command block, another sender's execute as, or a player-command: reward line.
         boolean selfSent = source.getSender() instanceof Player sender
             && sender.getUniqueId().equals(player.getUniqueId())
             && !RewardCommands.running();
