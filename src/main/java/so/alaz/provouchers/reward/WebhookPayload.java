@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -24,6 +25,20 @@ public final class WebhookPayload {
     /** Resolves every string in {@code template} via {@code resolve}, then serializes to a JSON object. */
     public static String render(Map<String, Object> template, UnaryOperator<String> resolve) {
         return GSON.toJson(resolveValue(template, resolve));
+    }
+
+    /** Whether any string value in {@code template}, at any depth, passes {@code test}. Keys are not tested. */
+    public static boolean anyString(Object template, Predicate<String> test) {
+        if (template instanceof String string) {
+            return test.test(string);
+        }
+        if (template instanceof Map<?, ?> map) {
+            return map.values().stream().anyMatch(child -> anyString(child, test));
+        }
+        if (template instanceof List<?> list) {
+            return list.stream().anyMatch(item -> anyString(item, test));
+        }
+        return false;
     }
 
     private static Object resolveValue(Object value, UnaryOperator<String> resolve) {

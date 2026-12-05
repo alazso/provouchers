@@ -14,6 +14,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class WebhookPayloadTest {
 
     @Test
+    void anyStringTestsEveryStringValueAtAnyDepthButNotKeys() {
+        Map<String, Object> template = Map.of("username", "Bot", "embeds",
+            List.of(Map.of("fields", List.of(Map.of("value", "by %arg%")))), "color", 5);
+
+        assertThat(WebhookPayload.anyString(template, value -> value.contains("%arg%"))).isTrue();
+        assertThat(WebhookPayload.anyString(template, value -> value.equals("embeds"))).isFalse();
+        assertThat(WebhookPayload.anyString(Map.of("%arg%", 1), value -> value.contains("%arg%"))).isFalse();
+    }
+
+    @Test
     void resolvesStringsAndPreservesStructureAndTypes() {
         Map<String, Object> embed = new LinkedHashMap<>();
         embed.put("title", "Rare!");
