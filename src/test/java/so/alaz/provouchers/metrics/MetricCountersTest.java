@@ -107,4 +107,19 @@ class MetricCountersTest {
         assertThat(counters.rateLimited()).isEqualTo(2);
         assertThat(counters.totalRedemptions()).isZero();
     }
+
+    @Test
+    void countsUnknownCodeLimitsReachedApartFromRedemptions() {
+        MetricCounters counters = new MetricCounters();
+        assertThat(counters.codeLimitsReached()).isZero();
+
+        counters.recordCodeLimitReached();
+        counters.recordCodeLimitReached();
+        counters.recordCodeLimitReached();
+
+        assertThat(counters.codeLimitsReached()).isEqualTo(3);
+        assertThat(counters.codeLimitsReached()).isEqualTo(3);
+        assertThat(counters.rateLimited()).isZero();
+        assertThat(counters.totalRedemptions()).isZero();
+    }
 }

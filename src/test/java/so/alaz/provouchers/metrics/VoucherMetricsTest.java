@@ -65,7 +65,9 @@ class VoucherMetricsTest {
             "loaded_bundles:NUMBER",
             "bundle_gives:COUNTER",
             "uses_rate_limit:BOOL",
-            "rate_limited:COUNTER");
+            "uses_code_guessing_limit:BOOL",
+            "rate_limited:COUNTER",
+            "code_limits_reached:COUNTER");
     }
 
     @Test
@@ -111,6 +113,41 @@ class VoucherMetricsTest {
         current[0] = scalar;
 
         assertThat(chart(configured, "uses_rate_limit").boolSupplier.get()).isFalse();
+    }
+
+    @Test
+    void readsTheUnknownCodeSwitchFromTheConfigurationInEffectAtEachPoll() {
+        YamlConfiguration[] current = {new YamlConfiguration()};
+        List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
+            () -> "sqlite", () -> "none", () -> current[0]);
+        assertThat(chart(configured, "uses_code_guessing_limit").boolSupplier.get()).isTrue();
+
+        YamlConfiguration reloaded = new YamlConfiguration();
+        reloaded.set("redeem.code-guessing.enabled", false);
+        reloaded.set("redeem.rate-limit.enabled", true);
+        current[0] = reloaded;
+
+        assertThat(chart(configured, "uses_code_guessing_limit").boolSupplier.get()).isFalse();
+        assertThat(chart(configured, "uses_rate_limit").boolSupplier.get()).isTrue();
+
+        YamlConfiguration scalar = new YamlConfiguration();
+        scalar.set("redeem.code-guessing", false);
+        current[0] = scalar;
+
+        assertThat(chart(configured, "uses_code_guessing_limit").boolSupplier.get()).isFalse();
+    }
+
+    @Test
+    void chartsTheRedeemLimitCounters() {
+        MetricCounters counters = new MetricCounters();
+        List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), counters, () -> "sqlite",
+            () -> "none", YamlConfiguration::new);
+        counters.recordRateLimited();
+        counters.recordCodeLimitReached();
+        counters.recordCodeLimitReached();
+
+        assertThat(chart(configured, "rate_limited").counterSupplier.getAsLong()).isEqualTo(1);
+        assertThat(chart(configured, "code_limits_reached").counterSupplier.getAsLong()).isEqualTo(2);
     }
 
     @Test

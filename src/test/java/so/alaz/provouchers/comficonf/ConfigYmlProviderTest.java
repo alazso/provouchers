@@ -10,6 +10,7 @@ import com.comficonf.api.io.BackupPolicy;
 import com.comficonf.api.io.Revisions;
 import com.comficonf.api.io.SafeFileWriter;
 import com.comficonf.api.schema.ApplyMode;
+import com.comficonf.api.schema.ConfigField;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -367,6 +368,60 @@ class ConfigYmlProviderTest {
         assertThat(provider.validate(values.with("redeem.rate-limit.per-second", 4L)
             .without("redeem.rate-limit.enabled")).warnings()).extracting(ValidationIssue::path)
             .containsExactly("redeem.rate-limit.per-second");
+    }
+
+    @Test
+    void warnsThatFewerThanThreeUnknownCodesMakeATypoWait() throws Exception {
+        ConfigValues values = provider.read().values();
+
+        ValidationResult strict = provider.validate(values.with("redeem.code-guessing.unknown-codes", 2L));
+        assertThat(strict.isValid()).isTrue();
+        assertThat(strict.warnings()).extracting(ValidationIssue::path)
+            .containsExactly("redeem.code-guessing.unknown-codes");
+        assertThat(provider.validate(values.with("redeem.code-guessing.unknown-codes", 3L)).issues()).isEmpty();
+        assertThat(provider.validate(values.with("redeem.code-guessing.unknown-codes", 2L)
+            .with("redeem.code-guessing.enabled", false)).issues()).isEmpty();
+        assertThat(provider.validate(values.with("redeem.code-guessing.unknown-codes", 1L)
+            .without("redeem.code-guessing.enabled")).warnings()).extracting(ValidationIssue::path)
+            .containsExactly("redeem.code-guessing.unknown-codes");
+    }
+
+    @Test
+    void warnsThatAPerLongerThanADayIsUsedAsADay() throws Exception {
+        ConfigValues values = provider.read().values();
+
+        ValidationResult twoDays = provider.validate(values.with("redeem.code-guessing.per", "2d"));
+        assertThat(twoDays.isValid()).isTrue();
+        assertThat(twoDays.warnings()).extracting(ValidationIssue::path).containsExactly("redeem.code-guessing.per");
+        assertThat(twoDays.warnings()).extracting(ValidationIssue::message)
+            .containsExactly("Times longer than 1d are used as 1d.");
+        assertThat(provider.validate(values.with("redeem.code-guessing.per", "1d")).issues()).isEmpty();
+        assertThat(provider.validate(values.with("redeem.code-guessing.per", "86400S")).issues()).isEmpty();
+        assertThat(provider.validate(values.with("redeem.code-guessing.per", "25h")).warnings())
+            .extracting(ValidationIssue::path).containsExactly("redeem.code-guessing.per");
+        assertThat(provider.validate(values.with("redeem.code-guessing.per", "2d")
+            .with("redeem.code-guessing.enabled", false)).issues()).isEmpty();
+    }
+
+    @Test
+    void refusesAPerThatIsNotANumberFollowedByAUnit() throws Exception {
+        ConfigValues values = provider.read().values();
+        ConfigField per = field(provider.describe().fields(), "redeem.code-guessing.per");
+
+        assertThat(per.patternMessage()).isEqualTo("Use a number followed by s, m, h or d, for example 10m.");
+        for (String refused : List.of("10", "+10m", "0s", "05m", "-5m", "abc", "10 m")) {
+            assertThat(SchemaConformance.problems(provider.describe(), values.with("redeem.code-guessing.per",
+                refused))).as(refused).containsExactly("redeem.code-guessing.per: does not match the pattern");
+            assertThat(provider.validate(values.with("redeem.code-guessing.per", refused)).issues()).as(refused)
+                .isEmpty();
+        }
+    }
+
+    private static ConfigField field(List<ConfigField> fields, String path) {
+        int dot = path.indexOf('.');
+        String key = dot < 0 ? path : path.substring(0, dot);
+        ConfigField match = fields.stream().filter(field -> field.key().equals(key)).findFirst().orElseThrow();
+        return dot < 0 ? match : field(match.fields(), path.substring(dot + 1));
     }
 
     @Test

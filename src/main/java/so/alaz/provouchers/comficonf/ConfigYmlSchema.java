@@ -137,7 +137,27 @@ final class ConfigYmlSchema {
                         .description("Redeems a player can start each second after that. Holding right-click on a "
                             + "voucher sends about 5 a second, 10 with a voucher in each hand.")
                         .optional().range(RedeemLimits.MIN_RATE, RedeemLimits.MAX_RATE).unit("redeems")
-                        .visibleWhen(SWITCHED_ON))),
+                        .visibleWhen(SWITCHED_ON)),
+                ConfigField.object("code-guessing").label("Unknown codes").fields(
+                    ConfigField.bool("enabled")
+                        .description("Limit how many unknown codes a player can try with /voucher redeem. While a "
+                            + "player is over the limit, every code is refused with the time left. Players with "
+                            + "provouchers.bypass.code-guessing are not counted.")
+                        .optional(),
+                    ConfigField.integer("unknown-codes").label("Unknown codes in a row")
+                        .description("Unknown codes a player can try in a row before waiting.")
+                        .optional().range(RedeemLimits.MIN_UNKNOWN_CODES, RedeemLimits.MAX_UNKNOWN_CODES)
+                        .unit("codes").visibleWhen(SWITCHED_ON),
+                    ConfigField.string("per").label("Per")
+                        .description("After those, one more code each time this time divided by that number "
+                            + "passes: a number followed by s, m, h or d, at most 1d.")
+                        .optional().pattern(RedeemLimits.PER_PATTERN,
+                            "Use a number followed by s, m, h or d, for example 10m.")
+                        .placeholder("10m").visibleWhen(SWITCHED_ON),
+                    ConfigField.bool("notify-staff")
+                        .description("Tell players with provouchers.notify when a player reaches the limit. The "
+                            + "message is staff.code-guessing in the language file.")
+                        .optional().visibleWhen(SWITCHED_ON))),
             ConfigField.object("auto-give").label("Auto-give").fields(
                 ConfigField.stringList("first-join").label("First-join vouchers")
                     .description("Voucher ids given once to a player joining the server for the first time, "
