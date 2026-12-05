@@ -34,6 +34,9 @@ public final class Placeholders {
     /** The argument placeholder in either form. */
     private static final Pattern ARG = Pattern.compile("%arg%|\\{arg\\}");
 
+    /** The player and argument placeholders in either form. */
+    private static final Pattern PLAYER_OR_ARG = Pattern.compile("%(?:player|arg)%|\\{(?:player|arg)\\}");
+
     /** An argument inserted before randoms roll; it holds no character that can form a placeholder. */
     private static final Pattern WHOLE_NUMBER = Pattern.compile("-?\\d+");
 
@@ -78,20 +81,17 @@ public final class Placeholders {
             return input;
         }
         String argValue = arg == null ? "" : arg;
-        boolean wholeNumber = WHOLE_NUMBER.matcher(argValue).matches();
-        String text = wholeNumber ? insertArg(input, argValue) : input;
-        text = applyRandom(text, random, namedRolls)
-            .replace("%player%", playerName)
-            .replace("{player}", playerName);
-        return wholeNumber ? text : insertArg(text, argValue);
+        String text = WHOLE_NUMBER.matcher(argValue).matches() ? insert(ARG, input, playerName, argValue) : input;
+        return insert(PLAYER_OR_ARG, applyRandom(text, random, namedRolls), playerName, argValue);
     }
 
-    /** Replaces both argument forms in one pass, so the inserted value is never read again. */
-    private static String insertArg(String input, String argValue) {
-        if (input.indexOf("arg") < 0) {
-            return input;
-        }
-        return ARG.matcher(input).replaceAll(Matcher.quoteReplacement(argValue));
+    /**
+     * Replaces every token {@code pattern} matches with the player's name or the argument in one pass, so an
+     * inserted value is never read again.
+     */
+    private static String insert(Pattern pattern, String input, String playerName, String argValue) {
+        return pattern.matcher(input).replaceAll(match ->
+            Matcher.quoteReplacement(match.group().contains("player") ? playerName : argValue));
     }
 
     /**
@@ -126,7 +126,7 @@ public final class Placeholders {
             if (name != null && namedRolls.containsKey(name)) {
                 value = namedRolls.get(name);
             } else {
-                value = low + Math.floorMod(random.nextLong(), high - low + 1L);
+                value = low + Math.floorMod(random.nextLong(), span(low, high));
                 if (name != null) {
                     namedRolls.put(name, value);
                 }
@@ -135,5 +135,18 @@ public final class Placeholders {
         }
         matcher.appendTail(out);
         return out.toString();
+    }
+
+    /**
+     * The count of whole numbers from {@code low} to {@code high}.
+     *
+     * @throws IllegalArgumentException when the count does not fit in a {@code long}
+     */
+    private static long span(long low, long high) {
+        try {
+            return Math.addExact(Math.subtractExact(high, low), 1L);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException("the random range " + low + " to " + high + " is too wide", ex);
+        }
     }
 }

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PlaceholdersTest {
 
@@ -76,6 +77,17 @@ class PlaceholdersTest {
     void anArgumentIsInsertedOnceAndNotReadAgain() {
         assertThat(Placeholders.apply("%arg% {arg}", "Steve", "a{arg}%arg%%player%"))
             .isEqualTo("a{arg}%arg%%player% a{arg}%arg%%player%");
+        assertThat(Placeholders.apply("{%player%}", "arg", "text")).isEqualTo("{arg}");
+    }
+
+    @Test
+    void aRandomRangeWiderThanALongFailsInsteadOfLeavingItsBounds() {
+        assertThatThrownBy(() -> Placeholders.apply("%random:-%arg%-100%", "Steve", "9223372036854775808"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("too wide");
+        assertThat(Long.parseLong(Placeholders.apply("%random:-%arg%-100%", "Steve", "50"))).isBetween(-50L, 100L);
+        assertThat(Long.parseLong(Placeholders.apply("%random:0-9223372036854775806%", "Steve", null)))
+            .isBetween(0L, 9223372036854775806L);
     }
 
     @Test

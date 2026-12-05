@@ -111,6 +111,9 @@ All notable changes to ProVouchers are documented here. This project follows
   named random roll used by another reward line, and one that holds `{arg}` is no longer
   expanded again. A whole-number argument can still set a random's bounds, as in
   `%random:1-%arg%%`.
+- A `%random:min-max%` whose range holds more whole numbers than a 64-bit number can count,
+  such as `%random:-9223372036854775808-100%`, now fails that reward with a message instead
+  of rolling a value outside its bounds or failing with a division by zero.
 
 ### Added
 - `heal` and `feed` rewards. `heal: full` restores all health, `heal: 6` adds 6 health
