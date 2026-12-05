@@ -27,7 +27,7 @@ Create vouchers and redeemable codes backed by a **powerful ecosystem of integra
 | 🔒 **Soulbound vouchers** | Cannot be dropped, stored, or traded (each toggle configurable), with optional bind-on-pickup. |
 | 🎁 **Vouchers and codes** | One reward system, two ways to deliver it. |
 | 📥 **The Stash** | Virtual vouchers players claim from a `/stash` menu: deliver to offline players, and let a full inventory overflow here instead of dropping. |
-| 🧩 **Typed rewards** | Items, currency, XP, ranks, permissions, commands, titles, sounds, healing and food, potion effects, repairs, teleports, **Discord webhooks**, and weighted random sets. |
+| 🧩 **Typed rewards** | Items, currency, XP, ranks, permissions, commands, titles, sounds, healing and food, potion effects, repairs, teleports, vouchers and voucher bundles, **Discord webhooks**, and weighted random sets. |
 | 🧱 **Layered conditions** | Gate redemptions on playtime, rank, region, economy, advancements, PlaceholderAPI, and more. |
 | 🛡️ **Anti-dupe that holds** | Per-item stamps in persistent storage. Clones are rejected; creative, crafting, and item frames are blocked. |
 | ⏳ **Persistent limits** | Cooldowns and usage caps survive restarts and apply network-wide on a shared database. |
@@ -40,13 +40,13 @@ Create vouchers and redeemable codes backed by a **powerful ecosystem of integra
 
 **Delivery and rewards**
 - **Vouchers** (physical items players right-click) and **codes** (typed with `/voucher redeem`).
-- Reward types: **items, currency, XP, ranks, permissions, console/player commands, broadcasts, titles, action bars, sounds, healing, food, potion effects, repairs, teleports, Discord webhooks**.
+- Reward types: **items, currency, XP, ranks, permissions, console/player commands, broadcasts, titles, action bars, sounds, healing, food, potion effects, repairs, teleports, vouchers, voucher bundles, Discord webhooks**.
 - **Weighted random reward sets**, on top of always-run rewards.
 - **Named random rolls** (`%random:1-100:loot%`): give a roll and announce the exact same number.
 - **Decorated reward items**: define an item once (name, lore, glow, custom/head) and grant it by reference.
 - **Discord webhooks**: post a message or a rich embed to a per-voucher webhook on redeem; drop it in a random set to announce only the rare hits.
 - **Shift + right-click to mass-open** a whole stack at once.
-- **Voucher bundles**: give a named set of vouchers in one command (`/voucher bundle give|giveall|stash`), with overflow following `stash.overflow`.
+- **Voucher bundles**: give a named set of vouchers in one command (`/voucher bundle give|giveall|stash`), from a `bundle:` reward or on first join, with overflow following `stash.overflow`.
 
 **The Stash** (virtual, itemless vouchers)
 - Players claim queued rewards from a **`/stash` menu**; each claim runs the voucher through the normal pipeline (its conditions and effects), with a **Claim all** button.

@@ -118,8 +118,9 @@ final class ConfigYmlSchema {
                     .optional()),
             ConfigField.object("auto-give").label("Auto-give").fields(
                 ConfigField.stringList("first-join").label("First-join vouchers")
-                    .description("Voucher ids given once to a player joining the server for the first time. The "
-                        + "ids are looked up at each join; an unknown id is logged.")
+                    .description("Voucher ids given once to a player joining the server for the first time, "
+                        + "and bundles written as @ and the bundle id, such as @starter. The ids are looked up at "
+                        + "each join; an unknown id is logged.")
                     .optional().itemMinLength(1).placeholder("welcome_crate").restartRequired()),
             ConfigField.object("stash").label("Stash").fields(
                 ConfigField.bool("enabled")

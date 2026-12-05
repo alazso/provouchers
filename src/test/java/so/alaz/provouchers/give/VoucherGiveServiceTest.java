@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import so.alaz.provouchers.config.VoucherParser;
 import so.alaz.provouchers.metrics.MetricCounters;
 import so.alaz.provouchers.platform.Scheduler;
+import so.alaz.provouchers.stash.StashSource;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherBundle;
 import so.alaz.provouchers.voucher.VoucherRegistry;
@@ -424,7 +425,7 @@ class VoucherGiveServiceTest {
         registry.register(voucher("crate"));
         registry.register(voucher("gem"));
         MetricCounters counters = new MetricCounters();
-        BundleService bundles = new BundleService(registry, service, null, counters);
+        BundleService bundles = new BundleService(registry, service, counters);
         VoucherBundle starter = new VoucherBundle("starter", null, true,
             List.of(new VoucherBundle.Entry("crate", 2), new VoucherBundle.Entry("gone", 1),
                 new VoucherBundle.Entry("gem", 1)));
@@ -437,6 +438,72 @@ class VoucherGiveServiceTest {
         hops.getFirst().deliver();
         assertThat(calls).containsExactly("add crate x6", "add gem x3");
         assertThat(counters.bundleGives()).isEqualTo(1);
+    }
+
+    @Test
+    void bundleServiceGivesOrStashesABundleWholeOrNotAtAll() {
+        stashOverflow(true);
+        MetricCounters counters = new MetricCounters();
+        BundleService bundles = new BundleService(bundleRegistry(), service, counters);
+        VoucherGiveService.StashSink sink = (target, voucherId, amount, source) ->
+            calls.add("stash " + voucherId + " " + amount + " " + source);
+
+        assertThat(bundles.giveWhole(player, "STARTER", 2)).isTrue();
+        assertThat(bundles.stashWhole(sink, PLAYER_ID, "starter", 1, StashSource.API)).isTrue();
+        assertThat(bundles.giveWhole(player, "starter", 0)).isFalse();
+        assertThat(bundles.giveWhole(player, "starter", 2305)).isFalse();
+        assertThat(bundles.giveWhole(player, null, 1)).isFalse();
+        assertThat(bundles.giveWhole(player, "missing", 1)).isFalse();
+        assertThat(bundles.giveWhole(player, "off", 1)).isFalse();
+        assertThat(bundles.giveWhole(player, "partial", 1)).isFalse();
+        assertThat(bundles.stashWhole(sink, PLAYER_ID, "partial", 1, StashSource.API)).isFalse();
+        assertThat(bundles.giveWhole(player, "big", 2)).isFalse();
+
+        assertThat(hops).hasSize(1);
+        hops.getFirst().deliver();
+        assertThat(calls).containsExactly("stash crate 2 API", "stash gem 1 API", "add crate x4", "add gem x2");
+        assertThat(counters.bundleGives()).isEqualTo(2);
+    }
+
+    @Test
+    void bundleServiceGivesWhatCanBeGivenOfABundleAndSaysWhatWasLeftOut() {
+        stashOverflow(true);
+        MetricCounters counters = new MetricCounters();
+        BundleService bundles = new BundleService(bundleRegistry(), service, counters);
+
+        assertThat(bundles.giveAvailable(player, "partial", 1)).containsExactly(
+            "bundle 'partial' lists vouchers that are not loaded, which were left out: gone, lost");
+        assertThat(bundles.giveAvailable(player, "big", 2)).containsExactly(
+            "bundle 'big' given 2 times would give more than 2304 of crate, gem at once, which were left out");
+        assertThat(bundles.giveAvailable(player, "starter", 1)).isEmpty();
+        assertThatThrownBy(() -> bundles.giveAvailable(player, "missing", 1))
+            .hasMessage("no bundle 'missing' is loaded");
+        assertThatThrownBy(() -> bundles.giveAvailable(player, "off", 1)).hasMessage("bundle 'off' is disabled");
+        assertThatThrownBy(() -> bundles.giveAvailable(player, "starter", 0))
+            .hasMessage("the bundle amount must be at least 1, was 0");
+
+        assertThat(hops).hasSize(2);
+        hops.forEach(Hop::deliver);
+        assertThat(calls).containsExactly("add gem x3", "add crate x2", "add gem x1");
+        assertThat(counters.bundleGives()).isEqualTo(2);
+    }
+
+    /**
+     * Loads {@code crate} and {@code gem} and the bundles {@code starter} (both), {@code partial} (gem and two
+     * vouchers that are not loaded), {@code big} (two entries over the cap when given twice), and {@code off}.
+     */
+    private VoucherRegistry bundleRegistry() {
+        VoucherRegistry registry = new VoucherRegistry();
+        registry.register(voucher("crate"));
+        registry.register(voucher("gem"));
+        registry.register(new VoucherBundle("starter", null, true,
+            List.of(new VoucherBundle.Entry("crate", 2), new VoucherBundle.Entry("gem", 1))));
+        registry.register(new VoucherBundle("partial", null, true, List.of(new VoucherBundle.Entry("gone", 1),
+            new VoucherBundle.Entry("gem", 3), new VoucherBundle.Entry("lost", 2))));
+        registry.register(new VoucherBundle("big", null, true, List.of(new VoucherBundle.Entry("crate", 2000),
+            new VoucherBundle.Entry("gem", 1500))));
+        registry.register(new VoucherBundle("off", null, false, List.of(new VoucherBundle.Entry("crate", 1))));
+        return registry;
     }
 
     @Test

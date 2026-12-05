@@ -106,6 +106,14 @@ All notable changes to ProVouchers are documented here. This project follows
 - `/voucher help` now shows a description for `/voucher stashgive`, where it used to show
   `missing:command.help.descriptions.stashgive`. Language files already in the plugin's
   `lang` folder are not updated, so they show it in English.
+- A code's argument is no longer read as one of ProVouchers' own placeholders: one that
+  holds `%random:9-9:k%` stays that text, so a player can no longer choose the value of a
+  named random roll used by another reward line, and one that holds `{arg}` is no longer
+  expanded again. A whole-number argument can still set a random's bounds, as in
+  `%random:1-%arg%%`.
+- A `%random:min-max%` whose range holds more whole numbers than a 64-bit number can count,
+  such as `%random:-9223372036854775808-100%`, now fails that reward with a message instead
+  of rolling a value outside its bounds or failing with a division by zero.
 
 ### Added
 - `heal` and `feed` rewards. `heal: full` restores all health, `heal: 6` adds 6 health
@@ -200,10 +208,22 @@ All notable changes to ProVouchers are documented here. This project follows
   bundle, with the permissions of `give`, `giveall` and `stashgive`. A give puts the
   vouchers into the inventory in file order in one delivery; what does not fit follows
   `stash.overflow`, and a give that cannot reach the player goes to the Stash whole, or is
-  logged when the Stash is disabled, as with `/voucher give`. A bundle that lists a voucher
-  that is not loaded, or that would give more than 2304 of one voucher at once, is refused
-  whole. `/voucher reload` names such a voucher, `/voucher list` and `/voucher doctor` count
-  bundles, and a commented `bundles/example.yml` is saved when missing.
+  logged when the Stash is disabled, as with `/voucher give`. These commands refuse a bundle
+  whole when it lists a voucher that is not loaded, or would give more than 2304 of one
+  voucher at once. `/voucher reload` names such a voucher, `/voucher list` and `/voucher
+  doctor` count bundles, and a commented `bundles/example.yml` is saved when missing.
+- The `voucher:` and `bundle:` rewards. `voucher: crate_key 3` gives copies of a voucher and
+  `bundle: starter 2` gives copies of a voucher bundle, delivered as `/voucher give` and
+  `/voucher bundle give` deliver them, so what does not fit follows `stash.overflow`. The id
+  is looked up when the reward runs, and a placeholder such as `%arg%` must stay one word. A
+  bundle reward gives each voucher it lists that is loaded and comes to at most 2304 at
+  once, and logs the others. Neither is skipped when a stack is mass-opened.
+- `auto-give.first-join` takes a bundle as `@` and its id, such as `@starter`, next to
+  voucher ids. Like a `bundle:` reward, it gives each voucher the bundle lists that is
+  loaded and logs the others.
+- API: `VoucherService.bundleIds()`, `giveBundle(Player, String, int)` and
+  `stashBundle(UUID, String, int)`. A bundle is given or stashed only when it can be given
+  whole.
 
 ## [1.6.0] - 2026-10-28
 

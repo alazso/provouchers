@@ -21,6 +21,7 @@ import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.reward.CurrencyRewardPayload;
 import so.alaz.provouchers.reward.DiscordRewardPayload;
 import so.alaz.provouchers.reward.FeedRewardPayload;
+import so.alaz.provouchers.reward.GiveRewardPayload;
 import so.alaz.provouchers.reward.HealRewardPayload;
 import so.alaz.provouchers.reward.LocationSpec;
 import so.alaz.provouchers.reward.WebhookPayload;
@@ -49,9 +50,13 @@ import so.alaz.provouchers.platform.Scheduler;
 import so.alaz.provouchers.platform.Sounds;
 import so.alaz.provouchers.platform.Text;
 import so.alaz.provouchers.antidupe.VoucherStamp;
+import so.alaz.provouchers.give.BundleService;
+import so.alaz.provouchers.give.VoucherGiveService;
 import so.alaz.provouchers.voucher.DefinedItem;
 import so.alaz.provouchers.voucher.ItemResolver;
+import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherItemFactory;
+import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -67,8 +72,9 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Runs reward actions for a player. Must be called on the player's region thread: messages, titles,
  * action bars, sounds, item grants, health, food, potion effects and repairs act on the player
- * directly, while console commands and broadcasts are routed through the scheduler to stay Folia-safe, and a
- * teleport moves the player on the player's next tick. Placeholders such as
+ * directly, while console commands and broadcasts are routed through the scheduler to stay Folia-safe, a
+ * teleport moves the player on the player's next tick, and voucher and bundle rewards go through
+ * {@link VoucherGiveService}, which delivers on the player's thread. Placeholders such as
  * {@code %player%}, {@code %arg%}, and {@code %random:min-max%} are substituted first, then
  * MiniMessage and PlaceholderAPI are resolved by the text renderer.
  *
@@ -90,6 +96,9 @@ public final class RewardExecutor {
     private final ComponentLogger logger;
     private final DiscordWebhook discord;
     private final VoucherStamp stamp;
+    private final VoucherRegistry registry;
+    private final VoucherGiveService gives;
+    private final BundleService bundles;
     /** The teleport each player is waiting for; a newer one started before it ran replaces it. */
     private final Map<UUID, PendingTeleport> pendingTeleports = new ConcurrentHashMap<>();
 
@@ -99,7 +108,8 @@ public final class RewardExecutor {
 
     public RewardExecutor(Scheduler scheduler, Text text, ItemResolver items,
                           VoucherItemFactory factory, HookRegistry hooks, ComponentLogger logger,
-                          DiscordWebhook discord, VoucherStamp stamp) {
+                          DiscordWebhook discord, VoucherStamp stamp, VoucherRegistry registry,
+                          VoucherGiveService gives, BundleService bundles) {
         this.scheduler = scheduler;
         this.text = text;
         this.items = items;
@@ -108,6 +118,9 @@ public final class RewardExecutor {
         this.logger = logger;
         this.discord = discord;
         this.stamp = stamp;
+        this.registry = registry;
+        this.gives = gives;
+        this.bundles = bundles;
     }
 
     /**
@@ -182,6 +195,12 @@ public final class RewardExecutor {
             case TELEPORT -> () -> teleport(player, source, reward.payload(),
                 TeleportRewardPayload.parse(reward.payload()).withPlaceholders(raw -> Placeholders.apply(raw,
                     player.getName(), arg, ThreadLocalRandom.current(), namedRolls)), refs.locations());
+            case VOUCHER -> () -> giveVoucher(player, GiveRewardPayload.parse(reward.payload(), "voucher")
+                .withPlaceholders(raw -> Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(),
+                    namedRolls)));
+            case BUNDLE -> () -> giveBundle(player, source, reward.payload(),
+                GiveRewardPayload.parse(reward.payload(), "bundle").withPlaceholders(raw -> Placeholders.apply(raw,
+                    player.getName(), arg, ThreadLocalRandom.current(), namedRolls)));
         };
         action.run();
     }
@@ -326,6 +345,23 @@ public final class RewardExecutor {
             return;
         }
         Items.giveOrDrop(player, items.give(spec.reference(), spec.resolveAmount()));
+    }
+
+    /** Gives the voucher through {@link VoucherGiveService}, as {@code /voucher give} does. */
+    private void giveVoucher(Player player, GiveRewardPayload spec) {
+        Voucher voucher = registry.getVoucher(spec.id())
+            .orElseThrow(() -> new IllegalArgumentException("no voucher '" + spec.id() + "' is loaded"));
+        gives.give(player, voucher, spec.resolveAmount());
+    }
+
+    /**
+     * Gives the vouchers of the bundle that are loaded and fit one give, and logs each part left out. An unknown or
+     * disabled bundle throws.
+     */
+    private void giveBundle(Player player, String source, String payload, GiveRewardPayload spec) {
+        for (String leftOut : bundles.giveAvailable(player, spec.id(), spec.resolveAmount())) {
+            logger.warn("Reward 'bundle: {}' in {}: {}", payload, source, leftOut);
+        }
     }
 
     /** The value of the player's maximum health attribute, with its modifiers. */
@@ -480,7 +516,7 @@ public final class RewardExecutor {
         return switch (type) {
             case MESSAGE, BROADCAST, TITLE, ACTIONBAR, SOUND, DISCORD -> true;
             case CONSOLE_COMMAND, PLAYER_COMMAND, ITEM, CURRENCY, XP, GROUP, PERMISSION, HEAL, FEED,
-                 POTION_EFFECT, REPAIR, TELEPORT -> false;
+                 POTION_EFFECT, REPAIR, TELEPORT, VOUCHER, BUNDLE -> false;
         };
     }
 

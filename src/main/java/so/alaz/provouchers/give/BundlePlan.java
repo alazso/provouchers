@@ -1,6 +1,5 @@
 package so.alaz.provouchers.give;
 
-import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherBundle;
 
@@ -14,15 +13,16 @@ import java.util.function.Function;
  *
  * @param grants     one grant for each entry whose voucher is loaded and whose amount fits, in file order
  * @param unknownIds the voucher ids of the entries whose voucher is not loaded, in file order
- * @param overLimit  the first entry whose amount times {@code times} is more than {@link VoucherBundle#MAX_AMOUNT},
- *                   left out of {@code grants}, or {@code null}
+ * @param overLimit  the entries whose amount times {@code times} is more than {@link VoucherBundle#MAX_AMOUNT}, in
+ *                   file order, left out of {@code grants}
  */
 public record BundlePlan(VoucherBundle bundle, int times, List<VoucherGiveService.Grant> grants,
-                         List<String> unknownIds, VoucherBundle.@Nullable Entry overLimit) {
+                         List<String> unknownIds, List<VoucherBundle.Entry> overLimit) {
 
     public BundlePlan {
         grants = List.copyOf(grants);
         unknownIds = List.copyOf(unknownIds);
+        overLimit = List.copyOf(overLimit);
     }
 
     /**
@@ -36,7 +36,7 @@ public record BundlePlan(VoucherBundle bundle, int times, List<VoucherGiveServic
         }
         List<VoucherGiveService.Grant> grants = new ArrayList<>(bundle.entries().size());
         List<String> unknown = new ArrayList<>();
-        VoucherBundle.Entry overLimit = null;
+        List<VoucherBundle.Entry> overLimit = new ArrayList<>();
         for (VoucherBundle.Entry entry : bundle.entries()) {
             Voucher voucher = vouchers.apply(entry.voucherId()).orElse(null);
             if (voucher == null) {
@@ -45,9 +45,7 @@ public record BundlePlan(VoucherBundle bundle, int times, List<VoucherGiveServic
             }
             long amount = (long) entry.amount() * times;
             if (amount > VoucherBundle.MAX_AMOUNT) {
-                if (overLimit == null) {
-                    overLimit = entry;
-                }
+                overLimit.add(entry);
                 continue;
             }
             grants.add(new VoucherGiveService.Grant(voucher, (int) amount));
@@ -57,6 +55,6 @@ public record BundlePlan(VoucherBundle bundle, int times, List<VoucherGiveServic
 
     /** Whether every entry's voucher is loaded and every amount fits one give. */
     public boolean complete() {
-        return unknownIds.isEmpty() && overLimit == null;
+        return unknownIds.isEmpty() && overLimit.isEmpty();
     }
 }

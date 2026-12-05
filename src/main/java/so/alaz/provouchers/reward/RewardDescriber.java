@@ -11,8 +11,8 @@ import java.util.regex.Pattern;
 
 /**
  * Renders rewards as short, player-facing preview text. Only loot rewards (items, currency given, XP,
- * ranks added, potion effects) are described; every other reward returns {@code null} and is skipped. Pure
- * and server-independent: amounts are formatted from the raw payload, so a {@code %random:1-3%} amount
+ * ranks added, potion effects, vouchers and bundles) are described; every other reward returns {@code null} and is
+ * skipped. Pure and server-independent: amounts are formatted from the raw payload, so a {@code %random:1-3%} amount
  * shows as the range {@code 1-3}.
  */
 public final class RewardDescriber {
@@ -50,6 +50,14 @@ public final class RewardDescriber {
                     ? group.group() + " rank" + (group.isTemporary() ? " (temporary)" : "") : null;
             }
             case POTION_EFFECT -> describeEffect(PotionEffectRewardPayload.parse(reward.payload()));
+            case VOUCHER -> {
+                GiveRewardPayload voucher = GiveRewardPayload.parse(reward.payload(), "voucher");
+                yield amount(voucher.amount()) + "x " + humanize(voucher.id()) + " voucher";
+            }
+            case BUNDLE -> {
+                GiveRewardPayload bundle = GiveRewardPayload.parse(reward.payload(), "bundle");
+                yield amount(bundle.amount()) + "x " + humanize(bundle.id()) + " bundle";
+            }
             default -> null;
         };
     }

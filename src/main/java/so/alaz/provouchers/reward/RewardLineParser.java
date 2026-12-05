@@ -10,8 +10,9 @@ import so.alaz.provouchers.voucher.Materials;
  * {@link RewardLine}s. The keyword is everything before the first colon; the
  * payload is the remainder, with a single leading space trimmed. A provider
  * keyword (such as {@code itemsadder}) is folded into the item reference. Item,
- * currency, XP, group, permission, Discord, heal, feed, effect, repair and teleport payloads
- * are validated, so a bad value fails at load. A type with a
+ * currency, XP, group, permission, Discord, heal, feed, effect, repair, teleport, voucher and
+ * bundle payloads are validated, so a bad value fails at load; the voucher or bundle id is
+ * resolved when the reward runs. A type with a
  * {@link RewardType#defaultValue()}, such as {@code heal}, can also be written as
  * its keyword alone or with nothing after the colon, and the line then holds that
  * value.
@@ -73,6 +74,8 @@ public final class RewardLineParser {
             case POTION_EFFECT -> PotionEffectRewardPayload.parse(payload);
             case REPAIR -> RepairRewardPayload.parse(payload);
             case TELEPORT -> TeleportRewardPayload.parse(payload);
+            case VOUCHER -> GiveRewardPayload.parse(payload, "voucher");
+            case BUNDLE -> GiveRewardPayload.parse(payload, "bundle");
             default -> { /* other reward types have free-form payloads */ }
         }
         return new RewardLine(type, payload);

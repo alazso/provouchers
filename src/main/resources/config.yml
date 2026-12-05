@@ -75,11 +75,13 @@ redeem:
   # "gui" (a confirm/cancel menu showing the voucher).
   confirm-style: chat
 
-# Vouchers given automatically to a player joining for the first time.
+# Vouchers given automatically to a player joining for the first time: one copy
+# of each voucher id, and one of each bundle written as @ and its id.
 # Requires a restart to enable or disable; the listed ids resolve at join time.
 #auto-give:
 #  first-join:
 #    - welcome_crate
+#    - "@starter"
 
 # Cooldown tiers: permission-based multipliers applied to every voucher cooldown.
 # A player with provouchers.cooldown.<tier> gets that tier's multiplier; holding

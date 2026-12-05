@@ -53,11 +53,11 @@ class BundlePlanTest {
         assertThat(plan.complete()).isFalse();
         assertThat(plan.unknownIds()).containsExactly("gone", "missing");
         assertThat(plan.grants()).containsExactly(new VoucherGiveService.Grant(crate, 2));
-        assertThat(plan.overLimit()).isNull();
+        assertThat(plan.overLimit()).isEmpty();
     }
 
     @Test
-    void reportsTheFirstEntryThatWouldGiveMoreThanOneGiveHandsOut() throws Exception {
+    void reportsEveryEntryThatWouldGiveMoreThanOneGiveHandsOut() throws Exception {
         Voucher crate = load("crate_key");
         load("gem");
         load("dust");
@@ -72,9 +72,10 @@ class BundlePlanTest {
         assertThat(atLimit.complete()).isTrue();
         assertThat(atLimit.grants()).containsExactly(new VoucherGiveService.Grant(crate, 2304));
         assertThat(over.complete()).isFalse();
-        assertThat(over.overLimit()).isEqualTo(new VoucherBundle.Entry("gem", 1000));
+        assertThat(over.overLimit()).containsExactly(
+            new VoucherBundle.Entry("gem", 1000), new VoucherBundle.Entry("dust", 2304));
         assertThat(over.grants()).containsExactly(new VoucherGiveService.Grant(crate, 3));
-        assertThat(huge.overLimit()).isNotNull();
+        assertThat(huge.overLimit()).containsExactly(new VoucherBundle.Entry("crate_key", VoucherBundle.MAX_AMOUNT));
         assertThat(huge.grants()).isEmpty();
     }
 

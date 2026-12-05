@@ -66,6 +66,16 @@ class RewardDescriberTest {
     }
 
     @Test
+    void describesVouchersAndBundles() {
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.VOUCHER, "crate_key 3")))
+            .isEqualTo("3x Crate Key voucher");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.BUNDLE, "starter")))
+            .isEqualTo("1x Starter bundle");
+        assertThat(RewardDescriber.describe(new RewardLine(RewardType.BUNDLE, "starter %random:1-2%")))
+            .isEqualTo("1-2x Starter bundle");
+    }
+
+    @Test
     void describesAnEffectAsTheGameNamesIt() {
         assertThat(RewardDescriber.describe(new RewardLine(RewardType.POTION_EFFECT, "speed 30s 2")))
             .isEqualTo("Speed II (30s)");

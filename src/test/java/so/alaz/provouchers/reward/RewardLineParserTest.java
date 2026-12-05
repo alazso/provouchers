@@ -2,6 +2,8 @@ package so.alaz.provouchers.reward;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -195,6 +197,47 @@ class RewardLineParserTest {
         assertThatThrownBy(() -> RewardLineParser.parse("teleport")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> RewardLineParser.parse("teleport: world 1 2"))
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void parsesVoucherAndBundleRewardsAndChecksTheirAmounts() {
+        assertThat(RewardLineParser.parse("voucher: crate_key 3"))
+            .isEqualTo(new RewardLine(RewardType.VOUCHER, "crate_key 3"));
+        assertThat(RewardLineParser.parse("bundle: starter")).isEqualTo(new RewardLine(RewardType.BUNDLE, "starter"));
+        assertThat(RewardLineParser.parse("bundle: starter %random:1-2%"))
+            .isEqualTo(new RewardLine(RewardType.BUNDLE, "starter %random:1-2%"));
+        assertThat(GiveRewardPayload.parse("crate_key", "voucher"))
+            .isEqualTo(new GiveRewardPayload("voucher", "crate_key", "1"));
+        assertThat(GiveRewardPayload.parse(" crate_key  2304 ", "voucher").resolveAmount()).isEqualTo(2304);
+        assertThatThrownBy(() -> RewardLineParser.parse("voucher"))
+            .hasMessageContaining("missing a '<type>: <value>' separator");
+        assertThatThrownBy(() -> RewardLineParser.parse("voucher: "))
+            .hasMessage("voucher reward is missing a voucher id");
+        assertThatThrownBy(() -> RewardLineParser.parse("bundle: starter 2 3"))
+            .hasMessage("bundle reward 'starter 2 3' must be a bundle id and an optional amount, such as starter 2");
+        for (String amount : List.of("0", "2305", "-1", "1.5", "two", "99999999999")) {
+            assertThatThrownBy(() -> RewardLineParser.parse("voucher: crate_key " + amount))
+                .as(amount)
+                .hasMessage("voucher reward amount '" + amount + "' is not a whole number from 1 to 2304");
+        }
+        assertThatThrownBy(() -> new GiveRewardPayload("bundle", "starter", "0").resolveAmount())
+            .hasMessage("bundle reward amount '0' is not a whole number from 1 to 2304");
+    }
+
+    @Test
+    void replacesTheIdAndAmountPlaceholdersOneWordEach() {
+        GiveRewardPayload kit = GiveRewardPayload.parse("kit_%arg% %amount%", "bundle");
+
+        assertThat(kit.withPlaceholders(raw -> raw.replace("%arg%", "warrior").replace("%amount%", "2")))
+            .isEqualTo(new GiveRewardPayload("bundle", "kit_warrior", "2"));
+        assertThat(GiveRewardPayload.parse("crate_key 3", "voucher").withPlaceholders(raw -> "changed"))
+            .isEqualTo(new GiveRewardPayload("voucher", "crate_key", "3"));
+        assertThatThrownBy(() -> GiveRewardPayload.parse("kit_%arg%", "bundle")
+            .withPlaceholders(raw -> raw.replace("%arg%", "warrior 2304")))
+            .hasMessage("'kit_%arg%' became 'kit_warrior 2304', which is not one word");
+        assertThatThrownBy(() -> GiveRewardPayload.parse("%arg% 3", "voucher")
+            .withPlaceholders(raw -> raw.replace("%arg%", "")))
+            .hasMessage("'%arg%' became '', which is not one word");
     }
 
     @Test

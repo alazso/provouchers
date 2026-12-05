@@ -19,6 +19,9 @@ import java.util.regex.Pattern;
  * occurrence rolls and caches under that name, and later occurrences with the same name
  * reuse the value. The deprecated curly-brace forms ({@code {player}}, {@code {arg}},
  * {@code {random:min-max}}) are also accepted; the config loader warns when it sees them.
+ * Randoms are rolled before the player's name is inserted, and before the argument unless it is
+ * a whole number: a numeric argument can set a random's bounds ({@code %random:1-%arg%%}),
+ * while an argument that holds a random placeholder stays literal text.
  *
  * <p>These are ProVouchers' own placeholders, distinct from PlaceholderAPI. MiniMessage
  * markup and PlaceholderAPI placeholders are left for the text renderer to resolve.
@@ -27,6 +30,15 @@ public final class Placeholders {
 
     /** Random placeholder, with an optional capture name: {@code %random:a-b%} or {@code %random:a-b:name%}. */
     private static final Pattern RANDOM = Pattern.compile("[%{]random:(-?\\d+)-(-?\\d+)(?::(\\w+))?[%}]");
+
+    /** The argument placeholder in either form. */
+    private static final Pattern ARG = Pattern.compile("%arg%|\\{arg\\}");
+
+    /** The player and argument placeholders in either form. */
+    private static final Pattern PLAYER_OR_ARG = Pattern.compile("%(?:player|arg)%|\\{(?:player|arg)\\}");
+
+    /** An argument inserted before randoms roll; it holds no character that can form a placeholder. */
+    private static final Pattern WHOLE_NUMBER = Pattern.compile("-?\\d+");
 
     /** The expiry token, valid in a voucher's display name and lore, resolved at build time. */
     public static final String EXPIRY = "%expiry%";
@@ -69,12 +81,17 @@ public final class Placeholders {
             return input;
         }
         String argValue = arg == null ? "" : arg;
-        String result = input
-            .replace("%player%", playerName)
-            .replace("{player}", playerName)
-            .replace("%arg%", argValue)
-            .replace("{arg}", argValue);
-        return applyRandom(result, random, namedRolls);
+        String text = WHOLE_NUMBER.matcher(argValue).matches() ? insert(ARG, input, playerName, argValue) : input;
+        return insert(PLAYER_OR_ARG, applyRandom(text, random, namedRolls), playerName, argValue);
+    }
+
+    /**
+     * Replaces every token {@code pattern} matches with the player's name or the argument in one pass, so an
+     * inserted value is never read again.
+     */
+    private static String insert(Pattern pattern, String input, String playerName, String argValue) {
+        return pattern.matcher(input).replaceAll(match ->
+            Matcher.quoteReplacement(match.group().contains("player") ? playerName : argValue));
     }
 
     /**
@@ -109,7 +126,7 @@ public final class Placeholders {
             if (name != null && namedRolls.containsKey(name)) {
                 value = namedRolls.get(name);
             } else {
-                value = low + Math.floorMod(random.nextLong(), high - low + 1L);
+                value = low + Math.floorMod(random.nextLong(), span(low, high));
                 if (name != null) {
                     namedRolls.put(name, value);
                 }
@@ -118,5 +135,18 @@ public final class Placeholders {
         }
         matcher.appendTail(out);
         return out.toString();
+    }
+
+    /**
+     * The count of whole numbers from {@code low} to {@code high}.
+     *
+     * @throws IllegalArgumentException when the count does not fit in a {@code long}
+     */
+    private static long span(long low, long high) {
+        try {
+            return Math.addExact(Math.subtractExact(high, low), 1L);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException("the random range " + low + " to " + high + " is too wide", ex);
+        }
     }
 }
