@@ -23,9 +23,10 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 /**
- * Builds and hands out voucher items for the command, the public API service, and the preview GUI.
- * Overflow that does not fit the inventory drops at the player's feet, or is queued in the Stash as
- * virtual vouchers when {@link #overflowPolicy} routes it there.
+ * Builds and hands out voucher items for the command, the public API service, and the preview GUI, and
+ * delivers items a caller built itself through {@link #deliverNow}. Overflow that does not fit the
+ * inventory drops at the player's feet, or is queued in the Stash as virtual vouchers when
+ * {@link #overflowPolicy} routes it there.
  *
  * <p>A target who logs out before the items reach them gets the whole amount queued in their Stash
  * whenever the Stash is enabled, whatever the overflow policy. With the Stash disabled, the undelivered
@@ -192,6 +193,19 @@ public final class VoucherGiveService {
         if (settled > 0) {
             logger.info("Settled {} give(s) that had not reached their target during shutdown.", settled);
         }
+    }
+
+    /**
+     * Adds {@code items}, already built for {@code voucher}, to {@code target}'s inventory at once, with no hop.
+     * Whatever does not fit is stashed or dropped as {@link #give(Player, Voucher, int)} handles overflow. Must
+     * run on the target's region thread.
+     *
+     * @throws RuntimeException when adding the items or handling what did not fit fails; items added before the
+     *     failure stay in the inventory
+     */
+    public void deliverNow(Player target, Voucher voucher, List<ItemStack> items) {
+        List<ItemStack> stacks = List.copyOf(items);
+        deliver(target, List.of(new Built(new Grant(voucher, count(stacks)), stacks)));
     }
 
     /** Runs on the target's region thread. The overflow policy is read once, at the first leftover. */

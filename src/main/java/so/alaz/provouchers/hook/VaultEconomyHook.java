@@ -10,7 +10,8 @@ import so.alaz.provouchers.platform.Classes;
 /**
  * Vault-backed {@link EconomyHook}, using the economy provider registered with Bukkit's services
  * manager. Lookups are guarded and wrapped, so a missing Vault, or Vault with no economy plugin
- * behind it, degrades to unavailable/no-op.
+ * behind it, degrades to unavailable/no-op. {@link #scale()} and {@link #format(double)} give the
+ * defaults of {@link EconomyHook} when the economy is missing or its call throws.
  */
 public final class VaultEconomyHook implements EconomyHook {
 
@@ -42,6 +43,38 @@ public final class VaultEconomyHook implements EconomyHook {
     public boolean deposit(OfflinePlayer player, double amount) {
         Economy economy = economy();
         return economy != null && economy.depositPlayer(player, amount).transactionSuccess();
+    }
+
+    /** {@link EconomyHook#scaleOf} of the economy's fractional digits. */
+    @Override
+    public int scale() {
+        Economy economy = economy();
+        if (economy == null) {
+            return EconomyHook.super.scale();
+        }
+        try {
+            return EconomyHook.scaleOf(economy.fractionalDigits());
+        } catch (Throwable ex) {
+            ErrorReports.report("hook.vault", ex);
+            return EconomyHook.super.scale();
+        }
+    }
+
+    /** The economy's {@code format} text; a blank text reads as none. */
+    @Override
+    @Nullable
+    public String format(double amount) {
+        Economy economy = economy();
+        if (economy == null) {
+            return EconomyHook.super.format(amount);
+        }
+        try {
+            String text = economy.format(amount);
+            return text == null || text.isBlank() ? EconomyHook.super.format(amount) : text;
+        } catch (Throwable ex) {
+            ErrorReports.report("hook.vault", ex);
+            return EconomyHook.super.format(amount);
+        }
     }
 
     @Nullable
