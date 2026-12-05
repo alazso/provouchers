@@ -27,6 +27,9 @@ import java.util.concurrent.CompletableFuture;
  * hint. The bottom row is a menu bar (previous, claim-all, close, next), separated from the cards by a
  * buffer row of panes. Clicking a card claims the entries it was built from and refreshes; claiming the
  * last one closes the menu. Cards are built and the menu is opened on the viewer's thread.
+ *
+ * <p>A claim marks its menu {@linkplain GuiSession#busy() busy}, so the menu ignores further card and claim-all
+ * clicks until the refresh opens a new one; page turns keep the mark, and navigation and close still act.
  */
 public final class StashGui {
 
@@ -133,7 +136,12 @@ public final class StashGui {
             meta.lore(lore);
         });
         return Button.of(item, click -> {
-            int page = click.session.page();
+            GuiSession session = click.session;
+            if (session.busy()) {
+                return GuiAction.none();
+            }
+            session.busy(true);
+            int page = session.page();
             stashService.claim(click.getPlayer(), card, () -> refresh(click.getPlayer(), true, page));
             return GuiAction.none();
         });
@@ -144,7 +152,12 @@ public final class StashGui {
             .name(line(messages.get(viewer, "stash.claim-all")))
             .build();
         return Button.of(icon, click -> {
-            int page = click.session.page();
+            GuiSession session = click.session;
+            if (session.busy()) {
+                return GuiAction.none();
+            }
+            session.busy(true);
+            int page = session.page();
             stashService.claimAll(click.getPlayer(), cards, () -> refresh(click.getPlayer(), true, page));
             return GuiAction.none();
         });

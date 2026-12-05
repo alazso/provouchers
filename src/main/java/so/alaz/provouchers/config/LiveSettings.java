@@ -2,6 +2,8 @@ package so.alaz.provouchers.config;
 
 import org.bukkit.configuration.file.FileConfiguration;
 
+import java.util.function.Consumer;
+
 /**
  * The config.yml settings that take effect without a restart. They are read on every use through a supplier, so
  * {@code /voucher reload} and a save from ComfiConf both apply them at once.
@@ -20,6 +22,7 @@ import org.bukkit.configuration.file.FileConfiguration;
  * @param blockEntityUse keep a held voucher from acting on a mob, armor stand or other entity
  * @param stashTitle title of the Stash menu, as MiniMessage
  * @param stashRows height of the Stash menu
+ * @param limits how fast one player can start redeems
  */
 public record LiveSettings(
     boolean removeOnDiscovery,
@@ -32,11 +35,21 @@ public record LiveSettings(
     boolean leftClickPreview,
     boolean blockEntityUse,
     String stashTitle,
-    int stashRows
+    int stashRows,
+    RedeemLimits limits
 ) {
 
     /** Reads the live settings from a loaded config.yml, falling back to the shipped defaults. */
     public static LiveSettings from(FileConfiguration config) {
+        return from(config, problem -> {
+        });
+    }
+
+    /**
+     * Reads the live settings from a loaded config.yml, falling back to the shipped defaults, and sends
+     * {@code problems} one line for each redeem limit it replaced or clamped, as {@link RedeemLimits#from} does.
+     */
+    public static LiveSettings from(FileConfiguration config, Consumer<String> problems) {
         return new LiveSettings(
             config.getBoolean("anti-dupe.remove-on-discovery", true),
             config.getBoolean("anti-dupe.warning.enabled", false),
@@ -48,6 +61,7 @@ public record LiveSettings(
             config.getBoolean("redeem.left-click-preview", false),
             config.getBoolean("redeem.block-entity-use", true),
             config.getString("stash.title", "<gradient:#FFD700:#FF8A00>Your Stash"),
-            config.getInt("stash.rows", 6));
+            config.getInt("stash.rows", 6),
+            RedeemLimits.from(config, problems));
     }
 }

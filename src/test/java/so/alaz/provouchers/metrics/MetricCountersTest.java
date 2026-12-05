@@ -94,4 +94,17 @@ class MetricCountersTest {
 
         assertThat(counters.bundleGives()).isEqualTo(2);
     }
+
+    @Test
+    void countsRateLimitedAttemptsApartFromRedemptions() {
+        MetricCounters counters = new MetricCounters();
+        assertThat(counters.rateLimited()).isZero();
+
+        counters.recordRateLimited();
+        counters.recordRateLimited();
+
+        assertThat(counters.rateLimited()).isEqualTo(2);
+        assertThat(counters.rateLimited()).isEqualTo(2);
+        assertThat(counters.totalRedemptions()).isZero();
+    }
 }

@@ -4,6 +4,7 @@ import com.comficonf.api.bukkit.SectionMapper;
 import com.comficonf.api.schema.ConfigField;
 import com.comficonf.api.schema.ConfigSchema;
 import com.comficonf.api.schema.VisibilityCondition;
+import so.alaz.provouchers.config.RedeemLimits;
 
 /**
  * Editable fields of config.yml. Undeclared keys ({@code cooldown.tiers}, whose keys are tier names) are never sent
@@ -18,6 +19,12 @@ final class ConfigYmlSchema {
 
     /** Shows a storage field while {@code storage.backend} names a database server. */
     private static final VisibilityCondition NETWORKED_BACKEND = VisibilityCondition.whenNotEquals("backend", "sqlite");
+
+    /**
+     * Shows a field while the sibling {@code enabled} is not {@code false}; a file without the key reads as null, and
+     * the plugin treats that as on.
+     */
+    private static final VisibilityCondition SWITCHED_ON = VisibilityCondition.whenNotEquals("enabled", false);
 
     private static final String ALIAS = "\\S{1,64}";
     private static final String ALIAS_MESSAGE = "One word per alias, without spaces.";
@@ -115,7 +122,22 @@ final class ConfigYmlSchema {
                 ConfigField.enumeration("confirm-style").label("Confirmation style")
                     .choice("chat", "Chat", "Click again after a chat prompt.")
                     .choice("gui", "Menu", "A confirm or cancel menu showing the voucher.")
-                    .optional()),
+                    .optional(),
+                ConfigField.object("rate-limit").label("Rate limit").fields(
+                    ConfigField.bool("enabled")
+                        .description("Limit how fast one player can start redeems: right-clicks on a voucher and the "
+                            + "player's own /voucher redeem, together. Players with provouchers.bypass.rate-limit "
+                            + "are not limited.")
+                        .optional(),
+                    ConfigField.integer("burst").label("Redeems at once")
+                        .description("Redeems a player can start in a row before the limit applies.")
+                        .optional().range(RedeemLimits.MIN_RATE, RedeemLimits.MAX_RATE).unit("redeems")
+                        .visibleWhen(SWITCHED_ON),
+                    ConfigField.integer("per-second").label("Redeems per second")
+                        .description("Redeems a player can start each second after that. Holding right-click on a "
+                            + "voucher sends about 5 a second, 10 with a voucher in each hand.")
+                        .optional().range(RedeemLimits.MIN_RATE, RedeemLimits.MAX_RATE).unit("redeems")
+                        .visibleWhen(SWITCHED_ON))),
             ConfigField.object("auto-give").label("Auto-give").fields(
                 ConfigField.stringList("first-join").label("First-join vouchers")
                     .description("Voucher ids given once to a player joining the server for the first time, "

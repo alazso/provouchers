@@ -1,0 +1,217 @@
+package so.alaz.provouchers.limit;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Every case runs from a clock at zero and from one that passes {@link Long#MAX_VALUE} 50 ms in. */
+class RateBudgetTest {
+
+    private static final long MS = 1_000_000L;
+    private static final long INTERVAL = 100 * MS;
+
+    private final UUID player = UUID.randomUUID();
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void admitsTheBurstAtOnceThenOneMoreEachInterval(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+
+        for (int i = 0; i < 10; i++) {
+            assertThat(budget.tryTake(player, 10, INTERVAL)).as("take %d", i).isTrue();
+        }
+        assertThat(budget.tryTake(player, 10, INTERVAL)).isFalse();
+
+        clock.addAndGet(99 * MS);
+        assertThat(budget.tryTake(player, 10, INTERVAL)).isFalse();
+        clock.addAndGet(MS);
+        assertThat(budget.tryTake(player, 10, INTERVAL)).isTrue();
+        assertThat(budget.tryTake(player, 10, INTERVAL)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void aRefusedTakeChangesNothing(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget refused = new RateBudget(clock::get);
+        RateBudget untouched = new RateBudget(clock::get);
+        for (int i = 0; i < 3; i++) {
+            refused.tryTake(player, 3, INTERVAL);
+            untouched.tryTake(player, 3, INTERVAL);
+        }
+        for (int i = 0; i < 50; i++) {
+            assertThat(refused.tryTake(player, 3, INTERVAL)).isFalse();
+        }
+
+        clock.addAndGet(INTERVAL - 1);
+        assertThat(refused.tryTake(player, 3, INTERVAL)).isFalse();
+        assertThat(untouched.tryTake(player, 3, INTERVAL)).isFalse();
+        clock.addAndGet(1);
+        assertThat(refused.tryTake(player, 3, INTERVAL)).isTrue();
+        assertThat(untouched.tryTake(player, 3, INTERVAL)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void neverRefusesAHeldButtonInOneOrBothHands(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget oneHand = new RateBudget(clock::get);
+        RateBudget bothHands = new RateBudget(clock::get);
+        int refused = 0;
+        for (int i = 0; i < 10_000; i++) {
+            refused += oneHand.tryTake(player, 10, INTERVAL) ? 0 : 1;
+            refused += bothHands.tryTake(player, 10, INTERVAL) ? 0 : 1;
+            refused += bothHands.tryTake(player, 10, INTERVAL) ? 0 : 1;
+            clock.addAndGet(200 * MS);
+        }
+        assertThat(refused).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void letsAboutTenASecondOfATwentyASecondClickerThrough(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        int admitted = 0;
+        for (int i = 0; i < 200; i++) {
+            admitted += budget.tryTake(player, 10, INTERVAL) ? 1 : 0;
+            clock.addAndGet(50 * MS);
+        }
+        assertThat(admitted).isBetween(109, 111);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void keepsPlayersIndependent(long start) {
+        RateBudget budget = new RateBudget(new AtomicLong(start)::get);
+        UUID other = UUID.randomUUID();
+        for (int i = 0; i < 5; i++) {
+            budget.tryTake(player, 5, INTERVAL);
+        }
+
+        assertThat(budget.tryTake(player, 5, INTERVAL)).isFalse();
+        assertThat(budget.tryTake(other, 5, INTERVAL)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void appliesAChangedBurstOrIntervalAtTheNextCall(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        for (int i = 0; i < 2; i++) {
+            budget.tryTake(player, 2, INTERVAL);
+        }
+        assertThat(budget.tryTake(player, 2, INTERVAL)).isFalse();
+
+        assertThat(budget.tryTake(player, 5, INTERVAL)).as("a larger burst").isTrue();
+        assertThat(budget.tryTake(player, 5, INTERVAL)).isTrue();
+        assertThat(budget.tryTake(player, 5, INTERVAL)).isTrue();
+        assertThat(budget.tryTake(player, 5, INTERVAL)).isFalse();
+
+        // With one every 10 ms, the instant 500 ms ahead counts as 50 ms ahead.
+        assertThat(budget.tryTake(player, 5, 10 * MS)).as("a shorter interval").isFalse();
+        clock.addAndGet(10 * MS - 1);
+        assertThat(budget.tryTake(player, 5, 10 * MS)).isFalse();
+        clock.addAndGet(1);
+        assertThat(budget.tryTake(player, 5, 10 * MS)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void capsTheInstantAtTheBurstTimesTheIntervalInEffect(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        for (int i = 0; i < 100; i++) {
+            budget.tryTake(player, 100, 1_000 * MS);
+        }
+        assertThat(budget.tryTake(player, 100, 1_000 * MS)).isFalse();
+
+        // Lowered to 2 at once and one every 100 ms: the instant 100 s ahead counts as 200 ms ahead.
+        assertThat(budget.tryTake(player, 2, INTERVAL)).isFalse();
+        clock.addAndGet(INTERVAL - 1);
+        assertThat(budget.tryTake(player, 2, INTERVAL)).isFalse();
+        clock.addAndGet(1);
+        assertThat(budget.tryTake(player, 2, INTERVAL)).isTrue();
+        assertThat(budget.tryTake(player, 2, INTERVAL)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void purgesOnlyTheEntriesWhoseInstantPassed(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        UUID other = UUID.randomUUID();
+        assertThat(budget.purge()).isZero();
+
+        budget.tryTake(player, 10, INTERVAL);
+        clock.addAndGet(50 * MS);
+        budget.tryTake(other, 10, INTERVAL);
+        clock.addAndGet(50 * MS);
+
+        assertThat(budget.purge()).isEqualTo(1);
+        assertThat(budget.purge()).isZero();
+        clock.addAndGet(50 * MS);
+        assertThat(budget.purge()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void keepsAnEntryATakeReplacedDuringThePurge(long start) {
+        AtomicLong time = new AtomicLong(start);
+        RateBudget[] budget = new RateBudget[1];
+        boolean[] purging = {false};
+        budget[0] = new RateBudget(() -> {
+            if (purging[0]) {
+                purging[0] = false;
+                budget[0].tryTake(player, 10, INTERVAL);
+            }
+            return time.get();
+        });
+        budget[0].tryTake(player, 10, INTERVAL);
+        time.addAndGet(INTERVAL);
+
+        purging[0] = true;
+        assertThat(budget[0].purge()).isZero();
+
+        assertThat(budget[0].tryTake(player, 1, INTERVAL)).as("the replacing take is still charged").isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void admitsExactlyTheBurstOfManySimultaneousTakes(long start) throws Exception {
+        RateBudget budget = new RateBudget(new AtomicLong(start)::get);
+        int threads = 16;
+        CyclicBarrier ready = new CyclicBarrier(threads);
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<Boolean>> attempts = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                attempts.add(pool.submit(() -> {
+                    ready.await(30, TimeUnit.SECONDS);
+                    return budget.tryTake(player, 10, INTERVAL);
+                }));
+            }
+            int admitted = 0;
+            for (Future<Boolean> attempt : attempts) {
+                if (attempt.get(30, TimeUnit.SECONDS)) {
+                    admitted++;
+                }
+            }
+            assertThat(admitted).isEqualTo(10);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+}

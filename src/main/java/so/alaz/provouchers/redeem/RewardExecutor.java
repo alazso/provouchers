@@ -47,6 +47,7 @@ import so.alaz.provouchers.metrics.ErrorReports;
 import so.alaz.provouchers.hook.HookRegistry;
 import so.alaz.provouchers.hook.ItemHook;
 import so.alaz.provouchers.hook.PermissionHook;
+import so.alaz.provouchers.limit.RewardCommands;
 import so.alaz.provouchers.platform.DiscordWebhook;
 import so.alaz.provouchers.platform.Items;
 import so.alaz.provouchers.platform.PotionEffects;
@@ -178,7 +179,9 @@ public final class RewardExecutor {
         Runnable action = switch (reward.type()) {
             case CONSOLE_COMMAND -> () -> scheduler.global(() ->
                 Bukkit.dispatchCommand(Bukkit.getConsoleSender(), payload));
-            case PLAYER_COMMAND -> () -> scheduler.entity(player, () -> player.performCommand(payload),
+            // RewardCommands marks the dispatch, so /voucher redeem does not charge it to the player's rate limit.
+            case PLAYER_COMMAND -> () -> scheduler.entity(player,
+                () -> RewardCommands.run(() -> player.performCommand(payload)),
                 () -> warn(source, reward.type().name().toLowerCase(Locale.ROOT), payload,
                     "the player logged out before the command ran"));
             case MESSAGE -> () -> player.sendMessage(text.render(payload, player, argTag));

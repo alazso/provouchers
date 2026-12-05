@@ -121,6 +121,7 @@ redeem:
   requirements-not-met: "<red>Je voldoet niet aan de vereisten om dit in te wisselen."
   opened: "<green>{count}x {voucher} geopend."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Klik binnen {seconds}s nogmaals om het inwisselen van <gold>{voucher}</gold> te bevestigen."   # {seconds} {voucher}
+  too-fast: "<red>Je wisselt vouchers te snel in. Wacht even."   # rate limit: action bar on a click, chat on /voucher redeem
 
 # ---- Een code inwisselen ------------------------------------------------------------
 code:
