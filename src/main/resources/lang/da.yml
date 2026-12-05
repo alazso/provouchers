@@ -121,6 +121,7 @@ redeem:
   requirements-not-met: "<red>Du opfylder ikke kravene for at indløse dette."
   opened: "<green>Åbnede {count}x {voucher}."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Klik igen inden for {seconds}s for at bekræfte indløsningen af <gold>{voucher}</gold>."   # {seconds} {voucher}
+  too-fast: "<red>Du indløser vouchers for hurtigt. Vent et øjeblik."   # rate limit: action bar on a click, chat on /voucher redeem
 
 # ---- Indløsning af en kode ---------------------------------------------------------
 code:

@@ -63,7 +63,9 @@ class VoucherMetricsTest {
             "placeholder_requests:COUNTER",
             "placeholders_requested:STRING_LIST",
             "loaded_bundles:NUMBER",
-            "bundle_gives:COUNTER");
+            "bundle_gives:COUNTER",
+            "uses_rate_limit:BOOL",
+            "rate_limited:COUNTER");
     }
 
     @Test
@@ -89,6 +91,26 @@ class VoucherMetricsTest {
 
         assertThat(chart(configured, "stash_overflow").stringSupplier.get()).isEqualTo("stash");
         assertThat(chart(configured, "uses_stash_expiry").boolSupplier.get()).isTrue();
+    }
+
+    @Test
+    void readsTheRateLimitSwitchFromTheConfigurationInEffectAtEachPoll() {
+        YamlConfiguration[] current = {new YamlConfiguration()};
+        List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
+            () -> "sqlite", () -> "none", () -> current[0]);
+        assertThat(chart(configured, "uses_rate_limit").boolSupplier.get()).isTrue();
+
+        YamlConfiguration reloaded = new YamlConfiguration();
+        reloaded.set("redeem.rate-limit.enabled", false);
+        current[0] = reloaded;
+
+        assertThat(chart(configured, "uses_rate_limit").boolSupplier.get()).isFalse();
+
+        YamlConfiguration scalar = new YamlConfiguration();
+        scalar.set("redeem.rate-limit", false);
+        current[0] = scalar;
+
+        assertThat(chart(configured, "uses_rate_limit").boolSupplier.get()).isFalse();
     }
 
     @Test

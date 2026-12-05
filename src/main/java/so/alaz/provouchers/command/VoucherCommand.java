@@ -33,6 +33,7 @@ import so.alaz.provouchers.give.BundleService;
 import so.alaz.provouchers.give.VoucherGiveService;
 import so.alaz.provouchers.gui.FromhandGui;
 import so.alaz.provouchers.gui.PreviewGui;
+import so.alaz.provouchers.limit.RewardCommands;
 import so.alaz.provouchers.locale.Messages;
 import so.alaz.provouchers.platform.ItemBuilder;
 import so.alaz.provouchers.platform.Text;
@@ -575,7 +576,12 @@ public final class VoucherCommand {
             return;
         }
         String arg = hasArg ? StringArgumentType.getString(ctx, "arg") : null;
-        redeemHandler.redeemCode(player, StringArgumentType.getString(ctx, "code"), arg);
+        // Only the player's own command counts toward the rate limit: not the console, a command block, another
+        // sender's execute as, or a player-command: reward line.
+        boolean selfSent = source.getSender() instanceof Player sender
+            && sender.getUniqueId().equals(player.getUniqueId())
+            && !RewardCommands.running();
+        redeemHandler.redeemCode(player, StringArgumentType.getString(ctx, "code"), arg, selfSent);
     }
 
     private void preview(CommandSourceStack source) {

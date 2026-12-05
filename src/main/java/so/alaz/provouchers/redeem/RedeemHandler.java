@@ -47,6 +47,7 @@ import so.alaz.provouchers.config.LiveSettings;
 import so.alaz.provouchers.cooldown.CooldownService;
 import so.alaz.provouchers.cooldown.CooldownTiers;
 import so.alaz.provouchers.gui.ConfirmGui;
+import so.alaz.provouchers.limit.RedeemLimiter;
 import so.alaz.provouchers.metrics.ErrorReports;
 import so.alaz.provouchers.locale.Messages;
 import so.alaz.provouchers.platform.PendingSettlements;
@@ -85,8 +86,16 @@ import java.util.function.Supplier;
  * <p>Paper runs neither callback of a hop still scheduled when the plugin disables, and
  * cancels the delayed give-back retries, so each hop and retry is tracked until it starts
  * and {@link #settleForShutdown} settles what is still pending.
+ *
+ * <p>A {@link RedeemLimiter} limits how fast one player starts redeems: each right-click on a
+ * voucher, and each {@code /voucher redeem} the player sent, is charged before any other check,
+ * and a refused one does nothing else. The Confirm button of a two-step menu re-enters past that
+ * charge. Players with {@code provouchers.bypass.rate-limit} are not limited.
  */
 public final class RedeemHandler {
+
+    /** Exempts a player from the redeem rate limit. */
+    private static final String BYPASS_RATE_LIMIT = "provouchers.bypass.rate-limit";
 
     /**
      * How long an unreleased in-flight redeem blocks its voucher. Must exceed the slowest verification,
@@ -122,6 +131,8 @@ public final class RedeemHandler {
     /** The config.yml settings read on every use, so a reload or a ComfiConf save applies them at once. */
     private final Supplier<LiveSettings> settings;
     private final ConfirmationTracker confirmations;
+    /** How fast each player starts redeems, by right-click or by their own {@code /voucher redeem}. */
+    private final RedeemLimiter limiter = new RedeemLimiter();
     /** One item redeem at a time per player and voucher, held from the click until it settles. */
     private final InFlightGuard inFlight = new InFlightGuard(IN_FLIGHT_LIFETIME_SECONDS);
     /** The stamp ids of unsettled item redeems, each owned by its redeem's in-flight ticket. */
@@ -173,10 +184,22 @@ public final class RedeemHandler {
 
     /**
      * Attempts to redeem the voucher held in {@code hand}. When {@code sneaking} and the
-     * voucher allows batch open, the whole stack is redeemed at once.
+     * voucher allows batch open, the whole stack is redeemed at once. A click the rate limit
+     * refuses only shows {@code redeem.too-fast} in the action bar.
      */
     public void redeemHeldVoucher(Player player, EquipmentSlot hand, boolean sneaking) {
+        if (!limiter.admitClick(player.getUniqueId(), settings.get().limits(),
+                player.hasPermission(BYPASS_RATE_LIMIT))) {
+            counters.recordRateLimited();
+            player.sendActionBar(text.render(messages.get(player, "redeem.too-fast"), player));
+            return;
+        }
         redeemHeldVoucher(player, hand, sneaking, false);
+    }
+
+    /** Drops the rate-limit state of players whose budget is full again. Safe to call from any thread. */
+    public void purgeLimits() {
+        limiter.purge();
     }
 
     /**
@@ -773,8 +796,22 @@ public final class RedeemHandler {
         });
     }
 
-    /** Attempts to redeem a typeable code by its literal input and optional argument. */
-    public void redeemCode(Player player, String input, @Nullable String argument) {
+    /**
+     * Attempts to redeem a typeable code by its literal input and optional argument.
+     *
+     * @param selfSent whether the player sent the command, outside a {@code player-command:} reward line; only such
+     *     an attempt is charged to the rate limit, and one it refuses only answers {@code redeem.too-fast}
+     */
+    public void redeemCode(Player player, String input, @Nullable String argument, boolean selfSent) {
+        if (selfSent) {
+            RedeemLimiter.Gate gate = limiter.beforeCode(player.getUniqueId(), settings.get().limits(),
+                player.hasPermission(BYPASS_RATE_LIMIT));
+            if (gate == RedeemLimiter.Gate.TOO_FAST) {
+                counters.recordRateLimited();
+                send(player, messages.get(player, "redeem.too-fast"));
+                return;
+            }
+        }
         VoucherCode code = registry.findCode(input);
         if (code == null) {
             send(player, messages.get(player, "code.unknown"));

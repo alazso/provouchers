@@ -70,6 +70,7 @@ Create vouchers and redeemable codes backed by a **powerful ecosystem of integra
 - **Owner-only** vouchers: only the player it was given to may redeem it.
 - **Two-step confirmation**: require a second click, as a chat prompt or a GUI dialog.
 - Blocked in creative and spectator, and as a crafting ingredient or in anvils, grindstones, looms, item frames, and more.
+- **Redeem rate limit**: caps how fast one player can start redeems by right-click or `/voucher redeem`, so auto-clickers are slowed while normal play is not; staff can bypass it.
 
 **Localization**
 - **Per-player locale**: Player A sees Polish while Player B sees French, from their client language, no commands needed.

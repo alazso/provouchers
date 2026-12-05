@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.configuration.Configuration;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.config.RedeemLimits;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
@@ -122,7 +123,10 @@ public final class VoucherMetrics {
             MetricChart.stringList("placeholders_requested", counters::placeholdersRequested),
             // Bundles
             MetricChart.number("loaded_bundles", registry::bundleCount),
-            MetricChart.counter("bundle_gives", counters::bundleGives));
+            MetricChart.counter("bundle_gives", counters::bundleGives),
+            // Redeem limits
+            MetricChart.bool("uses_rate_limit", () -> RedeemLimits.from(config.get(), ignored -> { }).rateLimit()),
+            MetricChart.counter("rate_limited", counters::rateLimited));
     }
 
     private static List<String> activeIntegrations() {

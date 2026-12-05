@@ -1,0 +1,91 @@
+package so.alaz.provouchers.locale;
+
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** The bundled translations against the bundled English, which every missing key falls back to. */
+class BundledLanguagesTest {
+
+    private static final Path LANG = Path.of("src", "main", "resources", "lang");
+
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{[A-Za-z0-9_-]+}");
+
+    @Test
+    void everyTranslationHasEveryEnglishKeyWithTheSamePlaceholders() throws IOException {
+        YamlConfiguration english = load(LANG.resolve("en.yml"));
+        List<Path> translations = translations();
+        assertThat(translations).extracting(path -> path.getFileName().toString())
+            .containsExactlyInAnyOrder("da.yml", "de.yml", "es.yml", "fr.yml", "nl.yml", "pl.yml");
+
+        List<String> mismatches = new ArrayList<>();
+        for (Path file : translations) {
+            YamlConfiguration translation = load(file);
+            for (String key : english.getKeys(true)) {
+                if (english.isConfigurationSection(key)) {
+                    continue;
+                }
+                if (!translation.contains(key, true) || translation.isConfigurationSection(key)) {
+                    mismatches.add(file.getFileName() + ": " + key + " is missing");
+                    continue;
+                }
+                Set<String> expected = placeholders(english.get(key));
+                Set<String> actual = placeholders(translation.get(key));
+                if (!expected.equals(actual)) {
+                    mismatches.add(file.getFileName() + ": " + key + " has " + actual + " instead of " + expected);
+                }
+            }
+        }
+        assertThat(mismatches).isEmpty();
+    }
+
+    @Test
+    void everyLanguageHasTheRateLimitMessage() throws IOException {
+        List<Path> files = new ArrayList<>(translations());
+        files.add(LANG.resolve("en.yml"));
+        for (Path file : files) {
+            assertThat(load(file).getString("redeem.too-fast")).as(file.getFileName().toString())
+                .isNotBlank().doesNotContain("{");
+        }
+    }
+
+    private static List<Path> translations() throws IOException {
+        try (Stream<Path> listing = Files.list(LANG)) {
+            return listing.filter(path -> path.getFileName().toString().endsWith(".yml"))
+                .filter(path -> !path.getFileName().toString().equals("en.yml"))
+                .sorted().toList();
+        }
+    }
+
+    private static YamlConfiguration load(Path file) throws IOException {
+        YamlConfiguration lang = new YamlConfiguration();
+        try {
+            lang.load(file.toFile());
+        } catch (InvalidConfigurationException e) {
+            throw new AssertionError(file.getFileName() + " is not valid YAML: " + e.getMessage(), e);
+        }
+        return lang;
+    }
+
+    private static Set<String> placeholders(Object value) {
+        Set<String> found = new TreeSet<>();
+        Matcher matcher = PLACEHOLDER.matcher(String.valueOf(value));
+        while (matcher.find()) {
+            found.add(matcher.group());
+        }
+        return found;
+    }
+}

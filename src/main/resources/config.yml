@@ -74,6 +74,20 @@ redeem:
   # How the confirmation is asked: "chat" (click again after a chat prompt) or
   # "gui" (a confirm/cancel menu showing the voucher).
   confirm-style: chat
+  # How fast one player can start redeems: right-clicks on a voucher and the player's own
+  # /voucher redeem, counted together. A shift-right-click that opens a whole stack counts
+  # once, and the Confirm button of a two-step menu does not count again. Up to "burst"
+  # redeems at once, then "per-second" more each second. Holding right-click sends about 5
+  # a second (10 with a voucher in each hand), so the defaults only slow auto-clickers. A
+  # refused click does nothing and shows redeem.too-fast in the action bar; a refused
+  # /voucher redeem shows it in chat. Players with provouchers.bypass.rate-limit (ops by
+  # default) are not limited, and neither are commands run for a player by the console, a
+  # command block or another player, such as execute as <player> run voucher redeem <code>,
+  # or by a player-command: line of a voucher's or code's rewards.
+  rate-limit:
+    enabled: true
+    burst: 10          # 1 to 100
+    per-second: 10     # 1 to 100
 
 # Vouchers given automatically to a player joining for the first time: one copy
 # of each voucher id, and one of each bundle written as @ and its id.

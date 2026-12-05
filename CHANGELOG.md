@@ -45,6 +45,10 @@ All notable changes to ProVouchers are documented here. This project follows
   payload templates use `%arg%` without `has-argument: true`; add it to keep taking the
   argument. Language files already in the plugin's `lang` folder are not updated, so they
   show the three new code messages in English.
+- A Stash menu now ignores clicks on its cards and on Claim all while a claim started from it
+  runs, until the menu refreshes. Every click used to start a claim, so a second click on a
+  card answered that the reward was no longer available, and repeated Claim all clicks ran
+  side by side.
 
 ### Fixed
 - `/voucher reload <id>` of a code file whose `code:` changed left the old code redeemable
@@ -243,6 +247,22 @@ All notable changes to ProVouchers are documented here. This project follows
 - API: `VoucherService.bundleIds()`, `giveBundle(Player, String, int)` and
   `stashBundle(UUID, String, int)`. A bundle is given or stashed only when it can be given
   whole.
+- A per-player limit on how fast redeems start: right-clicks on a voucher and the player's
+  own `/voucher redeem`, counted together. `redeem.rate-limit` in `config.yml` allows `burst`
+  redeems at once (10), then `per-second` more each second (10), each 1 to 100. Holding
+  right-click sends about 5 a second, or 10 with a voucher in each hand, so the defaults only
+  slow auto-clickers. A shift-right-click that opens a whole stack counts once, and the
+  Confirm button of a two-step menu does not count again. A refused click does nothing and
+  shows the new `redeem.too-fast` message in the action bar; a refused `/voucher redeem`
+  shows it in chat. Commands run from the console or a command block, another player's
+  `execute as`, and `command:` and `player-command:` reward lines are not limited. The limit
+  is also on for an existing `config.yml`, which does not get the new keys; set
+  `redeem.rate-limit.enabled` to `false` to turn it off. `/voucher reload` and the web editor
+  apply a change at once, and the editor warns about a `per-second` below 5. Players with
+  the new `provouchers.bypass.rate-limit` permission are not limited. Like every
+  ProVouchers permission it defaults to op, so test the limit with a non-op account, and a
+  rank granted `provouchers.bypass.*` or `provouchers.*` skips it too. Language files already
+  in the plugin's `lang` folder are not updated, so they show the new message in English.
 
 ## [1.6.0] - 2026-10-28
 
