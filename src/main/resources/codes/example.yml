@@ -37,7 +37,8 @@ max-uses: 100                     # global cap across all players; -1 = unlimite
 uses-per-player: 1                # how many times one player may redeem it (>= 1)
 # expiry: "2026-12-31T23:59:59Z"  # absolute ISO instant. Codes have no give time, so
                                   # use an absolute date, not a relative duration.
-# has-argument: false             # accept a trailing argument, exposed to rewards as %arg%
+# has-argument: false             # true: /voucher redeem needs an argument after the code, exposed to
+#                                 # rewards as %arg%; false: an argument is refused
                                   # e.g. /voucher redeem REFER Steve  ->  %arg% is "Steve"
 
 # ---- Conditions: all must pass; the first failure stops the redeem ----------

@@ -132,6 +132,9 @@ code:
   already-redeemed: "<red>Je hebt deze code al ingewisseld."
   global-limit: "<red>Deze code heeft zijn globale gebruikslimiet bereikt."
   verify-failed: "<red>Kon de code niet verifiëren. Probeer het opnieuw."
+  argument-not-accepted: "<red>Deze code accepteert geen argument."
+  argument-required: "<red>Deze code heeft een argument erna nodig."
+  invalid-argument: "<red>Typ na deze code één woord van A-Z, 0-9 en _ . : -."
   redeemed: "<green>Code ingewisseld."
 
 # ---- Soulbound-beperkingen (getoond in de actiebalk) ----------------------------------

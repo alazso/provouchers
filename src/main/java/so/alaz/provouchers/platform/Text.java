@@ -27,7 +27,7 @@ public final class Text {
 
     /** Parses the input as MiniMessage, without PlaceholderAPI resolution. */
     public Component render(String input) {
-        return deserialize(applyPlaceholders(input, null));
+        return deserialize(applyPlaceholders(input, null), TagResolver.empty());
     }
 
     /**
@@ -35,7 +35,12 @@ public final class Text {
      * present), then parses the result as MiniMessage.
      */
     public Component render(String input, @Nullable Player viewer) {
-        return deserialize(applyPlaceholders(input, viewer));
+        return render(input, viewer, TagResolver.empty());
+    }
+
+    /** {@link #render(String, Player)} with {@code tags} added to the MiniMessage resolvers. */
+    public Component render(String input, @Nullable Player viewer, TagResolver tags) {
+        return deserialize(applyPlaceholders(input, viewer), tags);
     }
 
     public List<Component> render(List<String> lines, @Nullable Player viewer) {
@@ -60,18 +65,18 @@ public final class Text {
     }
 
     /**
-     * Parses already-resolved text as MiniMessage with MiniPlaceholders' resolvers when installed,
-     * falling back to parsing without them if an expansion throws.
+     * Parses already-resolved text as MiniMessage with {@code tags} and MiniPlaceholders' resolvers when installed,
+     * falling back to parsing without MiniPlaceholders if an expansion throws.
      */
-    private Component deserialize(String resolved) {
+    private Component deserialize(String resolved, TagResolver tags) {
         TagResolver miniPlaceholders = miniPlaceholderResolver();
         if (miniPlaceholders == null) {
-            return mm.deserialize(resolved);
+            return mm.deserialize(resolved, tags);
         }
         try {
-            return mm.deserialize(resolved, miniPlaceholders);
+            return mm.deserialize(resolved, tags, miniPlaceholders);
         } catch (RuntimeException ex) {
-            return mm.deserialize(resolved);
+            return mm.deserialize(resolved, tags);
         }
     }
 

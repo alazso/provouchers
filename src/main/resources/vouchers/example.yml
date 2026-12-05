@@ -14,7 +14,7 @@
 #  Text uses MiniMessage (<gold>, <gradient:#a:#b>, ...), with PlaceholderAPI and
 #  MiniPlaceholders when installed. Placeholders, usable in text and rewards:
 #    %player%              the redeemer's name
-#    %arg%                 argument from /voucher redeem (needs has-argument: true)
+#    %arg%                 the argument given to /voucher stashgive
 #    %random:1-5%          a random integer in the range
 #    %random:1-5:loot%     a named roll: reused everywhere the same name appears
 #    %expiry%              this voucher's expiry, as "in 30d" / "on 2026-12-31" / "never"
@@ -60,7 +60,7 @@ stackable: true                   # false = anti-dupe: each copy tracked, never 
 # enabled: true                   # set false to keep the voucher loaded but not redeemable
 # unredeemable: false             # display only, cannot be redeemed
 # owner-only: false               # only the player it was given to may redeem
-# has-argument: false             # fills %arg% from /voucher redeem <code> <arg>
+# has-argument: false             # no effect on a voucher
 # max-uses: -1                    # global cap on redemptions across all players (-1 = unlimited)
 # uses-per-player: -1             # lifetime redemptions per player (-1 = unlimited)
 # expiry: "30d"                   # "30d" from give time, or a date like 2026-12-31; blank = never

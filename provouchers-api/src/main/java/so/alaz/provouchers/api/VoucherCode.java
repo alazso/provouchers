@@ -27,6 +27,9 @@ public interface VoucherCode {
     @Nullable
     String expiry();
 
-    /** Whether a free-form argument is accepted. */
+    /**
+     * Whether the code takes an argument: when {@code true}, {@code /voucher redeem} needs one after the code;
+     * when {@code false}, it refuses one.
+     */
     boolean hasArgument();
 }

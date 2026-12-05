@@ -96,6 +96,7 @@ class ConfigManagerTest {
     @Test
     void loadsAKnownEffectAndLeavesAPlaceholderKeyForRedeem() throws Exception {
         Files.writeString(codes.resolve("buff.yml"), """
+            has-argument: true
             rewards:
               - "effect: minecraft:SPEED 2m 2"
               - "effect: %arg% 30s"
@@ -103,6 +104,38 @@ class ConfigManagerTest {
 
         assertThat(manager.reload()).isEmpty();
         assertThat(registry.findCode("buff").rewards()).hasSize(2);
+    }
+
+    @Test
+    void notesACodeThatUsesTheArgumentWithoutHasArgumentAndStillLoadsIt() throws Exception {
+        Files.writeString(codes.resolve("refer.yml"), """
+            rewards:
+              - "message: hi"
+            random-rewards:
+              - weight: 1
+                rewards:
+                  - "broadcast: <green>%player% was referred by %arg%!"
+            """);
+
+        assertThat(manager.reload()).containsExactly("refer.yml: uses %arg% without has-argument: true, so /voucher"
+            + " redeem refuses an argument for it and %arg% is always empty; add has-argument: true to take one");
+        assertThat(registry.findCode("refer")).isNotNull();
+    }
+
+    @Test
+    void notesACodeWhoseWebhookTemplateUsesTheArgumentWithoutHasArgument() throws Exception {
+        Files.writeString(codes.resolve("refer.yml"), """
+            discord-webhooks:
+              log:
+                url: "https://discord.com/api/webhooks/1/abc"
+                payload:
+                  content: "Referred by %arg%"
+            rewards:
+              - "discord: @log"
+            """);
+
+        assertThat(manager.reload()).containsExactly("refer.yml: uses %arg% without has-argument: true, so /voucher"
+            + " redeem refuses an argument for it and %arg% is always empty; add has-argument: true to take one");
     }
 
     @Test

@@ -2,6 +2,8 @@ package so.alaz.provouchers.redeem;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -34,6 +36,7 @@ import so.alaz.provouchers.reward.RepairRewardPayload;
 import so.alaz.provouchers.reward.RewardItemPayload;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardRefs;
+import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.reward.TeleportRewardPayload;
 import so.alaz.provouchers.reward.XpRewardPayload;
@@ -68,6 +71,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Stream;
 
 /**
  * Runs reward actions for a player. Must be called on the player's region thread: messages, titles,
@@ -159,8 +163,11 @@ public final class RewardExecutor {
             return;
         }
         // namedRolls is shared across the rewards, so %random:a-b:name% has the same value in each.
-        String payload = Placeholders.apply(reward.payload(), player.getName(), arg,
-            ThreadLocalRandom.current(), namedRolls);
+        String payload = rendersArgument(reward.type())
+            ? Placeholders.applyWithArgTag(reward.payload(), player.getName(), arg, ThreadLocalRandom.current(),
+                namedRolls)
+            : Placeholders.apply(reward.payload(), player.getName(), arg, ThreadLocalRandom.current(), namedRolls);
+        TagResolver argTag = Placeholder.unparsed(Placeholders.ARG_TAG, arg == null ? "" : arg);
         // A switch expression, so the compiler rejects a RewardType without a case here.
         Runnable action = switch (reward.type()) {
             case CONSOLE_COMMAND -> () -> scheduler.global(() ->
@@ -168,18 +175,18 @@ public final class RewardExecutor {
             case PLAYER_COMMAND -> () -> scheduler.entity(player, () -> player.performCommand(payload),
                 () -> warn(source, reward.type().name().toLowerCase(Locale.ROOT), payload,
                     "the player logged out before the command ran"));
-            case MESSAGE -> () -> player.sendMessage(text.render(payload, player));
+            case MESSAGE -> () -> player.sendMessage(text.render(payload, player, argTag));
             case BROADCAST -> () -> {
-                Component message = text.render(payload, player);
+                Component message = text.render(payload, player, argTag);
                 scheduler.global(() -> Bukkit.broadcast(message));
             };
             case TITLE -> () -> {
                 String[] parts = payload.split("\\|", 2);
-                Component title = text.render(parts[0], player);
-                Component subtitle = parts.length > 1 ? text.render(parts[1], player) : Component.empty();
+                Component title = text.render(parts[0], player, argTag);
+                Component subtitle = parts.length > 1 ? text.render(parts[1], player, argTag) : Component.empty();
                 player.showTitle(Title.title(title, subtitle, TITLE_TIMES));
             };
-            case ACTIONBAR -> () -> player.sendActionBar(text.render(payload, player));
+            case ACTIONBAR -> () -> player.sendActionBar(text.render(payload, player, argTag));
             case SOUND -> () -> Sounds.play(player, payload);
             case ITEM -> () -> giveItem(player, source, payload, refs.items());
             case CURRENCY -> () -> applyCurrency(player, payload);
@@ -509,6 +516,47 @@ public final class RewardExecutor {
                     "no write-capable permission provider (LuckPerms), or no change");
             }
         });
+    }
+
+    /**
+     * Whether a reward of {@code type} renders its text as MiniMessage and so takes the argument as the
+     * {@link Placeholders#ARG_TAG} tag, which inserts it as unparsed text.
+     */
+    static boolean rendersArgument(RewardType type) {
+        return switch (type) {
+            case MESSAGE, BROADCAST, TITLE, ACTIONBAR -> true;
+            case CONSOLE_COMMAND, PLAYER_COMMAND, SOUND, ITEM, CURRENCY, XP, GROUP, PERMISSION, DISCORD, HEAL, FEED,
+                 POTION_EFFECT, REPAIR, TELEPORT, VOUCHER, BUNDLE -> false;
+        };
+    }
+
+    /**
+     * Whether a code with these rewards takes {@code argument}, which a player typed: a
+     * {@linkplain Placeholders#isWord word} always, and other text only when no reward inserts the argument into a
+     * command, an amount, a key, a Discord post or the arguments of a MiniMessage tag. A {@code discord} line uses it
+     * when the line names {@code %arg%} or names a webhook whose payload template does.
+     */
+    public static boolean acceptsArgument(String argument, List<RewardLine> rewards, List<RewardSet> randomRewards,
+                                          Map<String, WebhookSpec> webhooks) {
+        if (Placeholders.isWord(argument)) {
+            return true;
+        }
+        return Stream.concat(rewards.stream(), randomRewards.stream().flatMap(set -> set.rewards().stream()))
+            .noneMatch(line -> rendersArgument(line.type()) ? Placeholders.mentionsArgInsideTag(line.payload())
+                : usesArgument(line, webhooks));
+    }
+
+    private static boolean usesArgument(RewardLine line, Map<String, WebhookSpec> webhooks) {
+        if (Placeholders.mentionsArg(line.payload())) {
+            return true;
+        }
+        if (line.type() != RewardType.DISCORD) {
+            return false;
+        }
+        DiscordRewardPayload spec = DiscordRewardPayload.parse(line.payload());
+        WebhookSpec webhook = spec.isNamedRef() ? webhooks.get(spec.namedRef()) : null;
+        return webhook != null && webhook.payload() != null
+            && WebhookPayload.anyString(webhook.payload(), Placeholders::mentionsArg);
     }
 
     /** Whether a reward only notifies and grants nothing; such rewards are skipped when quiet (batch open). */

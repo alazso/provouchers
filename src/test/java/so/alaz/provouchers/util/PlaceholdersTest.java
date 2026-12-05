@@ -91,6 +91,65 @@ class PlaceholdersTest {
     }
 
     @Test
+    void renderedTextTakesAnArgumentThatIsNotAWordAsTheArgTag() {
+        String tag = "<" + Placeholders.ARG_TAG + ">";
+        String argument = "<red><bold>[Staff] Notch %player_name% x|<gold>FAKE";
+
+        assertThat(Placeholders.applyWithArgTag("<green>%player% was referred by %arg%!|{arg}", "Alice", argument,
+            new Random(1), new HashMap<>())).isEqualTo("<green>Alice was referred by " + tag + "!|" + tag);
+    }
+
+    @Test
+    void renderedTextTakesAWordANumberOrNothingAsWritten() {
+        assertThat(Placeholders.applyWithArgTag("<click:suggest_command:'/msg %arg% '>%arg%</click>", "Alice",
+            ".Steve_99", new Random(1), new HashMap<>()))
+            .isEqualTo("<click:suggest_command:'/msg .Steve_99 '>.Steve_99</click>");
+        assertThat(Placeholders.applyWithArgTag("%random:7-%arg%%", "Steve", "7", new Random(1), new HashMap<>()))
+            .isEqualTo("7");
+        assertThat(Placeholders.applyWithArgTag("by %arg%!", "Steve", null, new Random(1), new HashMap<>()))
+            .isEqualTo("by !");
+    }
+
+    @Test
+    void renderedTextTakesTheArgumentAsWrittenInsideATag() {
+        String tag = "<" + Placeholders.ARG_TAG + ">";
+
+        assertThat(Placeholders.applyWithArgTag("<click:suggest_command:'/msg %arg% thanks'>Thank %arg%</click>",
+            "Alice", "Steve Jobs", new Random(1), new HashMap<>()))
+            .isEqualTo("<click:suggest_command:'/msg Steve Jobs thanks'>Thank " + tag + "</click>");
+        assertThat(Placeholders.applyWithArgTag("<click:run_command:/warp {arg}>Go</click> \\<b>%arg%", "Alice",
+            "my base", new Random(1), new HashMap<>()))
+            .isEqualTo("<click:run_command:/warp my base>Go</click> \\<b>" + tag);
+    }
+
+    @Test
+    void mentionsArgInsideTagFollowsTagsQuotesAndEscapes() {
+        assertThat(Placeholders.mentionsArgInsideTag("<click:run_command:/warp %arg%>Go</click>")).isTrue();
+        assertThat(Placeholders.mentionsArgInsideTag("<hover:show_text:'a > b %arg%'>x")).isTrue();
+        assertThat(Placeholders.mentionsArgInsideTag("<red>Thank %arg%</red>")).isFalse();
+        assertThat(Placeholders.mentionsArgInsideTag("a \\<b %arg%")).isFalse();
+        assertThat(Placeholders.mentionsArgInsideTag("<hover:show_text:'it\\'s'>%arg%")).isFalse();
+    }
+
+    @Test
+    void aWordIsAsciiLettersDigitsAndUnderscoreDotColonOrHyphen() {
+        for (String word : List.of("Steve", ".Steve_99", "minecraft:the_nether", "-5", "1.5", "kit-2")) {
+            assertThat(Placeholders.isWord(word)).as(word).isTrue();
+        }
+        for (String other : List.of("", "@a", "*", "Notch 100", "<red>", "%player_name%", "a|b", "[x](y)", "50%",
+            "Stéve", "a\nb")) {
+            assertThat(Placeholders.isWord(other)).as(other).isFalse();
+        }
+    }
+
+    @Test
+    void mentionsArgFindsBothFormsOnly() {
+        assertThat(Placeholders.mentionsArg("give %arg% 1")).isTrue();
+        assertThat(Placeholders.mentionsArg("hi {arg}")).isTrue();
+        assertThat(Placeholders.mentionsArg("%args% arg %player%")).isFalse();
+    }
+
+    @Test
     void blankArgBecomesEmptyString() {
         assertThat(Placeholders.apply("reward {arg}", "Steve", null)).isEqualTo("reward ");
     }

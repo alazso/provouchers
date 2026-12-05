@@ -132,6 +132,9 @@ code:
   already-redeemed: "<red>Du har allerede indløst denne kode."
   global-limit: "<red>Denne kode har nået sin globale brugsgrænse."
   verify-failed: "<red>Kunne ikke verificere koden. Prøv igen."
+  argument-not-accepted: "<red>Denne kode tager ikke imod et argument."
+  argument-required: "<red>Denne kode skal have et argument efter sig."
+  invalid-argument: "<red>Skriv efter denne kode ét ord af A-Z, 0-9 og _ . : -."
   redeemed: "<green>Kode indløst."
 
 # ---- Soulbound-begrænsninger (vises i handlingslinjen) -------------------------------

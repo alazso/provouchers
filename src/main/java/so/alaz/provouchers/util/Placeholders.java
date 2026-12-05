@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
  * while an argument that holds a random placeholder stays literal text.
  *
  * <p>These are ProVouchers' own placeholders, distinct from PlaceholderAPI. MiniMessage
- * markup and PlaceholderAPI placeholders are left for the text renderer to resolve.
+ * markup and PlaceholderAPI placeholders are left for the text renderer to resolve. Message,
+ * broadcast, title and actionbar rewards take the argument through {@link #applyWithArgTag}.
  */
 public final class Placeholders {
 
@@ -39,6 +40,12 @@ public final class Placeholders {
 
     /** An argument inserted before randoms roll; it holds no character that can form a placeholder. */
     private static final Pattern WHOLE_NUMBER = Pattern.compile("-?\\d+");
+
+    /** An argument that is safe to insert anywhere; see {@link #isWord}. */
+    private static final Pattern WORD = Pattern.compile("[A-Za-z0-9_.:-]+");
+
+    /** The MiniMessage tag name {@link #applyWithArgTag} inserts for an argument that is not a word. */
+    public static final String ARG_TAG = "pv_arg";
 
     /** The expiry token, valid in a voucher's display name and lore, resolved at build time. */
     public static final String EXPIRY = "%expiry%";
@@ -77,12 +84,82 @@ public final class Placeholders {
      */
     public static String apply(String input, String playerName, @Nullable String arg, Random random,
                                Map<String, Long> namedRolls) {
+        return apply(input, playerName, arg == null ? "" : arg, false, random, namedRolls);
+    }
+
+    /**
+     * {@link #apply(String, String, String, Random, Map)} for text that is rendered as MiniMessage: outside a tag, an
+     * argument that is not a {@linkplain #isWord word} is inserted as the {@code <}{@link #ARG_TAG}{@code >} tag,
+     * which the renderer fills with the argument as unparsed text, so PlaceholderAPI, MiniMessage and a title's
+     * {@code |} never read it. Inside a tag's arguments, such as the command of a {@code <click>}, MiniMessage
+     * fills no tag, so the argument is inserted as written there; {@link #mentionsArgInsideTag} finds such text.
+     * A word or an empty argument is inserted as written everywhere.
+     */
+    public static String applyWithArgTag(String input, String playerName, @Nullable String arg, Random random,
+                                         Map<String, Long> namedRolls) {
+        return apply(input, playerName, arg == null ? "" : arg, true, random, namedRolls);
+    }
+
+    /** Whether {@code text} holds the argument placeholder inside a MiniMessage tag's arguments. */
+    public static boolean mentionsArgInsideTag(String text) {
+        Matcher matcher = ARG.matcher(text);
+        while (matcher.find()) {
+            if (insideTag(text, matcher.start())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether {@code value} is one word of ASCII letters, digits and {@code _ . : -}: text that no placeholder,
+     * MiniMessage tag, command selector or wildcard can be formed from, and that a command reads as one argument.
+     */
+    public static boolean isWord(String value) {
+        return WORD.matcher(value).matches();
+    }
+
+    /** Whether {@code text} holds the argument placeholder in either form. */
+    public static boolean mentionsArg(String text) {
+        return ARG.matcher(text).find();
+    }
+
+    private static String apply(String input, String playerName, String argValue, boolean argAsTag, Random random,
+                                Map<String, Long> namedRolls) {
         if (input == null || input.isEmpty()) {
             return input;
         }
-        String argValue = arg == null ? "" : arg;
         String text = WHOLE_NUMBER.matcher(argValue).matches() ? insert(ARG, input, playerName, argValue) : input;
-        return insert(PLAYER_OR_ARG, applyRandom(text, random, namedRolls), playerName, argValue);
+        String rolled = applyRandom(text, random, namedRolls);
+        String outsideTags = argAsTag && !argValue.isEmpty() && !isWord(argValue) ? "<" + ARG_TAG + ">" : argValue;
+        return PLAYER_OR_ARG.matcher(rolled).replaceAll(match -> Matcher.quoteReplacement(
+            match.group().contains("player") ? playerName
+                : outsideTags.equals(argValue) || insideTag(rolled, match.start()) ? argValue : outsideTags));
+    }
+
+    /**
+     * Whether the text before {@code index} leaves a MiniMessage tag open: a {@code <} not escaped by a backslash and
+     * not yet closed by a {@code >} outside quotes. A {@code <} inside an open tag starts the tag again, as MiniMessage
+     * reads it. A {@code <} that MiniMessage would show as text, such as one never closed, also counts as open.
+     */
+    private static boolean insideTag(String text, int index) {
+        boolean inTag = false;
+        char quote = 0;
+        for (int i = 0; i < index; i++) {
+            char c = text.charAt(i);
+            if (c == '\\') {
+                i++;
+            } else if (!inTag) {
+                inTag = c == '<';
+            } else if (quote != 0) {
+                quote = c == quote ? 0 : quote;
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (c == '>') {
+                inTag = false;
+            }
+        }
+        return inTag;
     }
 
     /**
