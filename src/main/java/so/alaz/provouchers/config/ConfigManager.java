@@ -9,6 +9,8 @@ import so.alaz.provouchers.reward.PotionEffectRewardPayload;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
+import so.alaz.provouchers.reward.WebhookPayload;
+import so.alaz.provouchers.util.Placeholders;
 import so.alaz.provouchers.voucher.CustomItemRef;
 import so.alaz.provouchers.voucher.ItemResolver;
 import so.alaz.provouchers.voucher.Voucher;
@@ -503,13 +505,28 @@ public final class ConfigManager {
         }
     }
 
-    /** Notes, without blocking the load, when a code uses deprecated curly-brace placeholders. */
+    /**
+     * Notes, without blocking the load, when a code uses deprecated curly-brace placeholders, and when its rewards or
+     * its webhook payload templates use the argument without {@code has-argument: true}.
+     */
     private static void warnCodePlaceholders(String fileName, VoucherCode code, List<String> errors) {
         List<String> texts = new ArrayList<>();
         addRewardAndConditionText(texts, code.rewards(), code.randomRewards(), code.conditionMaps());
         if (texts.stream().anyMatch(ConfigManager::usesDeprecatedPlaceholder)) {
             errors.add(deprecationNotice(fileName));
         }
+        if (!code.hasArgument() && usesArgument(code)) {
+            errors.add(fileName + ": uses %arg% without has-argument: true, so /voucher redeem refuses an argument"
+                + " for it and %arg% is always empty; add has-argument: true to take one");
+        }
+    }
+
+    private static boolean usesArgument(VoucherCode code) {
+        List<String> rewardTexts = new ArrayList<>();
+        addRewardAndConditionText(rewardTexts, code.rewards(), code.randomRewards(), List.of());
+        return rewardTexts.stream().anyMatch(Placeholders::mentionsArg)
+            || code.discordWebhooks().values().stream().anyMatch(webhook -> webhook.payload() != null
+                && WebhookPayload.anyString(webhook.payload(), Placeholders::mentionsArg));
     }
 
     private static void addRewardAndConditionText(List<String> out, List<RewardLine> rewards,

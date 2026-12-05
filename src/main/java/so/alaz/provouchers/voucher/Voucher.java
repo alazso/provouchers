@@ -32,7 +32,7 @@ import java.util.Map;
  * @param usesPerPlayer lifetime redemptions allowed per player, or {@code -1} for unlimited
  * @param expiry        raw expiry value (ISO-8601 or relative), or {@code null}
  * @param activeFrom    raw absolute instant before which redeeming is refused, or {@code null}
- * @param hasArgument   if {@code true} a free-form argument is accepted and exposed as {@code %arg%}
+ * @param hasArgument   the {@code has-argument} setting, which has no effect on a voucher
  * @param stackable     if {@code true} (the default) items stack and are not dupe-tracked; if
  *                      {@code false}, each item is stamped with a unique id for anti-dupe and does
  *                      not stack

@@ -36,6 +36,9 @@ public interface Voucher {
     /** Whether the item exists for show and cannot be redeemed. */
     boolean unredeemable();
 
-    /** Whether a free-form argument is accepted. */
+    /**
+     * The {@code has-argument} setting, which has no effect on a voucher: a stashed voucher fills {@code %arg%}
+     * from the argument given to {@code /voucher stashgive}.
+     */
     boolean hasArgument();
 }

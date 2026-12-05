@@ -140,6 +140,9 @@ code:
   already-redeemed: "<red>You have already redeemed this code."
   global-limit: "<red>This code has reached its global use limit."
   verify-failed: "<red>Could not verify the code. Please try again."
+  argument-not-accepted: "<red>This code does not take an argument."
+  argument-required: "<red>This code needs an argument after it."
+  invalid-argument: "<red>After this code, type one word made of A-Z, 0-9 and _ . : -."
   redeemed: "<green>Code redeemed."
 
 # ---- Soulbound restrictions (shown as an action bar) -------------------------

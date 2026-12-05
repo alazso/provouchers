@@ -38,6 +38,13 @@ All notable changes to ProVouchers are documented here. This project follows
 - With `storage.ssl-mode` set to `disable` or `prefer`, MySQL and MariaDB connections now
   allow public key retrieval, so a MySQL 8 login with `caching_sha2_password` works without
   TLS.
+- A code's `has-argument` now takes effect; it was read but ignored, so every code took any
+  argument typed after it. A code with `has-argument: true` now needs an argument
+  (`code.argument-required`) and any other code refuses one (`code.argument-not-accepted`),
+  both before a use is counted. `/voucher reload` notes a code file whose rewards or webhook
+  payload templates use `%arg%` without `has-argument: true`; add it to keep taking the
+  argument. Language files already in the plugin's `lang` folder are not updated, so they
+  show the three new code messages in English.
 
 ### Fixed
 - `/voucher reload <id>` of a code file whose `code:` changed left the old code redeemable
@@ -114,6 +121,18 @@ All notable changes to ProVouchers are documented here. This project follows
 - A `%random:min-max%` whose range holds more whole numbers than a 64-bit number can count,
   such as `%random:-9223372036854775808-100%`, now fails that reward with a message instead
   of rolling a value outside its bounds or failing with a division by zero.
+- The argument typed after a code in `/voucher redeem`, and the one given to `/voucher
+  stashgive`, now shows as typed in `message`, `broadcast`, `title` and `actionbar` rewards:
+  MiniMessage tags such as colours and click links, PlaceholderAPI placeholders and
+  MiniPlaceholders tags in it are no longer resolved, and a `|` in it no longer starts a
+  title's subtitle. Inside a tag's arguments, such as the command of a `<click>`, it is
+  inserted as written, and `/voucher redeem` lets only one word reach there.
+- When a reward of a code inserts `%arg%` into a command, an item, an amount, a key, a
+  Discord post or the arguments of a MiniMessage tag such as `<click:run_command:...>`,
+  `/voucher redeem` now refuses an argument that is not one word of `A-Z`, `a-z`, `0-9` and
+  `_ . : -` with the new `code.invalid-argument` message, before a use is counted. A player
+  can no longer add words, a selector such as `@a` or a wildcard such as `*` to a command,
+  or a mention to a Discord post.
 
 ### Added
 - `heal` and `feed` rewards. `heal: full` restores all health, `heal: 6` adds 6 health

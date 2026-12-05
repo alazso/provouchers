@@ -132,6 +132,9 @@ code:
   already-redeemed: "<red>Du hast diesen Code bereits eingelöst."
   global-limit: "<red>Dieser Code hat sein globales Nutzungslimit erreicht."
   verify-failed: "<red>Der Code konnte nicht überprüft werden. Bitte versuche es erneut."
+  argument-not-accepted: "<red>Dieser Code nimmt kein Argument an."
+  argument-required: "<red>Dieser Code braucht ein Argument dahinter."
+  invalid-argument: "<red>Gib nach diesem Code ein Wort aus A-Z, 0-9 und _ . : - ein."
   redeemed: "<green>Code eingelöst."
 
 # ---- Soulbound-Einschränkungen (als Aktionsleiste angezeigt) ------------------

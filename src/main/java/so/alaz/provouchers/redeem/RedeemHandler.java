@@ -794,6 +794,12 @@ public final class RedeemHandler {
             send(player, messages.get(player, "code.not-yet-active"));
             return;
         }
+        String typed = argument == null || argument.isBlank() ? null : argument.strip();
+        String argumentDenial = argumentDenial(code, typed);
+        if (argumentDenial != null) {
+            send(player, messages.get(player, argumentDenial));
+            return;
+        }
         if (!gameModeAllowed(player)) {
             send(player, messages.get(player, "code.wrong-gamemode"));
             return;
@@ -804,7 +810,7 @@ public final class RedeemHandler {
             replyFailure(player, conditionResult);
             return;
         }
-        if (!new VoucherCodePreRedeemEvent(player, code, argument).callEvent()) {
+        if (!new VoucherCodePreRedeemEvent(player, code, typed).callEvent()) {
             return;
         }
         UUID playerId = player.getUniqueId();
@@ -832,16 +838,32 @@ public final class RedeemHandler {
                 }
                 String source = "code '" + code.code() + "'";
                 handOff(player, () -> {
-                    grant(player, source, code.rewards(), code.randomRewards(), argument, false, code.refs());
+                    grant(player, source, code.rewards(), code.randomRewards(), typed, false, code.refs());
                     playEffects(player, source, code.effects());
                     counters.recordCodeRedemption();
-                    new VoucherCodeRedeemEvent(player, code, argument).callEvent();
+                    new VoucherCodeRedeemEvent(player, code, typed).callEvent();
                     send(player, messages.get(player, "code.redeemed"));
                 }, () -> scheduler.asyncOrRun(() -> releaseUses(code.code(), playerId, 1)));
             } finally {
                 verifications.exit();
             }
         });
+    }
+
+    /**
+     * The message key that refuses {@code typed}, the argument a player typed after {@code code} with surrounding
+     * whitespace removed and {@code null} for none, or {@code null} when the code takes it. A code with
+     * {@code has-argument: true} needs an argument, and one its rewards can take; any other code takes none.
+     */
+    static @Nullable String argumentDenial(VoucherCode code, @Nullable String typed) {
+        if (!code.hasArgument()) {
+            return typed == null ? null : "code.argument-not-accepted";
+        }
+        if (typed == null) {
+            return "code.argument-required";
+        }
+        return RewardExecutor.acceptsArgument(typed, code.rewards(), code.randomRewards(), code.discordWebhooks())
+            ? null : "code.invalid-argument";
     }
 
     private void grant(Player player, String source, List<RewardLine> always, List<RewardSet> random,
