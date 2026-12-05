@@ -56,6 +56,9 @@ final class ConfigYmlProvider implements ConfigProvider {
     /** Rows below this show as this many; see {@code StashGui}. */
     private static final int MIN_STASH_ROWS = 3;
 
+    /** The right-clicks a second the client sends while right-click is held: one every 4 ticks. */
+    private static final long HELD_CLICKS_PER_SECOND = 5;
+
     private final Path file;
     private final Path langDirectory;
     private final BackupPolicy backups;
@@ -117,6 +120,12 @@ final class ConfigYmlProvider implements ConfigProvider {
         }
         if (proposed.getLong("stash.rows", MIN_STASH_ROWS) < MIN_STASH_ROWS) {
             rules.warning("stash.rows", "The Stash menu has at least 3 rows, so this shows as 3.");
+        }
+        if (!Boolean.FALSE.equals(proposed.get("redeem.rate-limit.enabled"))
+            && proposed.get("redeem.rate-limit.per-second") instanceof Long perSecond
+            && perSecond < HELD_CLICKS_PER_SECOND) {
+            rules.warning("redeem.rate-limit.per-second", "Holding right-click on a voucher sends about 5 a second, "
+                + "so a player opening vouchers that way is slowed down.");
         }
         String locale = proposed.getString("locale.default", "");
         if (!locale.isEmpty() && !"en".equalsIgnoreCase(locale) && !hasLanguageFile(locale)) {

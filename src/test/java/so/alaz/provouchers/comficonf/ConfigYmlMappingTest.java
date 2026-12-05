@@ -7,6 +7,7 @@ import com.comficonf.api.schema.ConfigField;
 import com.comficonf.api.schema.ConfigSchema;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.config.RedeemLimits;
 import so.alaz.provouchers.config.Yaml;
 
 import java.io.IOException;
@@ -70,6 +71,9 @@ class ConfigYmlMappingTest {
             "redeem.batch-open-quiet",
             "redeem.confirm-window-seconds",
             "redeem.confirm-style",
+            "redeem.rate-limit.enabled",
+            "redeem.rate-limit.burst",
+            "redeem.rate-limit.per-second",
             "stash.title",
             "stash.rows",
             "stash.overflow");
@@ -97,6 +101,32 @@ class ConfigYmlMappingTest {
         assertThat(values.get("stash.enabled")).isNull();
         assertThat(values.get("storage.ssl-mode")).isNull();
         assertThat(SchemaConformance.problems(MAPPER.schema(), values)).isEmpty();
+    }
+
+    @Test
+    void allowsTheRateLimitRangeThePluginReads() throws Exception {
+        ConfigValues values = MAPPER.read(Yaml.parse(shippedConfig(), "config.yml"));
+        assertThat(values.get("redeem.rate-limit.enabled")).isEqualTo(true);
+        assertThat(values.getLong("redeem.rate-limit.burst")).isEqualTo(RedeemLimits.DEFAULTS.burst());
+        assertThat(values.getLong("redeem.rate-limit.per-second")).isEqualTo(RedeemLimits.DEFAULTS.perSecond());
+
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values
+            .with("redeem.rate-limit.burst", (long) RedeemLimits.MIN_RATE)
+            .with("redeem.rate-limit.per-second", (long) RedeemLimits.MAX_RATE))).isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values
+            .with("redeem.rate-limit.burst", 0L)
+            .with("redeem.rate-limit.per-second", 101L)))
+            .containsExactly("redeem.rate-limit.burst: out of range", "redeem.rate-limit.per-second: out of range");
+    }
+
+    @Test
+    void appliesTheDefaultRedeemLimitsToTheFileOfTheFirstRelease() throws Exception {
+        List<String> problems = new ArrayList<>();
+        RedeemLimits limits = RedeemLimits.from(Yaml.parse(CONFIG_0_1_0.getBytes(StandardCharsets.UTF_8),
+            "config.yml"), problems::add);
+
+        assertThat(limits).isEqualTo(RedeemLimits.DEFAULTS);
+        assertThat(problems).isEmpty();
     }
 
     @Test

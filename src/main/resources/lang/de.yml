@@ -121,6 +121,7 @@ redeem:
   requirements-not-met: "<red>Du erfüllst die Voraussetzungen zum Einlösen nicht."
   opened: "<green>{count}x {voucher} geöffnet."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Klicke innerhalb von {seconds}s erneut, um <gold>{voucher}</gold> einzulösen."   # {seconds} {voucher}
+  too-fast: "<red>Du löst Gutscheine zu schnell ein. Warte einen Moment."   # rate limit: action bar on a click, chat on /voucher redeem
 
 # ---- Einlösen eines Codes -----------------------------------------------------
 code:
