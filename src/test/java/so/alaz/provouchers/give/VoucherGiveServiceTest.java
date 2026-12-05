@@ -419,6 +419,74 @@ class VoucherGiveServiceTest {
     }
 
     @Test
+    void deliverNowAddsTheItemsWithoutAHop() {
+        stashOverflow(true);
+
+        service.deliverNow(player, voucher("crate"), stacks("crate", 3));
+        service.deliverNow(player, voucher("single_key"), stacks("single_key", 2));
+
+        assertThat(hops).isEmpty();
+        assertThat(calls).containsExactly("add crate x3", "add single_key x1, single_key x1");
+        assertThat(overflowReads).hasValue(0);
+    }
+
+    @Test
+    void deliverNowStashesTheRemainderAsOverflowWhenThePolicySaysStash() {
+        stashOverflow(true);
+        room = 1;
+
+        service.deliverNow(player, voucher("single_key"), stacks("single_key", 4));
+
+        assertThat(calls).containsExactly("add single_key x1, single_key x1, single_key x1, single_key x1",
+            "stash single_key 3 OVERFLOW");
+        assertThat(overflowReads).hasValue(1);
+    }
+
+    @Test
+    void deliverNowDropsTheRemainderWhenThePolicySaysDropOrNoStashIsSet() {
+        stashOverflow(false);
+        room = 2;
+        service.deliverNow(player, voucher("crate"), stacks("crate", 5));
+
+        VoucherGiveService noStash = new VoucherGiveService(this::items, new Scheduler(plugin()), logger());
+        noStash.deliverNow(player, voucher("key"), stacks("key", 4));
+
+        assertThat(calls).containsExactly("add crate x5", "drop crate x3", "add key x4", "drop key x4");
+        assertThat(overflowReads).hasValue(1);
+    }
+
+    @Test
+    void deliverNowReadsThePolicyOncePerDelivery() {
+        stashOverflow(true);
+        room = 0;
+
+        service.deliverNow(player, voucher("crate"), stacks("crate", 2));
+        service.deliverNow(player, voucher("gem"), stacks("gem", 1));
+
+        assertThat(calls).containsExactly("add crate x2", "stash crate 2 OVERFLOW", "add gem x1",
+            "stash gem 1 OVERFLOW");
+        assertThat(overflowReads).hasValue(2);
+    }
+
+    @Test
+    void deliverNowRethrowsAFailingAddOrAFailingStash() {
+        stashOverflow(true);
+        assertThatThrownBy(() -> service.deliverNow(player, voucher("boom"), stacks("boom", 1)))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("inventory failed");
+
+        service.overflowPolicy((target, voucherId, amount, source) -> {
+            throw new IllegalStateException("storage failed");
+        }, () -> true);
+        room = 1;
+        assertThatThrownBy(() -> service.deliverNow(player, voucher("crate"), stacks("crate", 3)))
+            .hasMessage("storage failed");
+
+        assertThat(calls).containsExactly("add crate x3");
+        assertThat(hops).isEmpty();
+    }
+
+    @Test
     void bundleServiceGivesAPlanInOneDeliveryAndCountsOneBundleGivePerPlayer() {
         stashOverflow(true);
         VoucherRegistry registry = new VoucherRegistry();

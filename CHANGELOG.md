@@ -45,6 +45,8 @@ All notable changes to ProVouchers are documented here. This project follows
   payload templates use `%arg%` without `has-argument: true`; add it to keep taking the
   argument. Language files already in the plugin's `lang` folder are not updated, so they
   show the three new code messages in English.
+- Clicks and drags in ProVouchers menus stay cancelled when another plugin un-cancels
+  them.
 
 ### Fixed
 - `/voucher reload <id>` of a code file whose `code:` changed left the old code redeemable
