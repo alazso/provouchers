@@ -62,6 +62,19 @@ class BundledLanguagesTest {
         }
     }
 
+    @Test
+    void everyLanguageHasTheUnknownCodeMessages() throws IOException {
+        List<Path> files = new ArrayList<>(translations());
+        files.add(LANG.resolve("en.yml"));
+        for (Path file : files) {
+            YamlConfiguration lang = load(file);
+            assertThat(placeholders(lang.getString("code.too-many-unknown"))).as(file.getFileName().toString())
+                .containsExactly("{time}");
+            assertThat(placeholders(lang.getString("staff.code-guessing"))).as(file.getFileName().toString())
+                .containsExactlyInAnyOrder("{player}", "{count}", "{per}", "{time}");
+        }
+    }
+
     private static List<Path> translations() throws IOException {
         try (Stream<Path> listing = Files.list(LANG)) {
             return listing.filter(path -> path.getFileName().toString().endsWith(".yml"))

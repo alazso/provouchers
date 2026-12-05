@@ -190,6 +190,138 @@ class RateBudgetTest {
 
     @ParameterizedTest
     @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void waitsOneIntervalOnceTheChargesEmptyTheBudget(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        long twoMinutes = 120_000 * MS;
+        assertThat(budget.waitNanos(player, 5, twoMinutes)).as("no entry").isZero();
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(budget.charge(player, 5, twoMinutes).waitNanos()).as("charge %d", i).isZero();
+            assertThat(budget.waitNanos(player, 5, twoMinutes)).isZero();
+        }
+        assertThat(budget.charge(player, 5, twoMinutes).waitNanos()).isEqualTo(twoMinutes);
+        assertThat(budget.waitNanos(player, 5, twoMinutes)).isEqualTo(twoMinutes);
+
+        clock.addAndGet(twoMinutes - MS);
+        assertThat(budget.waitNanos(player, 5, twoMinutes)).isEqualTo(MS);
+        clock.addAndGet(MS);
+        assertThat(budget.waitNanos(player, 5, twoMinutes)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void waitingChargesNothingAndCreatesNoEntry(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        for (int i = 0; i < 100; i++) {
+            assertThat(budget.waitNanos(player, 2, INTERVAL)).isZero();
+        }
+        clock.addAndGet(INTERVAL);
+        assertThat(budget.purge()).isZero();
+
+        budget.charge(player, 2, INTERVAL);
+        for (int i = 0; i < 100; i++) {
+            assertThat(budget.waitNanos(player, 2, INTERVAL)).isZero();
+        }
+        assertThat(budget.charge(player, 2, INTERVAL).waitNanos()).isEqualTo(INTERVAL);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void marksOnlyTheFirstChargeOfARunThatEmptiesTheBudget(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        for (int i = 0; i < 2; i++) {
+            assertThat(budget.charge(player, 3, INTERVAL).firstInRun()).isFalse();
+        }
+        RateBudget.Charge emptying = budget.charge(player, 3, INTERVAL);
+        assertThat(emptying.firstInRun()).isTrue();
+        assertThat(emptying.waitNanos()).isEqualTo(INTERVAL);
+
+        clock.addAndGet(INTERVAL);
+        RateBudget.Charge again = budget.charge(player, 3, INTERVAL);
+        assertThat(again.waitNanos()).as("empties the budget again").isEqualTo(INTERVAL);
+        assertThat(again.firstInRun()).as("in the same run").isFalse();
+        assertThat(budget.charge(player, 3, INTERVAL).firstInRun()).as("an empty budget").isFalse();
+
+        clock.addAndGet(3 * INTERVAL);
+        for (int i = 0; i < 2; i++) {
+            assertThat(budget.charge(player, 3, INTERVAL).firstInRun()).isFalse();
+        }
+        assertThat(budget.charge(player, 3, INTERVAL).firstInRun()).as("a new run").isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void keepsTheRunOfAPlayerWhoTakesBetweenCharges(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        assertThat(budget.charge(player, 1, INTERVAL).firstInRun()).isTrue();
+        clock.addAndGet(INTERVAL - 1);
+        assertThat(budget.tryTake(player, 2, INTERVAL)).isTrue();
+
+        assertThat(budget.charge(player, 2, INTERVAL).firstInRun()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void neverWaitsLongerThanOneIntervalOnAnEmptyBudget(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        for (int i = 0; i < 50; i++) {
+            assertThat(budget.charge(player, 4, INTERVAL).waitNanos()).isLessThanOrEqualTo(INTERVAL);
+        }
+        assertThat(budget.waitNanos(player, 4, INTERVAL)).isEqualTo(INTERVAL);
+
+        clock.addAndGet(INTERVAL);
+        assertThat(budget.waitNanos(player, 4, INTERVAL)).isZero();
+        assertThat(budget.tryTake(player, 4, INTERVAL)).isTrue();
+        assertThat(budget.tryTake(player, 4, INTERVAL)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void neverWaitsLongerThanALoweredInterval(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        long longInterval = 1_000 * MS;
+        for (int i = 0; i < 5; i++) {
+            budget.charge(player, 5, longInterval);
+        }
+        assertThat(budget.waitNanos(player, 5, longInterval)).isEqualTo(longInterval);
+
+        assertThat(budget.waitNanos(player, 5, INTERVAL)).as("before the next charge").isEqualTo(INTERVAL);
+        clock.addAndGet(INTERVAL / 2);
+        assertThat(budget.waitNanos(player, 5, INTERVAL)).isEqualTo(INTERVAL / 2);
+        clock.addAndGet(INTERVAL / 2);
+        assertThat(budget.waitNanos(player, 5, INTERVAL)).isZero();
+
+        RateBudget.Charge charged = budget.charge(player, 5, INTERVAL);
+        assertThat(charged.waitNanos()).as("after the next charge").isEqualTo(INTERVAL);
+        assertThat(charged.firstInRun()).isFalse();
+        assertThat(budget.waitNanos(player, 5, INTERVAL)).isEqualTo(INTERVAL);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void purgesACharge(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        for (int i = 0; i < 3; i++) {
+            budget.charge(player, 3, INTERVAL);
+        }
+        clock.addAndGet(3 * INTERVAL - 1);
+        assertThat(budget.purge()).isZero();
+        clock.addAndGet(1);
+        assertThat(budget.purge()).isEqualTo(1);
+
+        assertThat(budget.waitNanos(player, 3, INTERVAL)).isZero();
+        assertThat(budget.charge(player, 3, INTERVAL).waitNanos()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
     void admitsExactlyTheBurstOfManySimultaneousTakes(long start) throws Exception {
         RateBudget budget = new RateBudget(new AtomicLong(start)::get);
         int threads = 16;

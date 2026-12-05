@@ -126,6 +126,7 @@ redeem:
 # ---- Indløsning af en kode ---------------------------------------------------------
 code:
   unknown: "<red>Ukendt kode."
+  too-many-unknown: "<red>For mange ukendte koder. Prøv igen om {time}."   # {time} (unknown-code limit)
   disabled: "<red>Denne kode er deaktiveret i øjeblikket."
   expired: "<red>Denne kode er udløbet."
   not-yet-active: "<red>Denne kode er ikke aktiv endnu."
@@ -161,6 +162,7 @@ soulbound:
 # ---- Personale-advarsler (spillere med provouchers.notify) --------------------------
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} forsøgte at indløse en duplikeret '{voucher}' i {world}."   # {player} {voucher} {world}
+  code-guessing: "<gold>[ProVouchers] <yellow>{player} nåede grænsen på {count} ukendte koder pr. {per} og skal vente {time}."   # {player} {count} {per} {time}
 
 # ---- ProVouchers' egne pladsholdere (ren tekst: ingen {prefix} og ingen tags) ------
 placeholder:

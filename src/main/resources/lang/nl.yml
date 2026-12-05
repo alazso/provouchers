@@ -126,6 +126,7 @@ redeem:
 # ---- Een code inwisselen ------------------------------------------------------------
 code:
   unknown: "<red>Onbekende code."
+  too-many-unknown: "<red>Te veel onbekende codes. Probeer het over {time} opnieuw."   # {time} (unknown-code limit)
   disabled: "<red>Deze code is momenteel uitgeschakeld."
   expired: "<red>Deze code is verlopen."
   not-yet-active: "<red>Deze code is nog niet actief."
@@ -161,6 +162,7 @@ soulbound:
 # ---- Stafmeldingen (spelers met provouchers.notify) ----------------------------------
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} probeerde een duplicaat van '{voucher}' in te wisselen in {world}."   # {player} {voucher} {world}
+  code-guessing: "<gold>[ProVouchers] <yellow>{player} heeft de limiet van {count} onbekende codes per {per} bereikt en moet {time} wachten."   # {player} {count} {per} {time}
 
 # ---- Eigen placeholders van ProVouchers (platte tekst: geen {prefix} en geen tags) ------
 placeholder:

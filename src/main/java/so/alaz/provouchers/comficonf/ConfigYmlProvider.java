@@ -18,12 +18,14 @@ import com.comficonf.api.schema.ConfigSchema;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.config.RedeemLimits;
 import so.alaz.provouchers.config.Yaml;
 import so.alaz.provouchers.storage.StorageConfig;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -58,6 +60,9 @@ final class ConfigYmlProvider implements ConfigProvider {
 
     /** The right-clicks a second the client sends while right-click is held: one every 4 ticks. */
     private static final long HELD_CLICKS_PER_SECOND = 5;
+
+    /** Fewer unknown codes in a row than this make a player who mistypes a code once or twice wait. */
+    private static final long TYPO_UNKNOWN_CODES = 3;
 
     private final Path file;
     private final Path langDirectory;
@@ -126,6 +131,17 @@ final class ConfigYmlProvider implements ConfigProvider {
             && perSecond < HELD_CLICKS_PER_SECOND) {
             rules.warning("redeem.rate-limit.per-second", "Holding right-click on a voucher sends about 5 a second, "
                 + "so a player opening vouchers that way is slowed down.");
+        }
+        if (!Boolean.FALSE.equals(proposed.get("redeem.code-guessing.enabled"))) {
+            if (proposed.get("redeem.code-guessing.unknown-codes") instanceof Long codes
+                && codes < TYPO_UNKNOWN_CODES) {
+                rules.warning("redeem.code-guessing.unknown-codes", "A player who mistypes a code once or twice has "
+                    + "to wait.");
+            }
+            if (proposed.get("redeem.code-guessing.per") instanceof String text
+                && RedeemLimits.parsePer(text) instanceof Duration per && per.compareTo(RedeemLimits.MAX_PER) > 0) {
+                rules.warning("redeem.code-guessing.per", "Times longer than 1d are used as 1d.");
+            }
         }
         String locale = proposed.getString("locale.default", "");
         if (!locale.isEmpty() && !"en".equalsIgnoreCase(locale) && !hasLanguageFile(locale)) {

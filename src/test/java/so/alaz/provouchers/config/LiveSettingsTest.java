@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -58,12 +59,17 @@ class LiveSettingsTest {
                 enabled: false
                 burst: 20
                 per-second: 4
+              code-guessing:
+                enabled: false
+                unknown-codes: 8
+                per: 30m
+                notify-staff: false
             stash:
               title: "<red>Rewards"
               rows: 3
             """));
         assertThat(settings).isEqualTo(new LiveSettings(false, true, "<gold>copied", false, false, 30, true, true,
-            false, "<red>Rewards", 3, new RedeemLimits(false, 20, 4)));
+            false, "<red>Rewards", 3, new RedeemLimits(false, 20, 4, false, 8, Duration.ofMinutes(30), false)));
     }
 
     @Test
@@ -79,12 +85,14 @@ class LiveSettingsTest {
     @Test
     void reportsTheRedeemLimitsItReplaced() {
         List<String> problems = new ArrayList<>();
-        String yaml = "redeem:\n  rate-limit:\n    burst: 500\n";
+        String yaml = "redeem:\n  rate-limit:\n    burst: 500\n  code-guessing:\n    per: \"10\"\n";
         LiveSettings settings = LiveSettings.from(parse(yaml), problems::add);
 
         assertThat(settings.limits().burst()).isEqualTo(100);
+        assertThat(settings.limits().per()).isEqualTo(Duration.ofMinutes(10));
         assertThat(problems).containsExactly(
-            "config.yml redeem.rate-limit.burst: 500 is not between 1 and 100; using 100.");
+            "config.yml redeem.rate-limit.burst: 500 is not between 1 and 100; using 100.",
+            "config.yml redeem.code-guessing.per: \"10\" is not a number followed by s, m, h or d; using 10m.");
         assertThat(LiveSettings.from(parse(yaml)).limits().burst()).isEqualTo(100);
     }
 

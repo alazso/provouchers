@@ -263,6 +263,27 @@ All notable changes to ProVouchers are documented here. This project follows
   ProVouchers permission it defaults to op, so test the limit with a non-op account, and a
   rank granted `provouchers.bypass.*` or `provouchers.*` skips it too. Language files already
   in the plugin's `lang` folder are not updated, so they show the new message in English.
+- A per-player limit on unknown codes sent with `/voucher redeem`. `redeem.code-guessing` in
+  `config.yml` lets a player try `unknown-codes` unknown codes in a row (5, from 1 to 50),
+  then one more each time `per` divided by that number passes (`per` is 10m and at most 1d,
+  so one every 2m). While a player waits, `/voucher redeem` refuses every code, even a real
+  one, with the new `code.too-many-unknown` message and the time left, and does not look
+  the code up. Only a code that matches no loaded code counts; a disabled, expired, not yet
+  active, used-up or otherwise refused code does not. The count is kept in memory on each
+  server and cleared by a restart. When a player reaches the limit, the console logs one
+  line and, while `redeem.code-guessing.notify-staff` is on, players with
+  `provouchers.notify` get the new `staff.code-guessing` alert, at most once per `per` for
+  each player. So `provouchers.notify` now receives this alert as well as the duplicate
+  alert, and `anti-dupe.notify.enabled` does not silence it. Commands run from the console
+  or a command block, another player's `execute as`, and `command:` and `player-command:`
+  reward lines are not counted. The limit is also on for an existing `config.yml`; set
+  `redeem.code-guessing.enabled` to `false` to turn it off, for example for an event with
+  decoy codes. `/voucher reload` and the web editor apply a change at once, and the editor
+  warns about fewer than 3 `unknown-codes` and a `per` over 1d. Players with the new
+  `provouchers.bypass.code-guessing` permission are not counted. Like every ProVouchers
+  permission it defaults to op, so test the limit with a non-op account, and a rank granted
+  `provouchers.bypass.*` or `provouchers.*` skips it too. Language files already in the
+  plugin's `lang` folder are not updated, so they show the new messages in English.
 
 ## [1.6.0] - 2026-10-28
 

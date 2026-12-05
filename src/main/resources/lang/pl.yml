@@ -126,6 +126,7 @@ redeem:
 # ---- Realizacja kodu --------------------------------------------------------------
 code:
   unknown: "<red>Nieznany kod."
+  too-many-unknown: "<red>Zbyt wiele nieznanych kodów. Spróbuj ponownie za {time}."   # {time} (unknown-code limit)
   disabled: "<red>Ten kod jest obecnie wyłączony."
   expired: "<red>Ten kod wygasł."
   not-yet-active: "<red>Ten kod nie jest jeszcze aktywny."
@@ -161,6 +162,7 @@ soulbound:
 # ---- Powiadomienia dla administracji (gracze z provouchers.notify) -----------------
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} próbował zrealizować duplikat '{voucher}' w {world}."   # {player} {voucher} {world}
+  code-guessing: "<gold>[ProVouchers] <yellow>{player} osiągnął limit {count} nieznanych kodów na {per} i musi poczekać {time}."   # {player} {count} {per} {time}
 
 # ---- Własne placeholdery ProVouchers (zwykły tekst: bez {prefix} i bez tagów) ------
 placeholder:
