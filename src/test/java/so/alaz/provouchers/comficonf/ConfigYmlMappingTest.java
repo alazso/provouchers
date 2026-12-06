@@ -14,9 +14,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The schema of config.yml against the shipped file and the file of the first release. */
 class ConfigYmlMappingTest {
@@ -80,7 +83,14 @@ class ConfigYmlMappingTest {
             "redeem.code-guessing.notify-staff",
             "stash.title",
             "stash.rows",
-            "stash.overflow");
+            "stash.overflow",
+            "shop.title",
+            "shop.rows",
+            "shop.listings.id",
+            "shop.listings.voucher",
+            "shop.listings.price",
+            "shop.listings.amount",
+            "shop.listings.permission");
     }
 
     @Test
@@ -92,6 +102,10 @@ class ConfigYmlMappingTest {
         assertThat(values.get("storage.password")).isNull();
         assertThat(values.get("stash.expire-after")).isNull();
         assertThat(values.getString("storage.ssl-mode")).isEqualTo("prefer");
+        assertThat(values.getBoolean("shop.enabled")).isFalse();
+        assertThat(values.getStringList("shop.command-aliases")).containsExactly("vshop");
+        assertThat(values.getLong("shop.rows")).isEqualTo(6L);
+        assertThat(values.get("shop.listings")).isNull();
         assertThat(SchemaConformance.problems(MAPPER.schema(), values)).isEmpty();
         assertThat(MAPPER.validate(values).isValid()).isTrue();
         assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("storage.ssl-mode", "verify")))
@@ -166,6 +180,95 @@ class ConfigYmlMappingTest {
         YamlConfiguration yaml = assertRoundTrip(CONFIG_0_1_0.getBytes(StandardCharsets.UTF_8));
         assertThat(yaml.getKeys(false)).containsExactly("storage", "anti-dupe");
         assertThat(yaml.getConfigurationSection("anti-dupe").getKeys(false)).containsExactly("remove-on-discovery");
+    }
+
+    @Test
+    void readsKeyedListingsInFileOrderWithTheirKeysAsIds() throws Exception {
+        ConfigValues values = MAPPER.read(Yaml.parse(listings(), "config.yml"));
+
+        assertThat(values.get("shop.listings")).isEqualTo(List.of(
+            listing("crate_x10", "crate", 900.5, 10L, "myserver.shop.crate"),
+            listing("crate", null, 100.0, null, null)));
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values)).isEmpty();
+        assertThat(MAPPER.validate(values).isValid()).isTrue();
+    }
+
+    @Test
+    void roundTripsKeyedListingsAndKeepsAnUndeclaredKeyInsideOne() throws Exception {
+        YamlConfiguration yaml = assertRoundTrip(listings());
+
+        assertThat(yaml.getConfigurationSection("shop.listings").getKeys(false)).containsExactly("crate_x10", "crate");
+        assertThat(yaml.getString("shop.listings.crate.note")).isEqualTo("kept");
+        assertThat(yaml.contains("shop.listings.crate.id")).isFalse();
+    }
+
+    @Test
+    void writesAnEditedListingUnderItsKeyAndKeepsItsUndeclaredKey() throws Exception {
+        YamlConfiguration yaml = Yaml.parse(listings(), "config.yml");
+        ConfigValues values = MAPPER.read(yaml).with("shop.listings[1].price", 150.0);
+
+        MAPPER.write(values, yaml);
+
+        assertThat(yaml.getDouble("shop.listings.crate.price")).isEqualTo(150.0);
+        assertThat(yaml.getString("shop.listings.crate.note")).isEqualTo("kept");
+        assertThat(MAPPER.read(Yaml.parse(yaml.saveToString().getBytes(StandardCharsets.UTF_8), "config.yml")))
+            .isEqualTo(values);
+    }
+
+    @Test
+    void cannotReadAListingWrittenAsASingleValue() {
+        byte[] scalar = """
+            shop:
+              listings:
+                crate: 100
+            """.getBytes(StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> MAPPER.read(Yaml.parse(scalar, "config.yml")))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("shop.listings.crate");
+    }
+
+    @Test
+    void reportsAListingPricedBelowTheSmallestAmountOrWithAnInvalidName() throws Exception {
+        ConfigValues values = MAPPER.read(Yaml.parse(listings(), "config.yml"));
+
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("shop.listings[1].price", 0.0)))
+            .containsExactly("shop.listings[1].price: out of range");
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("shop.listings[0].id", "crate x10")))
+            .containsExactly("shop.listings[0].id: does not match the pattern");
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("shop.listings[0].id", "crate")))
+            .containsExactly("shop.listings[1]: duplicate id");
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("shop.listings[1].price", null)))
+            .containsExactly("shop.listings[1].price: required");
+    }
+
+    /** The 0.1.0 config.yml with two keyed shop listings, the second holding a key the schema does not declare. */
+    private static byte[] listings() {
+        return (CONFIG_0_1_0 + """
+
+            shop:
+              enabled: true
+              listings:
+                # Ten copies.
+                crate_x10:
+                  voucher: crate
+                  amount: 10
+                  price: 900.5
+                  permission: myserver.shop.crate
+                crate:
+                  price: 100
+                  note: kept
+            """).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static Map<String, Object> listing(String id, String voucher, double price, Long amount,
+                                               String permission) {
+        Map<String, Object> listing = new LinkedHashMap<>();
+        listing.put("id", id);
+        listing.put("voucher", voucher);
+        listing.put("price", price);
+        listing.put("amount", amount);
+        listing.put("permission", permission);
+        return listing;
     }
 
     private static YamlConfiguration assertRoundTrip(byte[] content) throws Exception {

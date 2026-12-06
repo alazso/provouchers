@@ -8,12 +8,14 @@ import so.alaz.provouchers.config.RedeemLimits;
 
 /**
  * Editable fields of config.yml. Undeclared keys ({@code cooldown.tiers}, whose keys are tier names) are never sent
- * to ComfiConf and are kept on every write.
+ * to ComfiConf and are kept on every write. {@code shop.listings} is a keyed section: each listing is stored as a
+ * section under its name, which is the listing's {@code id} field.
  *
  * <p>config.yml files written by older ProVouchers versions can lack {@code storage.ssl-mode} and every key outside
  * {@code storage} except {@code anti-dupe.remove-on-discovery}, and the plugin has a default for each of them, so
  * those fields are {@code optional()}. Every field the plugin reads only in {@code onEnable} is
- * {@code restartRequired()}; {@code stash.overflow} is read on every give and is live.
+ * {@code restartRequired()}; {@code stash.overflow} is read on every give, and the shop title, rows and listings
+ * when the shop opens and at each purchase, so they are live.
  */
 final class ConfigYmlSchema {
 
@@ -28,12 +30,14 @@ final class ConfigYmlSchema {
 
     private static final String ALIAS = "\\S{1,64}";
     private static final String ALIAS_MESSAGE = "One word per alias, without spaces.";
+    private static final String LISTING = "[A-Za-z0-9_-]{1,64}";
+    private static final String NODE = "\\S{1,128}";
 
     private ConfigYmlSchema() {
     }
 
     static SectionMapper mapper() {
-        return SectionMapper.of(create());
+        return SectionMapper.builder(create()).keyedSection("shop.listings").build();
     }
 
     static ConfigSchema create() {
@@ -192,6 +196,41 @@ final class ConfigYmlSchema {
                         + "the Stash is enabled.")
                     .choice("drop", "Drop", "Drop the items that do not fit.")
                     .choice("stash", "Stash", "Queue the items that do not fit in the player's Stash.")
+                    .optional()),
+            ConfigField.object("shop").label("Shop").fields(
+                ConfigField.bool("enabled")
+                    .description("A menu (/vouchershop) where players buy vouchers with the server economy through "
+                        + "Vault. Nothing is for sale until you add listings; ProVouchers sets no prices.")
+                    .optional().restartRequired(),
+                ConfigField.stringList("command-aliases").label("/vouchershop aliases")
+                    .description("Extra names for /vouchershop, such as shop when no other plugin uses it. An alias "
+                        + "never replaces another plugin's command. Aliases are lower-cased.")
+                    .optional().uniqueItems().ordered(false).itemPattern(ALIAS, ALIAS_MESSAGE)
+                    .placeholder("vshop").restartRequired(),
+                ConfigField.string("title").label("Menu title").description("MiniMessage text.")
+                    .optional().placeholder("<gradient:#FFD700:#FF8A00>Voucher Shop"),
+                ConfigField.integer("rows").label("Menu rows")
+                    .description("Height of the shop menu. It always has at least 3 rows, so 1 and 2 show as 3.")
+                    .range(1, 6).optional(),
+                ConfigField.objectList("listings").label("Listings").itemLabel("listing").itemKey("id")
+                    .description("What the shop sells, in menu order. Every price here is yours to set.")
+                    .fields(
+                        ConfigField.string("id").label("Listing")
+                            .pattern(LISTING, "Letters, digits, _ and -, up to 64 characters."),
+                        ConfigField.string("voucher")
+                            .description("Id of the voucher to sell. Empty sells the voucher named like the listing.")
+                            .optional(),
+                        ConfigField.decimal("price")
+                            .description("What one purchase costs in your economy's money. It is rounded to the "
+                                + "economy's decimal places when charged.")
+                            .min(0.0001),
+                        ConfigField.integer("amount")
+                            .description("Copies of the voucher one purchase gives; 1 when empty.").range(1, 64)
+                            .optional(),
+                        ConfigField.string("permission")
+                            .description("A permission a player needs to see and buy this listing. Empty: everyone "
+                                + "who can open the shop.")
+                            .optional().pattern(NODE, "One permission node, without spaces."))
                     .optional()),
             ConfigField.object("placeholders").label("Placeholders").fields(
                 ConfigField.bool("enabled")

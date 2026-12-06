@@ -23,7 +23,7 @@ class VoucherMetricsTest {
         "plugin_version", "server_type", "platform_version");
 
     private final List<MetricChart> charts = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
-        () -> "sqlite", () -> "none", YamlConfiguration::new);
+        () -> "sqlite", () -> "none", YamlConfiguration::new, false);
 
     @Test
     void reportsEveryChartUnderItsIdAndType() {
@@ -67,7 +67,9 @@ class VoucherMetricsTest {
             "uses_rate_limit:BOOL",
             "uses_code_guessing_limit:BOOL",
             "rate_limited:COUNTER",
-            "code_limits_reached:COUNTER");
+            "code_limits_reached:COUNTER",
+            "shop_listings:NUMBER",
+            "shop_purchases:COUNTER");
     }
 
     @Test
@@ -82,7 +84,7 @@ class VoucherMetricsTest {
     void readsTheStashSettingsFromTheConfigurationInEffectAtEachPoll() {
         YamlConfiguration[] current = {new YamlConfiguration()};
         List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
-            () -> "sqlite", () -> "none", () -> current[0]);
+            () -> "sqlite", () -> "none", () -> current[0], false);
         assertThat(chart(configured, "stash_overflow").stringSupplier.get()).isEqualTo("drop");
         assertThat(chart(configured, "uses_stash_expiry").boolSupplier.get()).isFalse();
 
@@ -99,7 +101,7 @@ class VoucherMetricsTest {
     void readsTheRateLimitSwitchFromTheConfigurationInEffectAtEachPoll() {
         YamlConfiguration[] current = {new YamlConfiguration()};
         List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
-            () -> "sqlite", () -> "none", () -> current[0]);
+            () -> "sqlite", () -> "none", () -> current[0], false);
         assertThat(chart(configured, "uses_rate_limit").boolSupplier.get()).isTrue();
 
         YamlConfiguration reloaded = new YamlConfiguration();
@@ -119,7 +121,7 @@ class VoucherMetricsTest {
     void readsTheUnknownCodeSwitchFromTheConfigurationInEffectAtEachPoll() {
         YamlConfiguration[] current = {new YamlConfiguration()};
         List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(),
-            () -> "sqlite", () -> "none", () -> current[0]);
+            () -> "sqlite", () -> "none", () -> current[0], false);
         assertThat(chart(configured, "uses_code_guessing_limit").boolSupplier.get()).isTrue();
 
         YamlConfiguration reloaded = new YamlConfiguration();
@@ -141,7 +143,7 @@ class VoucherMetricsTest {
     void chartsTheRedeemLimitCounters() {
         MetricCounters counters = new MetricCounters();
         List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), counters, () -> "sqlite",
-            () -> "none", YamlConfiguration::new);
+            () -> "none", YamlConfiguration::new, false);
         counters.recordRateLimited();
         counters.recordCodeLimitReached();
         counters.recordCodeLimitReached();
@@ -154,7 +156,7 @@ class VoucherMetricsTest {
     void countsACodeFileThatListsManyCodesOnce() {
         VoucherRegistry registry = new VoucherRegistry();
         List<MetricChart> configured = VoucherMetrics.charts(registry, new MetricCounters(), () -> "sqlite",
-            () -> "none", YamlConfiguration::new);
+            () -> "none", YamlConfiguration::new, false);
         registry.register(code("WELCOME"));
         assertThat(chart(configured, "uses_code_batches").boolSupplier.get()).isFalse();
 
@@ -165,6 +167,44 @@ class VoucherMetricsTest {
         assertThat(chart(configured, "loaded_codes").intSupplier.get()).isEqualTo(2);
         assertThat(chart(configured, "code_count_bucket").stringSupplier.get()).isEqualTo("1-5");
         assertThat(chart(configured, "uses_code_batches").boolSupplier.get()).isTrue();
+    }
+
+    @Test
+    void countsTheValidShopListingsOnlyWhileTheShopRanFromStartup() throws Exception {
+        YamlConfiguration config = new YamlConfiguration();
+        config.loadFromString("""
+            shop:
+              enabled: true
+              listings:
+                crate:
+                  price: 100
+                crate_x10:
+                  voucher: crate
+                  amount: 10
+                  price: 900.5
+                unpriced:
+                  price: set-me
+            """);
+
+        List<MetricChart> off = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(), () -> "sqlite",
+            () -> "none", () -> config, false);
+        List<MetricChart> on = VoucherMetrics.charts(new VoucherRegistry(), new MetricCounters(), () -> "sqlite",
+            () -> "none", () -> config, true);
+
+        assertThat(chart(off, "shop_listings").intSupplier.get()).isZero();
+        assertThat(chart(on, "shop_listings").intSupplier.get()).isEqualTo(2);
+    }
+
+    @Test
+    void countsCompletedShopPurchases() {
+        MetricCounters counters = new MetricCounters();
+        List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), counters, () -> "sqlite",
+            () -> "none", YamlConfiguration::new, true);
+        counters.recordShopPurchase();
+        counters.recordShopPurchase();
+
+        assertThat(chart(configured, "shop_purchases").counterSupplier.getAsLong()).isEqualTo(2);
+        assertThat(chart(configured, "shop_listings").intSupplier.get()).isZero();
     }
 
     private static VoucherCode code(String value) {

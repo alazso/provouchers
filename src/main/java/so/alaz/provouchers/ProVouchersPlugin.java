@@ -8,6 +8,7 @@ import so.alaz.provouchers.antidupe.DupeDetector;
 import so.alaz.provouchers.antidupe.VoucherStamp;
 import so.alaz.provouchers.api.VoucherService;
 import so.alaz.provouchers.command.Diagnostics;
+import so.alaz.provouchers.command.ShopCommand;
 import so.alaz.provouchers.command.StashCommand;
 import so.alaz.provouchers.command.VoucherCommand;
 import so.alaz.provouchers.comficonf.ComfiConfIntegration;
@@ -48,6 +49,7 @@ import so.alaz.provouchers.gui.ConfirmGui;
 import so.alaz.provouchers.gui.FromhandGui;
 import so.alaz.provouchers.gui.PreviewGui;
 import so.alaz.provouchers.gui.RewardPreviewGui;
+import so.alaz.provouchers.gui.ShopGui;
 import so.alaz.provouchers.gui.StashGui;
 import so.alaz.provouchers.gui.VoucherAdminMenu;
 import so.alaz.provouchers.listener.CooldownLoadListener;
@@ -70,6 +72,7 @@ import so.alaz.provouchers.platform.Text;
 import so.alaz.provouchers.placeholder.VoucherPlaceholders;
 import so.alaz.provouchers.redeem.RedeemHandler;
 import so.alaz.provouchers.redeem.RewardExecutor;
+import so.alaz.provouchers.shop.ShopService;
 import so.alaz.provouchers.storage.Backend;
 import so.alaz.provouchers.storage.SslMode;
 import so.alaz.provouchers.storage.StorageConfig;
@@ -83,6 +86,7 @@ import java.io.File;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -181,7 +185,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             }
         }
         String storageSslMode = backend == Backend.SQLITE ? "none" : sslMode.configName();
-        liveSettings.set(LiveSettings.from(getConfig(), getLogger()::warning));
+        applyLiveSettings(LiveSettings.from(getConfig(), getLogger()::warning));
         saveResourceIfMissing("vouchers/example.yml");
         saveResourceIfMissing("codes/example.yml");
         saveResourceIfMissing("bundles/example.yml");
@@ -269,6 +273,15 @@ public final class ProVouchersPlugin extends JavaPlugin {
             giveService.overflowPolicy(stashService,
                 () -> "stash".equalsIgnoreCase(getConfig().getString("stash.overflow", "drop")));
         }
+        boolean shopEnabled = getConfig().getBoolean("shop.enabled", false);
+        if (shopEnabled) {
+            ShopService shopService = new ShopService(registry, hooks, factory, giveService, scheduler,
+                liveSettings::get, counters, text, messages, getComponentLogger());
+            ShopGui shopGui = new ShopGui(shopService, registry, hooks, factory, guiManager, scheduler, text,
+                messages, liveSettings::get, getComponentLogger());
+            new ShopCommand(shopGui, text, messages)
+                .register(this, getConfig().getStringList("shop.command-aliases"));
+        }
 
         getServer().getPluginManager().registerEvents(
             new VoucherInteractListener(stamp, redeemHandler, registry, rewardPreviewGui,
@@ -291,6 +304,10 @@ public final class ProVouchersPlugin extends JavaPlugin {
             () -> backend.name().toLowerCase(Locale.ROOT)
                 + (backend == Backend.SQLITE ? "" : ", ssl-mode " + storageSslMode),
             () -> metrics, this::comfiConfStatus, this::placeholderStatus,
+            () -> shopEnabled
+                ? ShopService.status(liveSettings.get().shop(), registry::getVoucher, hooks.get(EconomyHook.class),
+                    Instant.now())
+                : "<gray>off",
             getConfig().getBoolean("metrics.enabled", true));
         FromhandGui fromhandGui = new FromhandGui(guiManager, configManager, messages, text, getDataFolder());
         MigrationService migrationService = new MigrationService(
@@ -299,7 +316,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             counters::recordCodesGenerated);
         new VoucherCommand(registry, giveService, redeemHandler, configManager, previewGui, text,
             messages, diagnostics, storage, scheduler, fromhandGui, migrationService, stashService, bundleService,
-            codeBatches, this::onConfigReloaded)
+            codeBatches, this::onConfigReloaded, () -> liveSettings.get().shop().problems())
             .register(this, getConfig().getStringList("command-aliases"));
 
         getServer().getServicesManager().register(VoucherService.class,
@@ -307,7 +324,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             ServicePriority.Normal);
 
         metrics = VoucherMetrics.start(this, registry, counters,
-            () -> backend.name().toLowerCase(Locale.ROOT), () -> storageSslMode);
+            () -> backend.name().toLowerCase(Locale.ROOT), () -> storageSslMode, shopEnabled);
         ErrorReports.install(metrics != null ? metrics::report : null);
 
         hookComfiConf();
@@ -530,8 +547,16 @@ public final class ProVouchersPlugin extends JavaPlugin {
             return false;
         }
         reloadConfig();
-        liveSettings.set(LiveSettings.from(getConfig(), getLogger()::warning));
+        applyLiveSettings(LiveSettings.from(getConfig(), getLogger()::warning));
         return true;
+    }
+
+    /** Puts {@code settings} in effect and logs the problems of its shop listings. */
+    private void applyLiveSettings(LiveSettings settings) {
+        liveSettings.set(settings);
+        for (String problem : settings.shop().problems()) {
+            getLogger().warning(problem);
+        }
     }
 
     /**

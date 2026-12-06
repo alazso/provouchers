@@ -53,10 +53,11 @@ final class ConfigYmlProvider implements ConfigProvider {
     private static final Pattern AMPERSAND_CODE = Pattern.compile("&[0-9a-fk-orA-FK-OR]");
 
     /** MiniMessage texts of config.yml. */
-    private static final List<String> MINI_MESSAGE_PATHS = List.of("anti-dupe.warning.text", "stash.title");
+    private static final List<String> MINI_MESSAGE_PATHS = List.of("anti-dupe.warning.text", "stash.title",
+        "shop.title");
 
-    /** Rows below this show as this many; see {@code StashGui}. */
-    private static final int MIN_STASH_ROWS = 3;
+    /** Rows below this show as this many; see {@code StashGui} and {@code ShopGui}. */
+    private static final int MIN_MENU_ROWS = 3;
 
     /** The right-clicks a second the client sends while right-click is held: one every 4 ticks. */
     private static final long HELD_CLICKS_PER_SECOND = 5;
@@ -123,7 +124,7 @@ final class ConfigYmlProvider implements ConfigProvider {
                     + "encrypted. Use trust or verify-full to encrypt it.");
             }
         }
-        if (proposed.getLong("stash.rows", MIN_STASH_ROWS) < MIN_STASH_ROWS) {
+        if (proposed.getLong("stash.rows", MIN_MENU_ROWS) < MIN_MENU_ROWS) {
             rules.warning("stash.rows", "The Stash menu has at least 3 rows, so this shows as 3.");
         }
         if (!Boolean.FALSE.equals(proposed.get("redeem.rate-limit.enabled"))
@@ -142,6 +143,9 @@ final class ConfigYmlProvider implements ConfigProvider {
                 && RedeemLimits.parsePer(text) instanceof Duration per && per.compareTo(RedeemLimits.MAX_PER) > 0) {
                 rules.warning("redeem.code-guessing.per", "Times longer than 1d are used as 1d.");
             }
+        }
+        if (proposed.getLong("shop.rows", MIN_MENU_ROWS) < MIN_MENU_ROWS) {
+            rules.warning("shop.rows", "The shop menu has at least 3 rows, so this shows as 3.");
         }
         String locale = proposed.getString("locale.default", "");
         if (!locale.isEmpty() && !"en".equalsIgnoreCase(locale) && !hasLanguageFile(locale)) {
