@@ -56,6 +56,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -140,6 +141,8 @@ public final class VoucherCommand {
     private final CodeBatches codeBatches;
     /** Runs after {@code /voucher reload} re-read config.yml. */
     private final BooleanSupplier configReloaded;
+    /** The problems of the config.yml settings in effect, such as a shop listing that was skipped. */
+    private final Supplier<List<String>> settingsProblems;
     /** Set when the command is registered; used to re-read config.yml on reload. */
     private Plugin plugin;
 
@@ -159,7 +162,8 @@ public final class VoucherCommand {
         StashService stashService,
         BundleService bundles,
         CodeBatches codeBatches,
-        BooleanSupplier configReloaded
+        BooleanSupplier configReloaded,
+        Supplier<List<String>> settingsProblems
     ) {
         this.registry = registry;
         this.giveService = giveService;
@@ -177,6 +181,7 @@ public final class VoucherCommand {
         this.bundles = bundles;
         this.codeBatches = codeBatches;
         this.configReloaded = configReloaded;
+        this.settingsProblems = settingsProblems;
     }
 
     /** Builds and registers {@code /voucher} (with {@code aliases}) for {@code plugin}. Call during {@code onEnable}. */
@@ -622,9 +627,13 @@ public final class VoucherCommand {
     private void reloadAll(CommandSourceStack source) {
         Player viewer = asPlayer(source);
         List<String> errors = new ArrayList<>();
-        if (plugin != null && !configReloaded.getAsBoolean()) {
-            errors.add("config.yml could not be read, so the settings in effect are unchanged. "
-                + "The console says which line it is.");
+        if (plugin != null) {
+            if (configReloaded.getAsBoolean()) {
+                errors.addAll(settingsProblems.get());
+            } else {
+                errors.add("config.yml could not be read, so the settings in effect are unchanged. "
+                    + "The console says which line it is.");
+            }
         }
         messages.reload();
         errors.addAll(configManager.reload());

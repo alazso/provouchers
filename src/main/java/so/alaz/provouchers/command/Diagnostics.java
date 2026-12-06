@@ -21,9 +21,9 @@ import java.util.function.Supplier;
 
 /**
  * Gathers the health report for {@code /voucher doctor}: version and server flavor, the
- * storage backend and pool state, loaded content counts, detected integrations, locale setup,
- * whether metrics are on, and where ProVouchers' own placeholders are registered. Read-only and
- * non-blocking, so it may run on the command thread.
+ * storage backend and pool state, loaded content counts, detected integrations, the voucher shop,
+ * locale setup, whether metrics are on, and where ProVouchers' own placeholders are registered.
+ * Read-only and non-blocking, so it may run on the command thread.
  */
 public final class Diagnostics {
 
@@ -36,12 +36,13 @@ public final class Diagnostics {
     private final Supplier<Metrics> metrics;
     private final Supplier<String> comfiConf;
     private final Supplier<String> placeholders;
+    private final Supplier<String> shop;
     private final boolean metricsEnabledAtStartup;
 
     public Diagnostics(JavaPlugin plugin, VoucherStorage storage, VoucherRegistry registry,
                        HookRegistry hooks, Messages messages, Supplier<String> backend,
                        Supplier<Metrics> metrics, Supplier<String> comfiConf, Supplier<String> placeholders,
-                       boolean metricsEnabledAtStartup) {
+                       Supplier<String> shop, boolean metricsEnabledAtStartup) {
         this.plugin = plugin;
         this.storage = storage;
         this.registry = registry;
@@ -51,6 +52,7 @@ public final class Diagnostics {
         this.metrics = metrics;
         this.comfiConf = comfiConf;
         this.placeholders = placeholders;
+        this.shop = shop;
         this.metricsEnabledAtStartup = metricsEnabledAtStartup;
     }
 
@@ -66,6 +68,7 @@ public final class Diagnostics {
             + registry.codeCount() + " codes<gray> in <white>" + registry.codeFileCount() + " code files<gray>, <white>"
             + registry.bundleCount() + " bundles");
         lines.add("<gray>Economy: " + providerName(hooks.get(EconomyHook.class)));
+        lines.add("<gray>Shop: " + shop.get());
         lines.add("<gray>Permissions: " + providerName(hooks.get(PermissionHook.class)));
         lines.add("<gray>Items: " + itemProviders());
         lines.add("<gray>Regions: " + providerName(hooks.get(RegionHook.class)));

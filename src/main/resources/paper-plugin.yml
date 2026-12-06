@@ -45,3 +45,8 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+
+permissions:
+  provouchers.shop:
+    description: Open the voucher shop with /vouchershop and buy from it
+    default: true

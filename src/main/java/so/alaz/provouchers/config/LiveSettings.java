@@ -1,6 +1,7 @@
 package so.alaz.provouchers.config;
 
 import org.bukkit.configuration.file.FileConfiguration;
+import so.alaz.provouchers.shop.ShopSettings;
 
 /**
  * The config.yml settings that take effect without a restart. They are read on every use through a supplier, so
@@ -20,6 +21,7 @@ import org.bukkit.configuration.file.FileConfiguration;
  * @param blockEntityUse keep a held voucher from acting on a mob, armor stand or other entity
  * @param stashTitle title of the Stash menu, as MiniMessage
  * @param stashRows height of the Stash menu
+ * @param shop the voucher shop's menu title, menu height and listings
  */
 public record LiveSettings(
     boolean removeOnDiscovery,
@@ -32,7 +34,8 @@ public record LiveSettings(
     boolean leftClickPreview,
     boolean blockEntityUse,
     String stashTitle,
-    int stashRows
+    int stashRows,
+    ShopSettings shop
 ) {
 
     /** Reads the live settings from a loaded config.yml, falling back to the shipped defaults. */
@@ -48,6 +51,7 @@ public record LiveSettings(
             config.getBoolean("redeem.left-click-preview", false),
             config.getBoolean("redeem.block-entity-use", true),
             config.getString("stash.title", "<gradient:#FFD700:#FF8A00>Your Stash"),
-            config.getInt("stash.rows", 6));
+            config.getInt("stash.rows", 6),
+            ShopSettings.from(config));
     }
 }

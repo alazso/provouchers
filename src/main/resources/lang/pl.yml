@@ -34,6 +34,8 @@ command:
       success: "{prefix}<green>Schowano <yellow>{amount}x</yellow> pakiet <gold>{bundle}</gold> w Stashu gracza <yellow>{target}</yellow>."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Tylko gracze mogą otworzyć Stash."
+  shop:
+    players-only: "{prefix}<red>Tylko gracze mogą otworzyć sklep."
   redeem:
     players-only: "{prefix}<red>Tylko gracze mogą realizować kody."
   preview:
@@ -152,6 +154,33 @@ stash:
     amount: "<gray>Ilość: <yellow>{amount}"  # {amount}
     expires: "<gray>Wygasa za <yellow>{time}"  # {time}
     claim: "<green>Kliknij, aby odebrać"
+
+# ---- The voucher shop (/vouchershop) ----
+shop:
+  empty: "<gray>Obecnie nic nie jest na sprzedaż."
+  no-economy: "<red>Sklep jest zamknięty: brak dostępnej ekonomii."
+  previous: "<yellow>Poprzednia"
+  next: "<yellow>Następna"
+  close: "<red>Zamknij"
+  lore:
+    price: "<gray>Cena: <gold>{price}"  # {price}
+    amount: "<gray>Ilość: <yellow>{amount}"  # {amount}
+    buy: "<green>Kliknij, aby kupić"
+  confirm:
+    title: "<dark_gray>Potwierdź zakup"
+    buy: "<green><b>Kup</b>"
+    buy-lore: "<gray>Zapłać <gold>{price}</gold> za <yellow>{amount}x</yellow> {voucher}<gray>."  # {price} {amount} {voucher}
+    cancel: "<red><b>Anuluj</b>"
+    cancel-lore: "<gray>Powrót do sklepu."
+  bought: "<green>Kupiono <yellow>{amount}x</yellow> {voucher} <green>za <gold>{price}</gold>."  # {amount} {voucher} {price}
+  not-enough-money: "<red>Nie stać cię na to. Kosztuje <gold>{price}</gold>."  # {price}
+  no-room: "<red>Najpierw zrób miejsce w ekwipunku."
+  payment-failed: "<red>Płatność nie powiodła się. Nic nie zostało pobrane."
+  payment-unconfirmed: "<red>Nie udało się potwierdzić płatności, więc nic nie zostało dostarczone. Poproś administrację o sprawdzenie salda."
+  refunded: "<red>Nie udało się dostarczyć voucherów, więc zwrócono <gold>{price}</gold>."  # {price}
+  refund-failed: "<red>Nie udało się dostarczyć voucherów, a zwrot się nie powiódł. Poproś administrację o pomoc."
+  changed: "<red>Ta oferta się zmieniła. Otwórz sklep ponownie, aby ją zobaczyć."
+  unavailable: "<red>Ten voucher nie jest teraz na sprzedaż."
 
 soulbound:
   no-drop: "<red>Ten voucher jest z tobą związany i nie można go wyrzucić."
