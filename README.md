@@ -27,12 +27,13 @@ Create vouchers and redeemable codes backed by a **powerful ecosystem of integra
 | 🔒 **Soulbound vouchers** | Cannot be dropped, stored, or traded (each toggle configurable), with optional bind-on-pickup. |
 | 🎁 **Vouchers and codes** | One reward system, two ways to deliver it. |
 | 📥 **The Stash** | Virtual vouchers players claim from a `/stash` menu: deliver to offline players, and let a full inventory overflow here instead of dropping. |
+| 🛒 **Voucher shop** | An optional `/vouchershop` menu where players buy vouchers with your economy, at prices only you set, behind a confirm step. |
 | 🧩 **Typed rewards** | Items, currency, XP, ranks, permissions, commands, titles, sounds, healing and food, potion effects, repairs, teleports, vouchers and voucher bundles, **Discord webhooks**, and weighted random sets. |
 | 🧱 **Layered conditions** | Gate redemptions on playtime, rank, region, economy, advancements, PlaceholderAPI, and more. |
 | 🛡️ **Anti-dupe that holds** | Per-item stamps in persistent storage. Clones are rejected; creative, crafting, and item frames are blocked. |
 | ⏳ **Persistent limits** | Cooldowns and usage caps survive restarts and apply network-wide on a shared database. |
 | 🔌 **Drop-in integrations** | ItemsAdder, Oraxen, Nexo, Head Database, Vault, LuckPerms, PlaceholderAPI, MiniPlaceholders, WorldGuard. |
-| 🖥️ **Settings in your browser** | Optional ComfiConf support: edit `config.yml` in a web editor, with the anti-dupe, redeem, and Stash menu settings applying without a restart. |
+| 🖥️ **Settings in your browser** | Optional ComfiConf support: edit `config.yml` in a web editor, with the anti-dupe, redeem, Stash menu, and shop menu and listing settings applying without a restart. |
 
 <br>
 
@@ -47,6 +48,7 @@ Create vouchers and redeemable codes backed by a **powerful ecosystem of integra
 - **Discord webhooks**: post a message or a rich embed to a per-voucher webhook on redeem; drop it in a random set to announce only the rare hits.
 - **Shift + right-click to mass-open** a whole stack at once.
 - **Voucher bundles**: give a named set of vouchers in one command (`/voucher bundle give|giveall|stash`), from a `bundle:` reward or on first join, with overflow following `stash.overflow`.
+- **Voucher shop** (off by default): players buy vouchers from a `/vouchershop` menu through Vault, at prices only you set in `config.yml`, after a confirm step. Nothing is charged unless the vouchers fit the inventory, and a failed delivery is refunded.
 
 **The Stash** (virtual, itemless vouchers)
 - Players claim queued rewards from a **`/stash` menu**; each claim runs the voucher through the normal pipeline (its conditions and effects), with a **Claim all** button.

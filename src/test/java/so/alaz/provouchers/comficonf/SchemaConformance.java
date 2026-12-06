@@ -10,10 +10,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Checks values against the declared constraints this schema uses (required, type, choices, numeric bounds, string
- * patterns and lengths, unique list items), as the bridge does before {@code validate}. Returns one line per problem.
+ * patterns and lengths, unique list items, the fields of each object list item and unique item keys), as the bridge
+ * does before {@code validate}. Returns one line per problem.
  */
 final class SchemaConformance {
 
@@ -52,6 +54,21 @@ final class SchemaConformance {
                         }
                     }
                 }
+                case DECIMAL -> {
+                    if (requiredPresent(field, value, path, problems)
+                        && expect(value, Double.class, path, problems)) {
+                        double number = (Double) value;
+                        if (field.min() != null && number < field.min().doubleValue()
+                            || field.max() != null && number > field.max().doubleValue()) {
+                            problems.add(path + ": out of range");
+                        }
+                    }
+                }
+                case OBJECT_LIST -> {
+                    if (requiredPresent(field, value, path, problems) && expect(value, List.class, path, problems)) {
+                        checkItems(field, (List<?>) value, path, problems);
+                    }
+                }
                 case ENUM -> {
                     if (requiredPresent(field, value, path, problems) && expect(value, String.class, path, problems)
                         && field.choices().stream().map(Choice::value).noneMatch(value::equals)) {
@@ -73,6 +90,23 @@ final class SchemaConformance {
                     }
                 }
                 default -> problems.add(path + ": field type " + field.type() + " is not checked here");
+            }
+        }
+    }
+
+    /** Checks each item's fields, and that no two items share a value of the item key. */
+    private static void checkItems(ConfigField field, List<?> items, String path, List<String> problems) {
+        Set<Object> keys = new HashSet<>();
+        for (int i = 0; i < items.size(); i++) {
+            String itemPath = ConfigPath.index(path, i);
+            if (!expect(items.get(i), Map.class, itemPath, problems)) {
+                continue;
+            }
+            Map<String, ?> item = cast((Map<?, ?>) items.get(i));
+            check(field.fields(), item, itemPath, problems);
+            Object key = field.itemKey() == null ? null : item.get(field.itemKey());
+            if (key != null && !keys.add(key)) {
+                problems.add(itemPath + ": duplicate " + field.itemKey());
             }
         }
     }

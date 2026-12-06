@@ -94,4 +94,24 @@ class MetricCountersTest {
 
         assertThat(counters.bundleGives()).isEqualTo(2);
     }
+
+    @Test
+    void countsShopPurchasesAndReportsEachOnceToEachProvider() {
+        MetricCounters counters = new MetricCounters();
+        CounterMark bStats = new CounterMark(counters::shopPurchases);
+        CounterMark fastStats = new CounterMark(counters::shopPurchases);
+        assertThat(counters.shopPurchases()).isZero();
+
+        counters.recordShopPurchase();
+        counters.recordShopPurchase();
+
+        assertThat(counters.shopPurchases()).isEqualTo(2);
+        assertThat(bStats.takeDelta()).isEqualTo(2);
+        assertThat(fastStats.peekDelta()).isEqualTo(2);
+        fastStats.commit();
+        counters.recordShopPurchase();
+        assertThat(bStats.takeDelta()).isEqualTo(1);
+        assertThat(fastStats.peekDelta()).isEqualTo(1);
+        assertThat(counters.totalRedemptions()).isZero();
+    }
 }

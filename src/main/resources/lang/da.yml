@@ -34,6 +34,8 @@ command:
       success: "{prefix}<green>Lagde <yellow>{amount}x</yellow> pakken <gold>{bundle}</gold> i <yellow>{target}</yellow>s Stash."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Kun spillere kan åbne deres Stash."
+  shop:
+    players-only: "{prefix}<red>Kun spillere kan åbne butikken."
   redeem:
     players-only: "{prefix}<red>Kun spillere kan indløse koder."
   preview:
@@ -152,6 +154,33 @@ stash:
     amount: "<gray>Antal: <yellow>{amount}"  # {amount}
     expires: "<gray>Udløber om <yellow>{time}"  # {time}
     claim: "<green>Klik for at indløse"
+
+# ---- The voucher shop (/vouchershop) ----
+shop:
+  empty: "<gray>Der er intet til salg lige nu."
+  no-economy: "<red>Butikken er lukket: der er ingen økonomi tilgængelig."
+  previous: "<yellow>Forrige"
+  next: "<yellow>Næste"
+  close: "<red>Luk"
+  lore:
+    price: "<gray>Pris: <gold>{price}"  # {price}
+    amount: "<gray>Antal: <yellow>{amount}"  # {amount}
+    buy: "<green>Klik for at købe"
+  confirm:
+    title: "<dark_gray>Bekræft køb"
+    buy: "<green><b>Køb</b>"
+    buy-lore: "<gray>Betal <gold>{price}</gold> for <yellow>{amount}x</yellow> {voucher}<gray>."  # {price} {amount} {voucher}
+    cancel: "<red><b>Annuller</b>"
+    cancel-lore: "<gray>Tilbage til butikken."
+  bought: "<green>Købte <yellow>{amount}x</yellow> {voucher} <green>for <gold>{price}</gold>."  # {amount} {voucher} {price}
+  not-enough-money: "<red>Du har ikke råd til dette. Det koster <gold>{price}</gold>."  # {price}
+  no-room: "<red>Gør plads i dit inventar først."
+  payment-failed: "<red>Betalingen gik ikke igennem. Der blev ikke trukket noget."
+  payment-unconfirmed: "<red>Betalingen kunne ikke bekræftes, så intet blev leveret. Bed personalet om at tjekke din saldo."
+  refunded: "<red>Voucherne kunne ikke leveres, så <gold>{price}</gold> blev refunderet."  # {price}
+  refund-failed: "<red>Voucherne kunne ikke leveres, og refunderingen mislykkedes. Bed personalet om hjælp."
+  changed: "<red>Dette tilbud er ændret. Åbn butikken igen for at se det."
+  unavailable: "<red>Denne voucher er ikke til salg lige nu."
 
 soulbound:
   no-drop: "<red>Denne voucher er bundet til dig og kan ikke smides."

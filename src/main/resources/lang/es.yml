@@ -34,6 +34,8 @@ command:
       success: "{prefix}<green>Se guardó <yellow>{amount}x</yellow> paquete <gold>{bundle}</gold> en el Stash de <yellow>{target}</yellow>."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Solo los jugadores pueden abrir el Stash."
+  shop:
+    players-only: "{prefix}<red>Solo los jugadores pueden abrir la tienda."
   redeem:
     players-only: "{prefix}<red>Solo los jugadores pueden canjear códigos."
   preview:
@@ -152,6 +154,33 @@ stash:
     amount: "<gray>Cantidad: <yellow>{amount}"  # {amount}
     expires: "<gray>Caduca en <yellow>{time}"  # {time}
     claim: "<green>Haz clic para reclamar"
+
+# ---- The voucher shop (/vouchershop) ----
+shop:
+  empty: "<gray>No hay nada a la venta ahora mismo."
+  no-economy: "<red>La tienda está cerrada: no hay ninguna economía disponible."
+  previous: "<yellow>Anterior"
+  next: "<yellow>Siguiente"
+  close: "<red>Cerrar"
+  lore:
+    price: "<gray>Precio: <gold>{price}"  # {price}
+    amount: "<gray>Cantidad: <yellow>{amount}"  # {amount}
+    buy: "<green>Haz clic para comprar"
+  confirm:
+    title: "<dark_gray>Confirmar compra"
+    buy: "<green><b>Comprar</b>"
+    buy-lore: "<gray>Paga <gold>{price}</gold> por <yellow>{amount}x</yellow> {voucher}<gray>."  # {price} {amount} {voucher}
+    cancel: "<red><b>Cancelar</b>"
+    cancel-lore: "<gray>Volver a la tienda."
+  bought: "<green>Has comprado <yellow>{amount}x</yellow> {voucher} <green>por <gold>{price}</gold>."  # {amount} {voucher} {price}
+  not-enough-money: "<red>No puedes pagarlo. Cuesta <gold>{price}</gold>."  # {price}
+  no-room: "<red>Primero haz sitio en tu inventario."
+  payment-failed: "<red>El pago no se completó. No se te cobró nada."
+  payment-unconfirmed: "<red>No se pudo confirmar el pago, así que no se entregó nada. Pide al staff que revise tu saldo."
+  refunded: "<red>No se pudieron entregar los vales, así que se te devolvió <gold>{price}</gold>."  # {price}
+  refund-failed: "<red>No se pudieron entregar los vales y el reembolso falló. Pide ayuda al staff."
+  changed: "<red>Esta oferta ha cambiado. Abre la tienda de nuevo para verla."
+  unavailable: "<red>Este vale no está a la venta ahora mismo."
 
 soulbound:
   no-drop: "<red>Este vale está vinculado a ti y no se puede tirar."
