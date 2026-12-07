@@ -10,7 +10,7 @@ import java.util.function.LongSupplier;
  * Decides whether a player may start a redeem now. Right-clicks on a voucher and the player's own
  * {@code /voucher redeem} share one budget per player: {@link RedeemLimits#burst()} redeems at once, then
  * {@link RedeemLimits#perSecond()} more each second. A second budget counts the unknown codes a player tries:
- * {@link RedeemLimits#unknownCodes()} in a row, then one more each time {@link RedeemLimits#per()} divided by that
+ * {@link RedeemLimits#unknownCodes()} at once, then one more each time {@link RedeemLimits#per()} divided by that
  * number passes, and {@code /voucher redeem} waits while it is empty. The limits are passed on every call, so a
  * reload applies at the next attempt.
  *

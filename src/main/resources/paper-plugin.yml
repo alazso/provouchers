@@ -47,6 +47,91 @@ dependencies:
       join-classpath: true
 
 permissions:
+  provouchers.redeem:
+    description: Redeem a code with /voucher redeem
+    default: true
+  provouchers.stash:
+    description: Open your Stash with /stash
+    default: true
   provouchers.shop:
     description: Open the voucher shop with /vouchershop and buy from it
     default: true
+  provouchers.give:
+    description: Give a voucher or bundle with /voucher give and /voucher bundle give
+    default: op
+  provouchers.giveall:
+    description: Give a voucher or bundle to every online player
+    default: op
+  provouchers.stashgive:
+    description: Queue a voucher or bundle in a player's Stash
+    default: op
+  provouchers.preview:
+    description: Browse loaded vouchers with /voucher preview and give yourself a copy
+    default: op
+  provouchers.list:
+    description: List loaded vouchers, codes and bundles
+    default: op
+  provouchers.reload:
+    description: Reload config.yml and the voucher, code, bundle and language files
+    default: op
+  provouchers.resetuses:
+    description: Clear recorded use counts with /voucher resetuses
+    default: op
+  provouchers.import:
+    description: Import CrazyVouchers files with /voucher import
+    default: op
+  provouchers.fromhand:
+    description: Save the held item as a new voucher file
+    default: op
+  provouchers.gencodes:
+    description: Generate a code file with /voucher gencodes
+    default: op
+  provouchers.doctor:
+    description: Print the /voucher doctor report
+    default: op
+  provouchers.notify:
+    description: Receive the duplicate voucher and code guessing staff alerts
+    default: op
+  provouchers.bypass.cooldown:
+    description: Ignore the cooldown of a held voucher
+    default: op
+  provouchers.bypass.gamemode:
+    description: Redeem in creative and spectator mode
+    default: op
+  provouchers.bypass.owner:
+    description: Redeem an owner-only voucher that belongs to another player
+    default: op
+  provouchers.bypass.rate-limit:
+    description: Skip the redeem rate limit
+    default: op
+  provouchers.bypass.code-guessing:
+    description: Skip the unknown code limit of /voucher redeem
+    default: op
+  provouchers.bypass.*:
+    description: Every provouchers.bypass permission
+    default: op
+    children:
+      provouchers.bypass.cooldown: true
+      provouchers.bypass.gamemode: true
+      provouchers.bypass.owner: true
+      provouchers.bypass.rate-limit: true
+      provouchers.bypass.code-guessing: true
+  provouchers.*:
+    description: Every declared ProVouchers permission except the bypass ones; a permissions plugin that expands wildcards grants every provouchers node
+    default: op
+    children:
+      provouchers.redeem: true
+      provouchers.stash: true
+      provouchers.shop: true
+      provouchers.give: true
+      provouchers.giveall: true
+      provouchers.stashgive: true
+      provouchers.preview: true
+      provouchers.list: true
+      provouchers.reload: true
+      provouchers.resetuses: true
+      provouchers.import: true
+      provouchers.fromhand: true
+      provouchers.gencodes: true
+      provouchers.doctor: true
+      provouchers.notify: true

@@ -62,7 +62,7 @@ final class ConfigYmlProvider implements ConfigProvider {
     /** The right-clicks a second the client sends while right-click is held: one every 4 ticks. */
     private static final long HELD_CLICKS_PER_SECOND = 5;
 
-    /** Fewer unknown codes in a row than this make a player who mistypes a code once or twice wait. */
+    /** Fewer unknown codes at once than this make a player who mistypes a code once or twice wait. */
     private static final long TYPO_UNKNOWN_CODES = 3;
 
     private final Path file;
