@@ -20,9 +20,10 @@ All notable changes to ProVouchers are documented here. This project follows
   `redeem.rate-limit.enabled` to `false` to turn it off. `/voucher reload` and the web editor
   apply a change at once, and the editor warns about a `per-second` below 5. Players with
   the new `provouchers.bypass.rate-limit` permission are not limited. It defaults to op, so
-  test the limit with a non-op account, and a rank granted `provouchers.bypass.*` or
-  `provouchers.*` skips it too. Language files already in the plugin's `lang` folder are not
-  updated, so they show the new message in English.
+  test the limit with a non-op account, and a rank granted `provouchers.bypass.*` skips it
+  too, as does `provouchers.*` in a permissions plugin that expands wildcards, such as
+  LuckPerms. Language files already in the plugin's `lang` folder are not updated, so they
+  show the new message in English.
 - A per-player limit on unknown codes sent with `/voucher redeem`. `redeem.code-guessing` in
   `config.yml` lets a player try `unknown-codes` unknown codes in a row (5, from 1 to 50),
   then one more each time `per` divided by that number passes (`per` is 10m and at most 1d,
@@ -41,9 +42,10 @@ All notable changes to ProVouchers are documented here. This project follows
   decoy codes. `/voucher reload` and the web editor apply a change at once, and the editor
   warns about fewer than 3 `unknown-codes` and a `per` over 1d. Players with the new
   `provouchers.bypass.code-guessing` permission are not counted. It defaults to op, so test
-  the limit with a non-op account, and a rank granted `provouchers.bypass.*` or
-  `provouchers.*` skips it too. Language files already in the plugin's `lang` folder are not
-  updated, so they show the new messages in English.
+  the limit with a non-op account, and a rank granted `provouchers.bypass.*` skips it too,
+  as does `provouchers.*` in a permissions plugin that expands wildcards, such as LuckPerms.
+  Language files already in the plugin's `lang` folder are not updated, so they show the new
+  messages in English.
 - A voucher shop, off by default. With `shop.enabled: true` in `config.yml`, `/vouchershop`
   (and the names in `shop.command-aliases`, `vshop` by default) opens a menu where players
   buy vouchers with the server economy through Vault. ProVouchers ships no listing and no
@@ -73,6 +75,18 @@ All notable changes to ProVouchers are documented here. This project follows
   side by side.
 - Clicks and drags in ProVouchers menus stay cancelled when another plugin un-cancels
   them.
+
+### Fixed
+- `/voucher redeem` and `/stash` work for every player by default, as the documentation
+  describes. Their permissions, `provouchers.redeem` and `provouchers.stash`, were not
+  declared, so Paper gave them to ops only and other players needed a permissions plugin to
+  grant them. To keep them from players, deny them to the default group in your permissions
+  plugin and grant the same permissions to the groups that should keep them. A denied
+  permission applies to ops too, and in LuckPerms it also overrides `provouchers.*` and `*`.
+  Every ProVouchers permission but the `provouchers.cooldown.<tier>` nodes is now declared
+  with a description and its default. `provouchers.bypass.*` grants the five bypass
+  permissions and `provouchers.*` every other declared one, also where the permissions
+  plugin does not expand wildcards.
 
 ## [1.7.0] - 2026-12-06
 
