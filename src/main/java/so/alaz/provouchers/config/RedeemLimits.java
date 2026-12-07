@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
  * @param perSecond the redeems a player can start each second after those, {@value #MIN_RATE} to
  *     {@value #MAX_RATE}
  * @param codeGuessing whether the unknown-code limit applies
- * @param unknownCodes the unknown codes a player can try in a row, {@value #MIN_UNKNOWN_CODES} to
+ * @param unknownCodes the unknown codes a player can try at once, {@value #MIN_UNKNOWN_CODES} to
  *     {@value #MAX_UNKNOWN_CODES}
  * @param per the time over which {@code unknownCodes} more unknown codes are allowed, more than zero and at most
  *     {@link #MAX_PER}

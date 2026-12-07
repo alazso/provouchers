@@ -90,7 +90,7 @@ redeem:
     burst: 10          # 1 to 100
     per-second: 10     # 1 to 100
   # Guessing codes: a player can try "unknown-codes" unknown codes with /voucher redeem
-  # in a row, then one more each time "per" divided by "unknown-codes" passes (every 2m
+  # at once, then one more each time "per" divided by "unknown-codes" passes (every 2m
   # with these values). While a player waits, /voucher redeem refuses every code, even a
   # real one, with code.too-many-unknown and the time left. Only unknown codes count; a
   # disabled, expired, used-up or otherwise refused code does not. "per" is a number
@@ -102,8 +102,9 @@ redeem:
     enabled: true
     unknown-codes: 5   # 1 to 50
     per: 10m
-    # Tell players with provouchers.notify when a player reaches the limit. The message
-    # is staff.code-guessing in the language file.
+    # Tell players with provouchers.notify when a player reaches the limit, once until
+    # that player's whole allowance is back. The message is staff.code-guessing in the
+    # language file.
     notify-staff: true
 
 # Vouchers given automatically to a player joining for the first time: one copy

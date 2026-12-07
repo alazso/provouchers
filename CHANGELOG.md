@@ -25,7 +25,7 @@ All notable changes to ProVouchers are documented here. This project follows
   LuckPerms. Language files already in the plugin's `lang` folder are not updated, so they
   show the new message in English.
 - A per-player limit on unknown codes sent with `/voucher redeem`. `redeem.code-guessing` in
-  `config.yml` lets a player try `unknown-codes` unknown codes in a row (5, from 1 to 50),
+  `config.yml` lets a player try `unknown-codes` unknown codes at once (5, from 1 to 50),
   then one more each time `per` divided by that number passes (`per` is 10m and at most 1d,
   so one every 2m). While a player waits, `/voucher redeem` refuses every code, even a real
   one, with the new `code.too-many-unknown` message and the time left, and does not look
@@ -33,19 +33,19 @@ All notable changes to ProVouchers are documented here. This project follows
   active, used-up or otherwise refused code does not. The count is kept in memory on each
   server and cleared by a restart. When a player reaches the limit, the console logs one
   line and, while `redeem.code-guessing.notify-staff` is on, players with
-  `provouchers.notify` get the new `staff.code-guessing` alert, at most once per `per` for
-  each player. So `provouchers.notify` now receives this alert as well as the duplicate
-  alert, and `anti-dupe.notify.enabled` does not silence it. Commands run from the console
-  or a command block, another player's `execute as`, and `command:` and `player-command:`
-  reward lines are not counted. The limit is also on for an existing `config.yml`; set
-  `redeem.code-guessing.enabled` to `false` to turn it off, for example for an event with
-  decoy codes. `/voucher reload` and the web editor apply a change at once, and the editor
-  warns about fewer than 3 `unknown-codes` and a `per` over 1d. Players with the new
-  `provouchers.bypass.code-guessing` permission are not counted. It defaults to op, so test
-  the limit with a non-op account, and a rank granted `provouchers.bypass.*` skips it too,
-  as does `provouchers.*` in a permissions plugin that expands wildcards, such as LuckPerms.
-  Language files already in the plugin's `lang` folder are not updated, so they show the new
-  messages in English.
+  `provouchers.notify` get the new `staff.code-guessing` alert, once until that player's
+  whole allowance is back. So `provouchers.notify` now receives this alert as well as the
+  duplicate alert, and `anti-dupe.notify.enabled` does not silence it. Commands run from the
+  console or a command block, another player's `execute as`, and `command:` and
+  `player-command:` reward lines are not counted. The limit is also on for an existing
+  `config.yml`; set `redeem.code-guessing.enabled` to `false` to turn it off, for example
+  for an event with decoy codes. `/voucher reload` and the web editor apply a change at
+  once, and the editor warns about fewer than 3 `unknown-codes` and a `per` over 1d. Players
+  with the new `provouchers.bypass.code-guessing` permission are not counted. It defaults to
+  op, so test the limit with a non-op account, and a rank granted `provouchers.bypass.*`
+  skips it too, as does `provouchers.*` in a permissions plugin that expands wildcards, such
+  as LuckPerms. Language files already in the plugin's `lang` folder are not updated, so
+  they show the new messages in English.
 - A voucher shop, off by default. With `shop.enabled: true` in `config.yml`, `/vouchershop`
   (and the names in `shop.command-aliases`, `vshop` by default) opens a menu where players
   buy vouchers with the server economy through Vault. ProVouchers ships no listing and no
