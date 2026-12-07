@@ -4,256 +4,145 @@ All notable changes to ProVouchers are documented here. This project follows
 [Semantic Versioning](https://semver.org). Releases before 0.5.0 are listed on the
 [GitHub releases](https://github.com/alazso/provouchers/releases) page.
 
-## [Unreleased]
-
-### Changed
-- An error the plugin catches and recovers from is now included in the error reports it
-  submits, which previously carried only an error that reached the server itself. This
-  covers the anti-dupe check, cooldown storage, use and code reservation, a reward that
-  failed, a shutdown step that failed, and an integration that is installed but
-  incompatible. A reward that failed because a value in it, as written or after its
-  placeholders, is not valid or names nothing loaded, such as a voucher id that names no
-  voucher or an amount that is not a number, is only logged, as before. Reports of one
-  kind from one source merge into one error with a count, each source sends at most 32
-  kinds, and host names, account names and file paths in a report are hidden.
-  `metrics.enabled: false` still submits nothing at all.
-- Updated the SQLite driver to 3.54.1.0.
-- Updated the PostgreSQL driver to 42.7.15.
-- Updated the MariaDB driver to 4.0.0. With `storage.ssl-mode: verify-full` and an IP
-  address as `storage.host`, the certificate must now list that address among its subject
-  alternative names; one that holds it only as its common name is refused.
-- Updated FastStats to 0.33.0. With `submitMetrics=false` in
-  `plugins/faststats/config.properties`, an error report now also carries the server details
-  and ProVouchers' chart values; add `submitAdditionalMetrics=false` to leave the chart values
-  out, or `submitErrors=false` to send no error reports.
-- A step that fails while ProVouchers shuts down is now logged as `Failed to <step> during
-  shutdown` at warning level with its stack trace, instead of a red one-line message.
-- ProVouchers now stays disabled, and logs why, when `config.yml` cannot be loaded at
-  startup, for example because it is not valid YAML. It used to start with every setting at
-  its default, which turned on metrics that were switched off and, on a MySQL, MariaDB or
-  PostgreSQL server, used the local SQLite database `data.db` instead, so use counts,
-  cooldowns, Stash contents and the anti-dupe record came from a database that was empty
-  or out of date, and single-use codes and duplicated vouchers could be redeemed again.
-- ProVouchers now also stays disabled, and logs why, when `storage.backend` in `config.yml`
-  is not one of `sqlite`, `mysql`, `mariadb` or `postgres`, such as a misspelled `mysql`. It
-  used to log a warning and use the local SQLite database `data.db` instead. A server that
-  ran this way has what it recorded in that time (use counts, cooldowns, Stash contents and
-  the anti-dupe record) in `data.db`, so `storage.backend: sqlite` keeps using it. Anything
-  recorded before then stays in the database the server used before.
-- With `storage.ssl-mode` set to `disable` or `prefer`, MySQL and MariaDB connections now
-  allow public key retrieval, so a MySQL 8 login with `caching_sha2_password` works without
-  TLS.
-- A code's `has-argument` now takes effect; it was read but ignored, so every code took any
-  argument typed after it. A code with `has-argument: true` now needs an argument
-  (`code.argument-required`) and any other code refuses one (`code.argument-not-accepted`),
-  both before a use is counted. `/voucher reload` notes a code file whose rewards or webhook
-  payload templates use `%arg%` without `has-argument: true`; add it to keep taking the
-  argument. Language files already in the plugin's `lang` folder are not updated, so they
-  show the three new code messages in English.
-
-### Fixed
-- `/voucher reload <id>` of a code file whose `code:` changed left the old code redeemable
-  until the next full reload. The old code is now dropped, and so is the code of a code file
-  that was deleted. The id now also matches a file name written in another case.
-- A line under `rewards:` written without quotes, such as `- heal: full`, is read by YAML
-  as a mapping and was skipped without a word, so the voucher or code loaded without that
-  reward. It now fails the file at `/voucher reload` with the fix to make, as the same
-  mistake under `random-rewards:` already did, where the message now names the line too.
-  A `rewards:` that is not a list fails the same way.
-- When a use-count change failed part way and the database then failed to roll it back,
-  the part already written could still be committed, leaving a player's count and the
-  overall count out of step. The connection is now closed and dropped from the pool
-  instead, so nothing of the change is kept. A database upgrade step that fails at startup
-  is handled the same way, though MySQL and MariaDB keep any table change the step already
-  made, as they commit those as they run.
-- A voucher `cooldown` longer than about 292 million years, such as `9223372036854775807`
-  written to mean forever, now lasts as long as the server clock can count, instead of
-  ending at once or after an unrelated shorter time.
-- At shutdown, a give, redeem give-back or stash claim that had not finished is still
-  settled when another one before it fails with a Java `Error`, such as a missing class.
-  Each failure is logged on its own and included in the error reports.
-- A voucher can no longer be used on a mob, armor stand or other entity, where the game
-  could spend it with no reward: a voucher made from a name tag named the target, one made
-  from a lead, saddle, dye or breeding food was used up the same way, and an armor stand
-  could take any voucher. `redeem.block-entity-use` controls this and is on by default.
-  While a voucher is held it also stops trading, mounting and clicking a non-player NPC, so
-  turn it off if your server relies on those. Item frames stay blocked either way, and other
-  players are never affected.
-- Stopping or restarting the server no longer waits on a stalled connection to the metrics
-  service: the final metrics send now gets at most 5 seconds.
-- Stopping or restarting the server waits at most 5 seconds for a `discord` reward's webhook
-  post that is still in flight. A post cut off this way is logged as failed.
-- Saving `config.yml` from the ComfiConf web editor no longer folds a long text in the file
-  onto several lines, and keeps the byte order mark of a file that starts with one.
-- Resetting a voucher's or code's use counts with `/voucher resetuses` while two redeems of
-  it are starting no longer makes one of them fail with a database error on MySQL, MariaDB
-  or PostgreSQL.
-- On PostgreSQL, `/voucher resetuses <id>` no longer lets a redeem that overlaps it drop out
-  of the overall use count. A redeem by a player with no recorded uses of that voucher or
-  code, such as a first redeem or the first since their count was last reset, could keep its
-  use in that player's count only, so `max-uses` allowed more redemptions than configured.
-  A count that already fell behind is corrected by the next `/voucher resetuses <id>`, which
-  resets every count of it to zero.
-- A code longer than 64 characters is now reported as a load error for its file. On
-  MySQL, MariaDB and PostgreSQL such a code loaded, but every redeem of it failed with a
-  database error; a SQLite server that uses one needs to shorten it.
-- A voucher or code file that is not valid YAML is now reported at startup and by
-  `/voucher reload` as one line, `<file> is not valid YAML: <problem>`, with the line and
-  column where YAML gives them, and is not loaded. A broken code file used to load as a
-  working code with no rewards, so a player who redeemed it used up their redemption and
-  got nothing, and `/voucher reload <id>` replaced a working code with it while reporting
-  success. A broken voucher file was reported as missing its `item` section.
-- The warning `/voucher reload` logs for an unreadable `config.yml` now fits on one line
-  and names the problem, with its line and column where YAML gives them.
-- A file in `lang/` that is not valid YAML or cannot be read is now reported at startup
-  and by `/voucher reload` as one line, `lang/<file> is not valid YAML: <problem>` or
-  `cannot read lang/<file>: <problem>`, with the line and column where YAML gives them, and
-  a reload keeps the messages that language had. It used to load as empty, so its players
-  got the default language, or English when it was the default language, while the reload
-  reported success, and a file that could not be opened was not reported at all.
-- Files in `vouchers/`, `codes/` and `lang/` whose name starts with a dot, such as the
-  `._name.yml` files macOS writes beside copied files, are no longer loaded. Such a file
-  used to show up as an extra code with no rewards, or as an error on every reload. Files
-  now load sorted by name, with every uppercase letter before every lowercase one, so when
-  two files define the same voucher id or code, the file whose name sorts last wins on
-  every server (`a.yml` wins over `B.yml`). A file you named with a leading dot on purpose
-  needs renaming.
-- On servers whose system language is Turkish or Azerbaijani, the `region` condition now
-  matches WorldGuard regions with an uppercase I in their name, which it used to deny, and
-  reward warnings spell the reward type with a plain i (`item`, not `ıtem`).
-- `/voucher help` now shows a description for `/voucher stashgive`, where it used to show
-  `missing:command.help.descriptions.stashgive`. Language files already in the plugin's
-  `lang` folder are not updated, so they show it in English.
-- A code's argument is no longer read as one of ProVouchers' own placeholders: one that
-  holds `%random:9-9:k%` stays that text, so a player can no longer choose the value of a
-  named random roll used by another reward line, and one that holds `{arg}` is no longer
-  expanded again. A whole-number argument can still set a random's bounds, as in
-  `%random:1-%arg%%`.
-- A `%random:min-max%` whose range holds more whole numbers than a 64-bit number can count,
-  such as `%random:-9223372036854775808-100%`, now fails that reward with a message instead
-  of rolling a value outside its bounds or failing with a division by zero.
-- The argument typed after a code in `/voucher redeem`, and the one given to `/voucher
-  stashgive`, now shows as typed in `message`, `broadcast`, `title` and `actionbar` rewards:
-  MiniMessage tags such as colours and click links, PlaceholderAPI placeholders and
-  MiniPlaceholders tags in it are no longer resolved, and a `|` in it no longer starts a
-  title's subtitle. Inside a tag's arguments, such as the command of a `<click>`, it is
-  inserted as written, and `/voucher redeem` lets only one word reach there.
-- When a reward of a code inserts `%arg%` into a command, an item, an amount, a key, a
-  Discord post or the arguments of a MiniMessage tag such as `<click:run_command:...>`,
-  `/voucher redeem` now refuses an argument that is not one word of `A-Z`, `a-z`, `0-9` and
-  `_ . : -` with the new `code.invalid-argument` message, before a use is counted. A player
-  can no longer add words, a selector such as `@a` or a wildcard such as `*` to a command,
-  or a mention to a Discord post.
+## [1.7.0] - 2026-12-06
 
 ### Added
-- `heal` and `feed` rewards. `heal: full` restores all health, `heal: 6` adds 6 health
-  points (3 hearts) and `heal: 50%` adds half the player's maximum health, never past the
-  maximum; another plugin can cancel it, as it fires a regain-health event. `feed: full`
-  fills food and saturation to 20 and clears exhaustion, and `feed: 6 4` adds 6 food and 4
-  saturation points, up to 20 food and saturation no higher than food. Either can be
-  written as just `heal` or `feed` to mean `full`, and the amounts accept placeholders such
-  as `%random:2-8%`.
-- An `effect` reward (aliases `potion-effect` and `potion`) that gives the player a potion
-  effect: `effect: speed 2m 2` is Speed II for two minutes. The duration takes s, m, h or d,
-  or `infinite`, and defaults to 30 seconds; the level counts from 1 and defaults to 1. The
-  options `hide-particles`, `hide-icon` and `ambient` change how it shows. An instant effect
-  such as `instant_health` is applied once. Giving an effect the player already has follows
-  vanilla: the stronger or longer one stays, and durations do not add up. An unknown effect
-  fails the file at `/voucher reload`, suggesting the current name for an old Bukkit one such
-  as `INCREASE_DAMAGE`. The reward preview lists it as, for example, "Speed II (2m)".
-- A `repair` reward (alias `fix`) that repairs damaged items. Targets are `held` (both
-  hands, the default), `hand`, `offhand`, `armor` and `all`, combinable, followed by
-  `full` (the default), a number of durability points or a percent of each item's maximum
-  durability: `repair: armor 25%`. `repair` alone repairs both hands fully, so a player can
-  hold the voucher in one hand and the tool in the other. Vouchers, unbreakable items and
-  items whose durability ItemsAdder or Oraxen keep are left as they are.
-- `/voucher preview <id>` opens one voucher's admin menu directly, with the id tab-completed
-  from the loaded vouchers. Going back from that menu opens the full browser.
-- Placeholders for scoreboards, tab lists, holograms and menus, registered with
-  PlaceholderAPI (`%provouchers_cooldown_daily%`) and MiniPlaceholders
-  (`<provouchers_cooldown:daily>`) when either is installed. `cooldown_<id>` shows the time
-  left on the player's cooldown, such as `2h 14m`, or `Ready`, and `cooldown_seconds_<id>`
-  the whole seconds left. `uses_<id>` and `uses_left_<id>` show the player's uses and what is
-  left under `uses-per-player`, `total_<id>` and `total_left_<id>` the uses by all players
-  and what is left under `max-uses`, and `stash` the cards waiting in the player's Stash.
-  A left count reads `Unlimited` when the voucher has no such limit. A count is read again
-  from storage in the background when it is asked for and its last read is 10 seconds old or
-  more; until that read finishes, the last value read is shown. So a scoreboard that
-  refreshes often lags a redeem by about 10 seconds, while a menu or hologram opened rarely
-  can show an older count the first time. `uses` and `total` exist only for a voucher with a
-  use limit, since only those uses are recorded.
-  `Ready` and `Unlimited` are `placeholder.ready` and `placeholder.unlimited` in the
-  language files. `placeholders.enabled: false` in `config.yml` registers none.
-  `/voucher doctor` shows whether each one took the placeholders.
-- A `teleport` reward (alias `tp`) that sends the player to coordinates,
-  `teleport: world 100.5 64 -200.5`, optionally followed by a yaw and pitch, to a place named
-  in the file's new `locations:` map, `teleport: @arena`, or to a world's spawn point,
-  `teleport: spawn` or `teleport: spawn world_nether`. A world is named as Bukkit names it or
-  by its key, such as `minecraft:the_nether`. In the teleport line, the world, the location
-  name and each number may hold a placeholder such as `%arg%`, and each is replaced on its own,
-  so a value with a space or an empty value fails the teleport; the `locations:` map takes no
-  placeholders. The player moves on the tick after the redeem, after every other reward that
-  acts at once and after `player-command:` lines; `command:`, `broadcast:`, `item: @name`,
-  `group:` and `permission:` lines are not ordered against it. A player on a vehicle or in a
-  bed is taken off it first. A redeem teleports at most once: a file whose rewards could
-  teleport twice fails at `/voucher reload`, and opening several copies at once moves the
-  player once. A world that is not loaded, a height outside the world and a teleport that is
-  refused or cancelled are logged, and the voucher is used up all the same. A `warp:` line
-  fails at load with a hint to run the warp plugin's command instead, such as
-  `command: warp <name> %player%`.
-- `storage.ssl-mode` in `config.yml` sets how the connection to a MySQL, MariaDB or
-  PostgreSQL server is encrypted: `disable`, `prefer` (the default), `trust` or
-  `verify-full`. `prefer` keeps what each driver did before: MySQL and PostgreSQL encrypt
-  when the server offers TLS, without checking its certificate, and MariaDB connects
-  unencrypted, since its driver has no such mode. `trust` always encrypts without checking
-  the certificate, and `verify-full` also checks the certificate and the host name against
-  Java's trust store, so `host` must be a name the certificate holds; MariaDB 11.4 and later
-  can instead prove a certificate through the password, without a host name check. An
-  unknown value keeps ProVouchers disabled and logs why, and so does a `storage.host` that is
-  not a host name, an IPv4 address or an IPv6 address in brackets, or a `storage.database`
-  other than up to 64 letters, digits, `_`, `$` and `-`, as Taffy requires, so connection
-  options such as `provouchers?useSSL=false` cannot override the mode. The web editor refuses
-  such values too. An existing `config.yml` does not get the key; add it to choose another
-  mode. `/voucher doctor` shows the mode next to the backend.
-- `/voucher gencodes <batch> <amount> [template]` makes up to 10,000 random codes into the
-  new code file `codes/<batch>.yml` and loads it. The file copies the settings of the
-  template, another code file, and the comments on its keys, and lists the codes under
-  `codes:`. Each code has its own use count, so `max-uses` and `uses-per-player` apply to
-  each code. Without a template the file is disabled, with one use per code and a reward to
-  replace. Chat shows the first 10 codes, which copy on click, and
-  `exports/<batch>-<time>.txt` holds every code, one per line, for a store or a giveaway.
-  Neither file ever replaces one that exists. A code is 10 letters and digits without 0, O,
-  1, I and L, none equal to a loaded code ignoring case; a `generate:` block in the template
-  sets a `prefix` and a `length` of 8 or more. The permission is `provouchers.gencodes`.
+- Voucher bundles. A `bundles/<id>.yml` file lists vouchers given together, such as
+  `welcome_crate` or `crate_key 3`, with an optional `display-name` and `enabled: false`.
+  `/voucher bundle give <bundle> [amount] [player]`, `/voucher bundle giveall <bundle>
+  [amount] [permission]` and `/voucher bundle stash <player> <bundle> [amount]` use the
+  permissions of `give`, `giveall` and `stashgive`. A give delivers the whole bundle at once
+  in file order, and what does not fit follows `stash.overflow`. A bundle that lists a
+  voucher that is not loaded, or would give more than 2304 of one voucher, is refused whole.
+  A commented `bundles/example.yml` is saved when missing.
+- The `voucher:` and `bundle:` rewards, such as `voucher: crate_key 3` and `bundle: starter
+  2`, deliver as `/voucher give` and `/voucher bundle give` do. `auto-give.first-join` takes a
+  bundle as `@` and its id, quoted in YAML: `- "@starter"`. A `bundle:` reward or an `@` entry
+  gives each voucher the bundle lists that is loaded and comes to at most 2304, and logs the
+  others.
+- `/voucher gencodes <batch> <amount> [template]` makes up to 10,000 random codes into
+  `codes/<batch>.yml`, copying the settings and comments of the template code file, and
+  writes every code to `exports/<batch>-<time>.txt`. A code is 10 letters and digits without
+  0, O, 1, I and L; a `generate:` block in the template sets a `prefix` and a `length` of 8
+  or more. Without a template the file is disabled, with one use per code and a reward to
+  replace. Neither file ever replaces one that exists. The permission is
+  `provouchers.gencodes`.
 - A code file can list many codes under `codes:` instead of one `code:`, each with the
-  file's settings. `codes: []`, or `codes:` with nothing under it, lists none, which keeps
-  the file as a template. A code that more than one file defines is reported at
-  `/voucher reload`, naming the files and the one whose code is used. When that file stops
-  listing it, the code of the file whose name sorts last among the others takes over.
-- Voucher bundles: each `bundles/<id>.yml` file lists vouchers given together, one entry per
-  line such as `welcome_crate` or `crate_key 3`, with an optional `display-name` and
-  `enabled: false` to keep a bundle loaded but not givable. `/voucher bundle give <bundle>
-  [amount] [player]`, `/voucher bundle giveall <bundle> [amount] [permission]` and `/voucher
-  bundle stash <player> <bundle> [amount]` give or stash that many copies of the whole
-  bundle, with the permissions of `give`, `giveall` and `stashgive`. A give puts the
-  vouchers into the inventory in file order in one delivery; what does not fit follows
-  `stash.overflow`, and a give that cannot reach the player goes to the Stash whole, or is
-  logged when the Stash is disabled, as with `/voucher give`. These commands refuse a bundle
-  whole when it lists a voucher that is not loaded, or would give more than 2304 of one
-  voucher at once. `/voucher reload` names such a voucher, `/voucher list` and `/voucher
-  doctor` count bundles, and a commented `bundles/example.yml` is saved when missing.
-- The `voucher:` and `bundle:` rewards. `voucher: crate_key 3` gives copies of a voucher and
-  `bundle: starter 2` gives copies of a voucher bundle, delivered as `/voucher give` and
-  `/voucher bundle give` deliver them, so what does not fit follows `stash.overflow`. The id
-  is looked up when the reward runs, and a placeholder such as `%arg%` must stay one word. A
-  bundle reward gives each voucher it lists that is loaded and comes to at most 2304 at
-  once, and logs the others. Neither is skipped when a stack is mass-opened.
-- `auto-give.first-join` takes a bundle as `@` and its id, such as `@starter`, next to
-  voucher ids. Like a `bundle:` reward, it gives each voucher the bundle lists that is
-  loaded and logs the others.
+  file's settings and its own use count. A code that more than one file defines is reported
+  at `/voucher reload`.
+- New rewards:
+  - `heal` and `feed`: `heal: full`, `heal: 6` (3 hearts), `heal: 50%`, `feed: full` and
+    `feed: 6 4` (food and saturation).
+  - `effect` (aliases `potion-effect` and `potion`) gives a potion effect: `effect: speed 2m
+    2` is Speed II for two minutes, with the options `hide-particles`, `hide-icon` and
+    `ambient`.
+  - `repair` (alias `fix`) repairs `held` (both hands, the default), `hand`, `offhand`,
+    `armor` or `all` items, fully or by points or a percent: `repair: armor 25%`.
+  - `teleport` (alias `tp`) sends the player to coordinates, to a place in the file's new
+    `locations:` map (`teleport: @arena`) or to a world's spawn (`teleport: spawn
+    world_nether`). A redeem teleports at most once. A teleport that fails, such as to a
+    world that is not loaded, is logged and the voucher is used up all the same. A `warp:`
+    line fails at load with a hint to run the warp plugin's command instead.
+- Placeholders for scoreboards, tab lists, holograms and menus, through PlaceholderAPI
+  (`%provouchers_cooldown_daily%`) and MiniPlaceholders (`<provouchers_cooldown:daily>`):
+  `cooldown_<id>`, `cooldown_seconds_<id>`, `uses_<id>`, `uses_left_<id>`, `total_<id>`,
+  `total_left_<id>` and `stash`. `uses_<id>` and `total_<id>` give a value only for a
+  voucher with a use limit. Counts are read again in the background when their last read is
+  10 seconds old or more. `placeholders.enabled: false` registers none.
+- `storage.ssl-mode` sets how a MySQL, MariaDB or PostgreSQL connection is encrypted:
+  `disable`, `prefer` (the default, which keeps what each driver did before), `trust` or
+  `verify-full`. On MariaDB, `prefer` connects unencrypted, since its driver has no such
+  mode. An existing `config.yml` does not get the key. An unknown mode keeps ProVouchers
+  disabled and logs why, and so does a `storage.host` that is not a host name, an IPv4
+  address or an IPv6 address in brackets (no port), or a `storage.database` other than up to
+  64 letters, digits, `_`, `$` and `-`, such as `provouchers?useSSL=false`.
+  `/voucher doctor` shows the mode.
+- `/voucher preview <id>` opens one voucher's admin menu directly.
 - API: `VoucherService.bundleIds()`, `giveBundle(Player, String, int)` and
-  `stashBundle(UUID, String, int)`. A bundle is given or stashed only when it can be given
-  whole.
+  `stashBundle(UUID, String, int)`.
+
+### Changed
+- A code's `has-argument` now takes effect: a code with `has-argument: true` needs an
+  argument and any other code refuses one, before a use is counted. `/voucher reload` notes
+  a code file that uses `%arg%` without `has-argument: true`; add it to keep taking the
+  argument.
+- A code's argument now shows as typed in `message`, `broadcast`, `title` and `actionbar`
+  rewards, with no MiniMessage tags, PlaceholderAPI placeholders or ProVouchers placeholders
+  resolved in it. Where it reaches a command, an item, an amount, a key, a Discord post or a
+  tag's arguments, `/voucher redeem` accepts only one word of `A-Z`, `a-z`, `0-9` and
+  `_ . : -`.
+- ProVouchers now stays disabled, and logs why, when `config.yml` cannot be loaded at
+  startup or `storage.backend` is not `sqlite`, `mysql`, `mariadb` or `postgres`. An
+  unloadable `config.yml` used to start with every setting at its default, which turned
+  metrics on even when switched off. In both cases a server meant to use MySQL, MariaDB or
+  PostgreSQL used the local SQLite database `data.db` instead, so use counts, cooldowns, the
+  Stash and the anti-dupe record came from the wrong database. What it recorded then is in
+  `data.db`; `storage.backend: sqlite` keeps using it.
+- A line under `rewards:` written without quotes, such as `- heal: full`, now fails the
+  voucher or code file at load with the fix to make. It used to be skipped without a word.
+  A `rewards:` that is not a list fails the same way.
+- Files in `vouchers/`, `codes/` and `lang/` whose name starts with a dot, such as macOS
+  `._name.yml` files, are no longer loaded; a file named with a leading dot on purpose needs
+  renaming. Files load sorted by name, so when two files define the same voucher id or code,
+  the file whose name sorts last wins on every server, with every uppercase letter before
+  every lowercase one (`a.yml` wins over `B.yml`).
+- A held voucher no longer acts on a mob, armor stand or other entity, where the game could
+  use it up with no reward. `redeem.block-entity-use`, on by default, controls this; while a
+  voucher is held it also stops trading, mounting and clicking a non-player NPC. Set it to
+  `false` if your server relies on those; an existing `config.yml` does not get the key.
+- Errors the plugin catches and recovers from, such as a failed anti-dupe check, cooldown
+  or use-count write, reward, shutdown step or incompatible integration, are now included
+  in the error reports it submits. Reports of one kind from one source merge into one error
+  with a count, each source sends at most 32 kinds, and host names, account names and file
+  paths in a report are hidden. A reward that fails because a value in it is not valid or
+  names nothing loaded, such as a voucher id that names no voucher, is only logged.
+  `metrics.enabled: false` still submits nothing.
+- Updated FastStats to 0.33.0. With `submitMetrics=false` in
+  `plugins/faststats/config.properties`, an error report now also carries the server details
+  and chart values; `submitAdditionalMetrics=false` leaves the chart values out and
+  `submitErrors=false` sends no error reports.
+- Updated the database drivers: SQLite 3.54.1.0, PostgreSQL 42.7.15 and MariaDB 4.0.0. With
+  MariaDB, `verify-full` and an IP address as `storage.host`, the certificate must list that
+  address among its subject alternative names. With `ssl-mode` `disable` or `prefer`, MySQL
+  and MariaDB allow public key retrieval, so a MySQL 8 `caching_sha2_password` login works
+  without TLS.
+- A step that fails during shutdown is logged as a warning with its stack trace.
+- Language files already in the plugin's `lang` folder are not updated, so the new messages
+  show in English there until added.
+
+### Fixed
+- `/voucher reload <id>` of a code file whose `code:` changed, or that was deleted, left the
+  old code redeemable until the next full reload. The id now also matches a file name
+  written in another case.
+- A voucher or code file that is not valid YAML is reported as one line, with the line and
+  column where YAML gives them, and is not loaded. A broken code file used to load as a code
+  with no rewards.
+- A file in `lang/` that is not valid YAML or cannot be read is reported at startup and by
+  `/voucher reload`, with the line and column where YAML gives them, and a reload keeps that
+  language's messages. It used to load as empty, so its players got the default language
+  while the reload reported success.
+- A code longer than 64 characters is reported as a load error. On MySQL, MariaDB and
+  PostgreSQL every redeem of it failed; a SQLite server that uses one needs to shorten it.
+- Use counts: a change whose rollback failed could be committed in part, and is now dropped
+  with its connection. `/voucher resetuses` no longer makes an overlapping redeem fail on
+  MySQL, MariaDB or PostgreSQL, and on PostgreSQL no longer drops it from the overall count,
+  which let `max-uses` allow extra redemptions. A count that already fell behind is corrected
+  by the next `/voucher resetuses <id>`, which resets every count of it to zero.
+- A code's argument can no longer set the value of a named `%random%` roll, and a
+  `%random:min-max%` range too large to count fails the reward instead of rolling outside
+  its bounds.
+- A `cooldown` longer than about 292 million years now lasts as long as the server clock can
+  count.
+- At shutdown, an unfinished give, give-back or Stash claim is still settled after an
+  earlier one fails with a Java `Error`. The final metrics send and an in-flight `discord`
+  webhook post each wait at most 5 seconds; a post cut off this way is logged as failed.
+- Saving `config.yml` from the ComfiConf web editor no longer folds long texts onto several
+  lines, and keeps the byte order mark of a file that starts with one.
+- On a server whose system language is Turkish or Azerbaijani, the `region` condition
+  matches WorldGuard regions with an uppercase I in their name.
+- `/voucher help` shows a description for `/voucher stashgive`.
+- The `/voucher reload` warning for an unreadable `config.yml` fits on one line and names
+  the problem.
 
 ## [1.6.0] - 2026-10-28
 
