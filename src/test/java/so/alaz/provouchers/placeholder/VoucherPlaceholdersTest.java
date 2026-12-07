@@ -185,6 +185,44 @@ class VoucherPlaceholdersTest {
     }
 
     @Test
+    void anIdThatStartsWithLeftOrSecondsIsReadByTheShorterPrefixWhenTheLongerNamesNoVoucher() throws Exception {
+        register("left_hand_kit", "uses-per-player: 3");
+        register("left_pool", "max-uses: 10");
+        register("seconds_rush", "cooldown: 120");
+        loaded.add(STEVE);
+        uses.put("voucher:left_hand_kit@" + STEVE, 2L);
+        totals.put("voucher:left_pool", 4L);
+        remaining.put(STEVE + ":seconds_rush", Duration.ofSeconds(90));
+
+        assertThat(papi("uses_left_hand_kit")).isEqualTo("2");
+        assertThat(papi("uses_left_left_hand_kit")).isEqualTo("1");
+        assertThat(set.papi(STEVE, () -> null, "uses_left_hand_kit")).isEqualTo("2");
+        assertThat(papi("total_left_pool")).isEqualTo("4");
+        assertThat(papi("total_left_left_pool")).isEqualTo("6");
+        assertThat(papi("cooldown_seconds_rush")).isEqualTo("1m 30s");
+        assertThat(papi("cooldown_seconds_seconds_rush")).isEqualTo("90");
+        assertThat(papi("uses_left_nope")).isNull();
+    }
+
+    @Test
+    void whenBothReadingsNameAVoucherTheLongerPrefixWins() throws Exception {
+        register("left_starter", "uses-per-player: 5");
+        register("left_founders", "max-uses: 10");
+        register("seconds_daily", "cooldown: 60");
+        loaded.add(STEVE);
+        uses.put("voucher:starter@" + STEVE, 1L);
+        uses.put("voucher:left_starter@" + STEVE, 4L);
+        totals.put("voucher:founders", 40L);
+        totals.put("voucher:left_founders", 7L);
+        remaining.put(STEVE + ":daily", Duration.ofSeconds(30));
+        remaining.put(STEVE + ":seconds_daily", Duration.ofSeconds(45));
+
+        assertThat(papi("uses_left_starter")).isEqualTo("2");
+        assertThat(papi("total_left_founders")).isEqualTo("60");
+        assertThat(papi("cooldown_seconds_daily")).isEqualTo("30");
+    }
+
+    @Test
     void aCountIsEmptyWhileItLoadsOrStorageIsNotReady() {
         runAtOnce = false;
         assertThat(papi("uses_starter")).isEmpty();
@@ -244,7 +282,27 @@ class VoucherPlaceholdersTest {
         papi("stash");
         set.global("total", "founders");
 
-        assertThat(requested).containsExactly("cooldown", "uses_left", "stash", "total");
+        assertThat(requested).containsExactly("cooldown", "uses", "stash", "total");
         assertThat(VoucherPlaceholders.NAMES).containsAll(requested);
+    }
+
+    @Test
+    void eachRequestIsReportedOnceUnderTheNameThatReadIt() throws Exception {
+        register("left_hand_kit", "uses-per-player: 3");
+        register("seconds_rush", "cooldown: 120");
+        loaded.add(STEVE);
+        totals.put("voucher:founders", 40L);
+
+        papi("uses_left_starter");
+        papi("uses_left_hand_kit");
+        papi("cooldown_seconds_daily");
+        papi("cooldown_seconds_rush");
+        papi("cooldown_seconds_nope");
+        papi("total_left_founders");
+        papi("total_left_nope");
+        set.player(ONLINE, "uses_left", "nope");
+
+        assertThat(requested).containsExactly("uses_left", "uses", "cooldown_seconds", "cooldown",
+            "cooldown", "total_left", "total");
     }
 }

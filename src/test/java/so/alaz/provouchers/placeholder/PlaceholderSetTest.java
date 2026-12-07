@@ -73,7 +73,7 @@ class PlaceholderSetTest {
     }
 
     @Test
-    void papiTakesTheLongestPrefixAndPassesTheRestAsTyped() {
+    void papiAsksTheShorterPrefixWhenTheLongerGivesNoValueAndPassesTheRestAsTyped() {
         List<String> asked = new ArrayList<>();
         PlaceholderSet set = PlaceholderSet.builder("pv")
             .globalPrefix("uses", rest -> {
@@ -87,11 +87,46 @@ class PlaceholderSetTest {
             .build(log.logger);
 
         assertThat(set.papi(null, () -> null, "uses_Starter")).isEqualTo("uses Starter");
-        assertThat(set.papi(null, () -> null, "uses_left_starter")).isNull();
+        assertThat(set.papi(null, () -> null, "uses_left_Starter")).isEqualTo("uses left_Starter");
         assertThat(set.papi(null, () -> null, "uses_")).isEqualTo("uses ");
         assertThat(set.papi(null, () -> null, "uses")).isNull();
         assertThat(set.papi(null, () -> null, "usesx_a")).isNull();
-        assertThat(asked).containsExactly("uses:Starter", "uses_left:starter", "uses:");
+        assertThat(asked).containsExactly("uses:Starter", "uses_left:Starter", "uses:left_Starter", "uses:");
+    }
+
+    @Test
+    void papiTakesTheLongestPrefixThatGivesAValue() {
+        List<String> asked = new ArrayList<>();
+        PlaceholderSet set = PlaceholderSet.builder("pv")
+            .globalPrefix("total", rest -> {
+                asked.add("total:" + rest);
+                return "total " + rest;
+            })
+            .globalPrefix("total_left", rest -> {
+                asked.add("total_left:" + rest);
+                return "total_left " + rest;
+            })
+            .build(log.logger);
+
+        assertThat(set.papi(null, () -> null, "total_left_kit")).isEqualTo("total_left kit");
+        assertThat(asked).containsExactly("total_left:kit");
+    }
+
+    @Test
+    void papiAsksEveryPrefixThatFitsAcrossKindsUntilOneGivesAValue() {
+        PlaceholderSet set = PlaceholderSet.builder("pv")
+            .playerPrefix("cooldown", (viewer, rest) -> "cooldown " + rest)
+            .playerPrefix("cooldown_seconds", (viewer, rest) -> null)
+            .offlinePrefix("uses", (viewer, rest) -> rest.equals("left_kit") ? "uses " + rest : null)
+            .globalPrefix("uses_left", rest -> {
+                throw new IllegalStateException("broken");
+            })
+            .build(log.logger);
+
+        assertThat(set.papi(ID, () -> ONLINE, "cooldown_seconds_kit")).isEqualTo("cooldown seconds_kit");
+        assertThat(set.papi(ID, () -> null, "cooldown_seconds_kit")).isNull();
+        assertThat(set.papi(ID, () -> null, "uses_left_kit")).isEqualTo("uses left_kit");
+        assertThat(set.papi(ID, () -> null, "uses_left_other")).isNull();
     }
 
     @Test

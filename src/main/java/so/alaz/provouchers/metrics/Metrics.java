@@ -1,6 +1,5 @@
 package so.alaz.provouchers.metrics;
 
-import dev.faststats.Attributes;
 import dev.faststats.FastStatsContext;
 import dev.faststats.SdkInfo;
 import org.jetbrains.annotations.Nullable;
@@ -9,6 +8,7 @@ import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
+import java.util.logging.Logger;
 
 /**
  * A live metrics submission, returned by {@link MetricsBuilder#start()}. Wraps the started bStats
@@ -21,17 +21,21 @@ public final class Metrics {
 
     @Nullable private final org.bstats.bukkit.Metrics bStats;
     @Nullable private final FastStatsContext fastStats;
+    @Nullable private final SourceTrackers sources;
     private final boolean fastStatsSubmissionStarted;
     private final AtomicBoolean stopped = new AtomicBoolean();
 
     /**
      * @param fastStatsSubmissionStarted whether the FastStats context started submitting when it was made ready,
      *     which it skips while the JVM-wide {@code faststats.first-run} property is set
+     * @param logger receives the warning {@link SourceTrackers} logs when a source reaches its bound of kinds
      */
     Metrics(@Nullable org.bstats.bukkit.Metrics bStats, @Nullable FastStatsContext fastStats,
-            boolean fastStatsSubmissionStarted) {
+            boolean fastStatsSubmissionStarted, Logger logger) {
         this.bStats = bStats;
         this.fastStats = fastStats;
+        this.sources = fastStats == null ? null
+            : fastStats.errorTrackerService().map(service -> new SourceTrackers(service, logger)).orElse(null);
         this.fastStatsSubmissionStarted = fastStatsSubmissionStarted;
     }
 
@@ -83,20 +87,19 @@ public final class Metrics {
     /**
      * Reports an error the plugin caught and handled, so it reaches the provider's error tracking.
      * Automatic capture only sees an error that escapes to the server or kills a thread, so an error
-     * handled here is invisible without this call. Does nothing while FastStats does not submit error reports,
-     * and never throws.
+     * handled here is invisible without this call. Sends it through {@link SourceTrackers}, so reports of one
+     * kind from one source merge into one error with a count. Does nothing while FastStats does not submit error
+     * reports, and never throws.
      *
-     * @param source where the error was handled, as a short stable key
+     * @param source where the error was handled, as a short stable key; it is sent as the {@code source} attribute
      */
     public void report(String source, Throwable error) {
-        if (fastStats == null || !fastStatsErrorTracking()) {
+        SourceTrackers trackers = sources;
+        if (trackers == null || !fastStatsErrorTracking()) {
             return;
         }
         try {
-            fastStats.errorTrackerService().ifPresent(service -> service.globalErrorTracker()
-                .trackError(error)
-                .attributes(Attributes.empty().put("source", source))
-                .handled(true));
+            trackers.report(source, error);
         } catch (RuntimeException ignored) {
             // Reporting an error must never raise one.
         }

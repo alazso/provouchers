@@ -626,7 +626,7 @@ public final class VoucherCommand {
             errors.add("config.yml could not be read, so the settings in effect are unchanged. "
                 + "The console says which line it is.");
         }
-        messages.reload();
+        errors.addAll(messages.reload());
         errors.addAll(configManager.reload());
         if (errors.isEmpty()) {
             reply(source, messages.get(viewer, "command.reload.success",

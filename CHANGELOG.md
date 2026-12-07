@@ -11,7 +11,12 @@ All notable changes to ProVouchers are documented here. This project follows
   submits, which previously carried only an error that reached the server itself. This
   covers the anti-dupe check, cooldown storage, use and code reservation, a reward that
   failed, a shutdown step that failed, and an integration that is installed but
-  incompatible. `metrics.enabled: false` still submits nothing at all.
+  incompatible. A reward that failed because a value in it, as written or after its
+  placeholders, is not valid or names nothing loaded, such as a voucher id that names no
+  voucher or an amount that is not a number, is only logged, as before. Reports of one
+  kind from one source merge into one error with a count, each source sends at most 32
+  kinds, and host names, account names and file paths in a report are hidden.
+  `metrics.enabled: false` still submits nothing at all.
 - Updated the SQLite driver to 3.54.1.0.
 - Updated the PostgreSQL driver to 42.7.15.
 - Updated the MariaDB driver to 4.0.0. With `storage.ssl-mode: verify-full` and an IP
@@ -100,6 +105,12 @@ All notable changes to ProVouchers are documented here. This project follows
   success. A broken voucher file was reported as missing its `item` section.
 - The warning `/voucher reload` logs for an unreadable `config.yml` now fits on one line
   and names the problem, with its line and column where YAML gives them.
+- A file in `lang/` that is not valid YAML or cannot be read is now reported at startup
+  and by `/voucher reload` as one line, `lang/<file> is not valid YAML: <problem>` or
+  `cannot read lang/<file>: <problem>`, with the line and column where YAML gives them, and
+  a reload keeps the messages that language had. It used to load as empty, so its players
+  got the default language, or English when it was the default language, while the reload
+  reported success, and a file that could not be opened was not reported at all.
 - Files in `vouchers/`, `codes/` and `lang/` whose name starts with a dot, such as the
   `._name.yml` files macOS writes beside copied files, are no longer loaded. Such a file
   used to show up as an extra code with no rewards, or as an error on every reload. Files

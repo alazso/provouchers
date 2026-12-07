@@ -106,7 +106,9 @@ public final class VoucherPlaceholders {
      * @param counts the storage reads behind the counts
      * @param async runs a storage read off the asking thread; it may throw while the plugin disables
      * @param text gives a lang message by locale ({@code null} for the default) and key
-     * @param requested is told the name of each placeholder asked for, from {@link #NAMES}
+     * @param requested is told the name of each placeholder asked for, from {@link #NAMES}; {@code cooldown_seconds},
+     *     {@code uses_left} and {@code total_left} only when the rest names a voucher, since PlaceholderAPI otherwise
+     *     asks the shorter prefix, which is told instead
      * @param stashEnabled whether the {@code stash} placeholder exists
      * @param logger receives the warnings about a failed read or handler
      */
@@ -169,11 +171,11 @@ public final class VoucherPlaceholders {
     }
 
     private @Nullable String cooldownSeconds(PlaceholderSet.Viewer viewer, String id) {
-        requested.accept("cooldown_seconds");
         Voucher voucher = vouchers.apply(id).orElse(null);
         if (voucher == null) {
             return null;
         }
+        requested.accept("cooldown_seconds");
         if (!cooldowns.isLoaded(viewer.id())) {
             return "";
         }
@@ -191,11 +193,11 @@ public final class VoucherPlaceholders {
     }
 
     private @Nullable String usesLeft(PlaceholderSet.Viewer viewer, String id) {
-        requested.accept("uses_left");
         Voucher voucher = vouchers.apply(id).orElse(null);
         if (voucher == null) {
             return null;
         }
+        requested.accept("uses_left");
         if (!voucher.hasPerPlayerLimit()) {
             return text.apply(viewer.locale(), "placeholder.unlimited");
         }
@@ -221,11 +223,11 @@ public final class VoucherPlaceholders {
     }
 
     private @Nullable String totalLeft(String id) {
-        requested.accept("total_left");
         Voucher voucher = vouchers.apply(id).orElse(null);
         if (voucher == null) {
             return null;
         }
+        requested.accept("total_left");
         if (!voucher.hasGlobalLimit()) {
             return text.apply(null, "placeholder.unlimited");
         }

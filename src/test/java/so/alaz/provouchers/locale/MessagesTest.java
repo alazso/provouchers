@@ -11,6 +11,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MessagesTest {
 
+    private static final String TAB_PROBLEM =
+        "found character '\\t(TAB)' that cannot start any token. (Do not use \\t(TAB) for indentation)";
+
     @TempDir
     Path dir;
 
@@ -58,6 +61,69 @@ class MessagesTest {
 
         assertThat(messages.getForLocale(Locale.GERMAN, "redeem.expired"))
             .isEqualTo("<red>This voucher has expired.");
+    }
+
+    @Test
+    void aLanguageFileThatIsNotValidYamlAtStartupIsReportedAndLeftOut() throws Exception {
+        Path lang = dir.resolve("lang");
+        Files.createDirectories(lang);
+        Files.writeString(lang.resolve("de.yml"), "redeem:\n\texpired: \"<red>Abgelaufen.\"\n");
+        Files.writeString(lang.resolve("fr.yml"), "redeem:\n  expired: \"<red>Expiré.\"\n");
+
+        Messages messages = new Messages(dir.toFile(), "de", true);
+
+        assertThat(messages.startupProblems()).containsExactly("lang/de.yml is not valid YAML: " + TAB_PROBLEM
+            + " at line 2, column 1");
+        assertThat(messages.loadedLanguages()).containsExactly("fr");
+        assertThat(messages.getForLocale(null, "redeem.expired")).isEqualTo("<red>This voucher has expired.");
+        assertThat(messages.getForLocale(Locale.FRENCH, "redeem.expired")).isEqualTo("<red>Expiré.");
+    }
+
+    @Test
+    void aReloadKeepsTheMessagesOfALanguageWhoseFileBrokeAndReportsIt() throws Exception {
+        Path lang = dir.resolve("lang");
+        Files.createDirectories(lang);
+        Path de = Files.writeString(lang.resolve("de.yml"), "redeem:\n  expired: \"<red>Abgelaufen.\"\n");
+        Messages messages = new Messages(dir.toFile(), "de", false);
+        assertThat(messages.startupProblems()).isEmpty();
+
+        Files.writeString(de, "redeem:\n  expired: \"<red>Neu.\n");
+        Files.writeString(lang.resolve("nl.yml"), "redeem:\n\texpired: x\n");
+
+        assertThat(messages.reload()).containsExactly(
+            "lang/de.yml is not valid YAML: found unexpected end of stream at line 3, column 1",
+            "lang/nl.yml is not valid YAML: " + TAB_PROBLEM + " at line 2, column 1");
+        assertThat(messages.getForLocale(null, "redeem.expired")).isEqualTo("<red>Abgelaufen.");
+        assertThat(messages.loadedLanguages()).containsExactly("de");
+
+        Files.writeString(de, "redeem:\n  expired: \"<red>Neu.\"\n");
+        Files.delete(lang.resolve("nl.yml"));
+
+        assertThat(messages.reload()).isEmpty();
+        assertThat(messages.getForLocale(null, "redeem.expired")).isEqualTo("<red>Neu.");
+    }
+
+    @Test
+    void aLanguageFileThatCannotBeReadIsReported() throws Exception {
+        Path lang = dir.resolve("lang");
+        Files.createDirectories(lang.resolve("pl.yml"));
+
+        Messages messages = new Messages(dir.toFile(), "pl", false);
+
+        assertThat(messages.startupProblems()).singleElement().asString().startsWith("cannot read lang/pl.yml: ");
+        assertThat(messages.loadedLanguages()).isEmpty();
+    }
+
+    @Test
+    void readsALanguageFileThatStartsWithAByteOrderMark() throws Exception {
+        Path lang = dir.resolve("lang");
+        Files.createDirectories(lang);
+        Files.writeString(lang.resolve("de.yml"), "﻿redeem:\n  expired: \"<red>Abgelaufen.\"\n");
+
+        Messages messages = new Messages(dir.toFile(), "de", false);
+
+        assertThat(messages.startupProblems()).isEmpty();
+        assertThat(messages.getForLocale(null, "redeem.expired")).isEqualTo("<red>Abgelaufen.");
     }
 
     @Test

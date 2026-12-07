@@ -3,6 +3,7 @@ package so.alaz.provouchers.give;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.metrics.MetricCounters;
+import so.alaz.provouchers.reward.RewardResolutionException;
 import so.alaz.provouchers.stash.StashService;
 import so.alaz.provouchers.stash.StashSource;
 import so.alaz.provouchers.voucher.VoucherBundle;
@@ -102,16 +103,16 @@ public final class BundleService {
      * where no admin is present: every entry whose voucher is loaded and whose amount fits one give.
      *
      * @return what was left out, one sentence each for the caller to log, or an empty list when nothing was
-     * @throws IllegalArgumentException when {@code times} is below 1 or no enabled bundle with that id is loaded
+     * @throws RewardResolutionException when {@code times} is below 1 or no enabled bundle with that id is loaded
      */
     public List<String> giveAvailable(Player target, String bundleId, int times) {
         if (times < 1) {
-            throw new IllegalArgumentException("the bundle amount must be at least 1, was " + times);
+            throw new RewardResolutionException("the bundle amount must be at least 1, was " + times);
         }
         VoucherBundle bundle = registry.getBundle(bundleId)
-            .orElseThrow(() -> new IllegalArgumentException("no bundle '" + bundleId + "' is loaded"));
+            .orElseThrow(() -> new RewardResolutionException("no bundle '" + bundleId + "' is loaded"));
         if (!bundle.enabled()) {
-            throw new IllegalArgumentException("bundle '" + bundle.id() + "' is disabled");
+            throw new RewardResolutionException("bundle '" + bundle.id() + "' is disabled");
         }
         BundlePlan plan = plan(bundle, times);
         give(target, plan);
