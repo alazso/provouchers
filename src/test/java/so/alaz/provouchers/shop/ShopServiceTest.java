@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import so.alaz.provouchers.config.VoucherParser;
 import so.alaz.provouchers.hook.EconomyHook;
 import so.alaz.provouchers.metrics.ErrorReports;
+import so.alaz.provouchers.platform.FakeItem;
 import so.alaz.provouchers.voucher.Voucher;
 
 import java.lang.reflect.Proxy;
@@ -56,14 +57,14 @@ class ShopServiceTest {
     private ShopSettings settings = settings(listing("crate", "100", 1, null));
     private @Nullable FakeEconomy economy = new FakeEconomy();
     private boolean queueHops;
-    private boolean fits = true;
+    private ShopService.Room room = ShopService.Room.FITS;
     private @Nullable RuntimeException deliveryFailure;
     private @Nullable RuntimeException boughtMessageFailure;
     private @Nullable CompletableFuture<List<ItemStack>> build;
     private @Nullable RuntimeException buildThrows;
 
     private final Player buyer = buyer();
-    private final ShopService service = new ShopService(this::items, (target, stacks) -> fits, this::deliver,
+    private final ShopService service = new ShopService(this::items, (target, stacks) -> room, this::deliver,
         () -> economy, id -> Optional.ofNullable(loaded.get(id)), () -> settings, purchases::incrementAndGet,
         this::feedback, this::hop, logger());
 
@@ -244,7 +245,18 @@ class ShopServiceTest {
 
     @Test
     void checksNothingWithTheEconomyWhenTheVouchersDoNotFit() {
-        fits = false;
+        room = ShopService.Room.FULL;
+
+        buyCrate();
+
+        assertThat(calls).containsExactly("build crate x1");
+        assertThat(sent).containsExactly("shop.no-room");
+        assertReleased();
+    }
+
+    @Test
+    void chargesNothingWhenTheFitCheckGivesNoAnswer() {
+        room = null;
 
         buyCrate();
 
@@ -255,32 +267,39 @@ class ShopServiceTest {
 
     @Test
     void refusesAListingThatNeverFitsAsUnavailableAndLogsIt() {
-        loaded.put("crate", voucher("crate", "stackable: false\n"));
-        ShopListing big = listing("crate", "100", ShopService.STORAGE_SLOTS + 1, null);
+        ShopListing big = listing("crate", "100", 50, null);
         settings = settings(big);
-        fits = false;
+        room = ShopService.Room.NEVER;
 
         service.buy(buyer, big, loaded.get("crate"), HUNDRED, boughtCallbacks::incrementAndGet);
 
-        assertThat(calls).containsExactly("build crate x37");
+        assertThat(calls).containsExactly("build crate x50");
         assertThat(sent).containsExactly("shop.unavailable");
         assertThat(logs).singleElement().asString().startsWith("warn Shop: listing '{}' gives {} copies of '{}'")
-            .endsWith("[crate, 37, crate]");
+            .endsWith("[crate, 50, crate]");
         assertReleased();
     }
 
     @Test
-    void asksForRoomWhenUnstackableCopiesFitAnEmptyInventory() {
-        loaded.put("crate", voucher("crate", "stackable: false\n"));
-        ShopListing full = listing("crate", "100", ShopService.STORAGE_SLOTS, null);
-        settings = settings(full);
-        fits = false;
+    void tellsWhetherBuiltItemsFitNowOnceTheInventoryIsEmptyOrNever() {
+        ItemStack[] empty = new ItemStack[ShopService.STORAGE_SLOTS];
+        ItemStack[] full = new ItemStack[ShopService.STORAGE_SLOTS];
+        Arrays.setAll(full, slot -> new FakeItem("dirt", 64, 64));
+        List<ItemStack> unstackable = new ArrayList<>();
+        for (int copy = 0; copy < ShopService.STORAGE_SLOTS; copy++) {
+            unstackable.add(new FakeItem("crate " + copy, 1, 64));
+        }
 
-        service.buy(buyer, full, loaded.get("crate"), HUNDRED, boughtCallbacks::incrementAndGet);
-
-        assertThat(sent).containsExactly("shop.no-room");
-        assertThat(logs).isEmpty();
-        assertReleased();
+        assertThat(ShopService.room(empty, 99, unstackable)).isEqualTo(ShopService.Room.FITS);
+        assertThat(ShopService.room(full, 99, unstackable)).isEqualTo(ShopService.Room.FULL);
+        unstackable.add(new FakeItem("crate " + ShopService.STORAGE_SLOTS, 1, 64));
+        assertThat(ShopService.room(empty, 99, unstackable)).isEqualTo(ShopService.Room.NEVER);
+        assertThat(ShopService.room(empty, 99, List.of(new FakeItem("book", 36, 1))))
+            .isEqualTo(ShopService.Room.FITS);
+        assertThat(ShopService.room(full, 99, List.of(new FakeItem("book", 36, 1))))
+            .isEqualTo(ShopService.Room.FULL);
+        assertThat(ShopService.room(empty, 99, List.of(new FakeItem("book", 37, 1))))
+            .isEqualTo(ShopService.Room.NEVER);
     }
 
     @Test
@@ -455,9 +474,9 @@ class ShopServiceTest {
 
     @Test
     void aFailingHopReleasesTheGuard() {
-        ShopService failing = new ShopService(this::items, (target, stacks) -> true, this::deliver, () -> economy,
-            id -> Optional.ofNullable(loaded.get(id)), () -> settings, purchases::incrementAndGet, this::feedback,
-            (player, task, retired) -> {
+        ShopService failing = new ShopService(this::items, (target, stacks) -> ShopService.Room.FITS, this::deliver,
+            () -> economy, id -> Optional.ofNullable(loaded.get(id)), () -> settings, purchases::incrementAndGet,
+            this::feedback, (player, task, retired) -> {
                 throw new IllegalStateException("scheduler failed");
             }, logger());
 

@@ -78,11 +78,12 @@ public record RedeemLimits(boolean rateLimit, int burst, int perSecond,
 
     /**
      * Reads the limits from a loaded config.yml, each key by its full path, so the defaults of the jar's copy are
-     * never consulted. A missing key takes its value in {@link #DEFAULTS}. A value of the wrong type also takes it,
-     * a whole number out of range is clamped, a {@code per} not in the form of {@link #PER_PATTERN} takes the
-     * default and one longer than {@link #MAX_PER} is used as that; each of these sends {@code problems} one line
-     * naming the path. A {@code redeem.rate-limit} or {@code redeem.code-guessing} that is not a section takes the
-     * defaults of its other keys, and is read as the switch when it is true or false; it also sends one line.
+     * never consulted. A missing key, and a blank {@code per}, takes its value in {@link #DEFAULTS}, without a
+     * problem. A value of the wrong type also takes it, a whole number out of range is clamped, a {@code per} not in
+     * the form of {@link #PER_PATTERN} takes the default and one longer than {@link #MAX_PER} is used as that; each
+     * of these sends {@code problems} one line naming the path. A {@code redeem.rate-limit} or
+     * {@code redeem.code-guessing} that is not a section takes the defaults of its other keys, and is read as the
+     * switch when it is true or false; it also sends one line.
      */
     public static RedeemLimits from(ConfigurationSection config, Consumer<String> problems) {
         boolean rateLimit;
@@ -180,7 +181,8 @@ public record RedeemLimits(boolean rateLimit, int burst, int perSecond,
     /** A {@code per} in the form of {@link #PER_PATTERN}, at most {@link #MAX_PER}. */
     private static Duration readPer(ConfigurationSection config, String path, Consumer<String> problems) {
         Object value = config.get(path, null);
-        if (value == null) {
+        // The web editor saves a cleared optional text field as an empty string.
+        if (value == null || value instanceof String blank && blank.isBlank()) {
             return DEFAULTS.per();
         }
         Duration per = value instanceof String text ? parsePer(text) : null;

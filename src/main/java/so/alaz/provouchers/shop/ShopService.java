@@ -59,10 +59,20 @@ public final class ShopService {
         CompletableFuture<List<ItemStack>> create(Voucher voucher, int amount, Player buyer);
     }
 
+    /** Whether built items fit an inventory. */
+    enum Room {
+        /** They fit it as it is. */
+        FITS,
+        /** They fit it once it is empty. */
+        FULL,
+        /** They do not fit it even empty. */
+        NEVER
+    }
+
     /** Whether items fit the buyer's inventory. Runs on the buyer's region thread. */
     @FunctionalInterface
     interface Fit {
-        boolean fits(Player buyer, List<ItemStack> items);
+        Room room(Player buyer, List<ItemStack> items);
     }
 
     /** Adds built items to the buyer's inventory at once. Runs on the buyer's region thread. */
@@ -104,7 +114,7 @@ public final class ShopService {
     public ShopService(VoucherRegistry registry, HookRegistry hooks, VoucherItemFactory factory,
                        VoucherGiveService gives, Scheduler scheduler, Supplier<LiveSettings> settings,
                        MetricCounters counters, Text text, Messages messages, ComponentLogger logger) {
-        this(factory::createItems, ShopService::fits, gives::deliverNow, () -> hooks.get(EconomyHook.class),
+        this(factory::createItems, ShopService::room, gives::deliverNow, () -> hooks.get(EconomyHook.class),
             registry::getVoucher, () -> settings.get().shop(), counters::recordShopPurchase,
             (player, key, placeholders) -> text.send(player, messages.get(player, key, placeholders)),
             scheduler::entity, logger);
@@ -220,8 +230,9 @@ public final class ShopService {
     }
 
     /**
-     * Whether one purchase of {@code listing} gives more copies of {@code voucher} than an empty player inventory
-     * holds. A voucher with {@code stackable: false} takes one storage slot per copy.
+     * Whether one purchase of {@code listing} gives more copies of a {@code stackable: false} {@code voucher}, one
+     * storage slot per copy, than an empty player inventory holds. Copies of an item that does not stack can also
+     * never fit; that shows only once the items are built.
      */
     static boolean neverFits(ShopListing listing, Voucher voucher) {
         return !voucher.stackable() && listing.amount() > STORAGE_SLOTS;
@@ -230,7 +241,8 @@ public final class ShopService {
     /**
      * The shop's state for {@code /voucher doctor}, as MiniMessage: the number of valid listings, the listings whose
      * voucher is not loaded, disabled or expired, the listings whose price rounds to zero at {@code economy}'s
-     * scale, the listings that give more copies than an inventory holds, and a note when no economy is available.
+     * scale, the listings of a {@code stackable: false} voucher that give more copies than an inventory holds, and a
+     * note when no economy is available.
      *
      * @param economy the economy available now, or {@code null}
      */
@@ -269,9 +281,20 @@ public final class ShopService {
         return line.toString();
     }
 
-    private static boolean fits(Player buyer, List<ItemStack> items) {
+    private static Room room(Player buyer, List<ItemStack> items) {
         PlayerInventory inventory = buyer.getInventory();
-        return InventoryFit.fits(inventory.getStorageContents(), inventory.getMaxStackSize(), items);
+        return room(inventory.getStorageContents(), inventory.getMaxStackSize(), items);
+    }
+
+    /**
+     * Whether {@code items} fit {@code storage}, added as {@link InventoryFit#fits} adds them, or would fit the same
+     * number of empty slots, or never fit.
+     */
+    static Room room(@Nullable ItemStack[] storage, int inventoryMax, List<ItemStack> items) {
+        if (InventoryFit.fits(storage, inventoryMax, items)) {
+            return Room.FITS;
+        }
+        return InventoryFit.fits(new ItemStack[storage.length], inventoryMax, items) ? Room.FULL : Room.NEVER;
     }
 
     /** Runs on the thread that completed the build; nothing was charged. */
@@ -318,14 +341,15 @@ public final class ShopService {
             feedback.send(buyer, "shop.changed");
             return;
         }
-        if (!fit.fits(buyer, stacks)) {
-            if (neverFits(listing, purchase.voucher())) {
-                logger.warn("Shop: listing '{}' gives {} copies of '{}', which has stackable: false and takes one "
-                    + "inventory slot per copy, so it never fits; the purchase was refused", listing.key(),
-                    listing.amount(), purchase.voucher().id());
-                feedback.send(buyer, "shop.unavailable");
-                return;
-            }
+        Room room = fit.room(buyer, stacks);
+        if (room == Room.NEVER) {
+            logger.warn("Shop: listing '{}' gives {} copies of '{}', more than an empty inventory holds, since a "
+                + "stackable: false voucher or an item that does not stack takes one slot per copy, so it never "
+                + "fits; the purchase was refused", listing.key(), listing.amount(), purchase.voucher().id());
+            feedback.send(buyer, "shop.unavailable");
+            return;
+        }
+        if (room != Room.FITS) {
             feedback.send(buyer, "shop.no-room");
             return;
         }
