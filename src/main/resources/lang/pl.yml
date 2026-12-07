@@ -121,6 +121,7 @@ redeem:
   requirements-not-met: "<red>Nie spełniasz wymagań, aby to zrealizować."
   opened: "<green>Otwarto {count}x {voucher}."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Kliknij ponownie w ciągu {seconds}s, aby potwierdzić realizację <gold>{voucher}</gold>."   # {seconds} {voucher}
+  too-fast: "<red>Realizujesz vouchery zbyt szybko. Poczekaj chwilę."   # rate limit: action bar on a click, chat on /voucher redeem
 
 # ---- Realizacja kodu --------------------------------------------------------------
 code:

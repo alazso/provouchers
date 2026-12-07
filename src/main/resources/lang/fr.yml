@@ -121,6 +121,7 @@ redeem:
   requirements-not-met: "<red>Vous ne remplissez pas les conditions pour utiliser ceci."
   opened: "<green>{count}x {voucher} ouvert(s)."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Cliquez à nouveau dans les {seconds}s pour confirmer l'utilisation de <gold>{voucher}</gold>."   # {seconds} {voucher}
+  too-fast: "<red>Vous utilisez des bons trop rapidement. Patientez un instant."   # rate limit: action bar on a click, chat on /voucher redeem
 
 # ---- Utilisation d'un code ------------------------------------------------------
 code:

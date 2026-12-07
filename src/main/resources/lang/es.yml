@@ -121,6 +121,7 @@ redeem:
   requirements-not-met: "<red>No cumples los requisitos para canjear esto."
   opened: "<green>Abierto {count}x {voucher}."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Haz clic de nuevo en {seconds}s para confirmar el canje de <gold>{voucher}</gold>."   # {seconds} {voucher}
+  too-fast: "<red>Estás canjeando vales demasiado rápido. Espera un momento."   # rate limit: action bar on a click, chat on /voucher redeem
 
 # ---- Canjear un código -----------------------------------------------------------
 code:

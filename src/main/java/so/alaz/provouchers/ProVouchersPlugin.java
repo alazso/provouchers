@@ -181,7 +181,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             }
         }
         String storageSslMode = backend == Backend.SQLITE ? "none" : sslMode.configName();
-        liveSettings.set(LiveSettings.from(getConfig()));
+        liveSettings.set(LiveSettings.from(getConfig(), getLogger()::warning));
         saveResourceIfMissing("vouchers/example.yml");
         saveResourceIfMissing("codes/example.yml");
         saveResourceIfMissing("bundles/example.yml");
@@ -249,6 +249,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             new ConfirmGui(factory, guiManager, scheduler, text),
             liveSettings::get
         );
+        scheduler.repeatingAsync(redeemHandler::purgeLimits, Duration.ofMinutes(1), Duration.ofMinutes(1));
 
         Duration stashExpiry = Durations.parseOrNull(getConfig().getString("stash.expire-after", ""));
         stashService = new StashService(storage, registry, redeemHandler, scheduler, text,
@@ -529,7 +530,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             return false;
         }
         reloadConfig();
-        liveSettings.set(LiveSettings.from(getConfig()));
+        liveSettings.set(LiveSettings.from(getConfig(), getLogger()::warning));
         return true;
     }
 

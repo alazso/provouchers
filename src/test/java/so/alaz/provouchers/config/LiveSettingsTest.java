@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +34,7 @@ class LiveSettingsTest {
             assertThat(settings.blockEntityUse()).isTrue();
             assertThat(settings.stashRows()).isEqualTo(6);
             assertThat(settings.stashTitle()).contains("Your Stash");
+            assertThat(settings.limits()).isEqualTo(RedeemLimits.DEFAULTS);
         }
     }
 
@@ -51,12 +54,16 @@ class LiveSettingsTest {
               batch-open-quiet: false
               confirm-window-seconds: 30
               confirm-style: gui
+              rate-limit:
+                enabled: false
+                burst: 20
+                per-second: 4
             stash:
               title: "<red>Rewards"
               rows: 3
             """));
         assertThat(settings).isEqualTo(new LiveSettings(false, true, "<gold>copied", false, false, 30, true, true,
-            false, "<red>Rewards", 3));
+            false, "<red>Rewards", 3, new RedeemLimits(false, 20, 4)));
     }
 
     @Test
@@ -66,6 +73,19 @@ class LiveSettingsTest {
         assertThat(settings.warningText()).isEqualTo("<red>This item has been duplicated");
         assertThat(settings.confirmWindowSeconds()).isEqualTo(5);
         assertThat(settings.stashRows()).isEqualTo(6);
+        assertThat(settings.limits()).isEqualTo(RedeemLimits.DEFAULTS);
+    }
+
+    @Test
+    void reportsTheRedeemLimitsItReplaced() {
+        List<String> problems = new ArrayList<>();
+        String yaml = "redeem:\n  rate-limit:\n    burst: 500\n";
+        LiveSettings settings = LiveSettings.from(parse(yaml), problems::add);
+
+        assertThat(settings.limits().burst()).isEqualTo(100);
+        assertThat(problems).containsExactly(
+            "config.yml redeem.rate-limit.burst: 500 is not between 1 and 100; using 100.");
+        assertThat(LiveSettings.from(parse(yaml)).limits().burst()).isEqualTo(100);
     }
 
     @Test

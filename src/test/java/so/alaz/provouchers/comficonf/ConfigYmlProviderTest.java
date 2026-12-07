@@ -354,6 +354,22 @@ class ConfigYmlProviderTest {
     }
 
     @Test
+    void warnsThatARateLimitBelowFiveASecondSlowsAHeldButton() throws Exception {
+        ConfigValues values = provider.read().values();
+
+        ValidationResult slow = provider.validate(values.with("redeem.rate-limit.per-second", 4L));
+        assertThat(slow.isValid()).isTrue();
+        assertThat(slow.warnings()).extracting(ValidationIssue::path)
+            .containsExactly("redeem.rate-limit.per-second");
+        assertThat(provider.validate(values.with("redeem.rate-limit.per-second", 5L)).issues()).isEmpty();
+        assertThat(provider.validate(values.with("redeem.rate-limit.per-second", 4L)
+            .with("redeem.rate-limit.enabled", false)).issues()).isEmpty();
+        assertThat(provider.validate(values.with("redeem.rate-limit.per-second", 4L)
+            .without("redeem.rate-limit.enabled")).warnings()).extracting(ValidationIssue::path)
+            .containsExactly("redeem.rate-limit.per-second");
+    }
+
+    @Test
     void warnsAboutADefaultLanguageWithoutAFile() throws Exception {
         ConfigValues values = provider.read().values();
 
