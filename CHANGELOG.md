@@ -4,113 +4,82 @@ All notable changes to ProVouchers are documented here. This project follows
 [Semantic Versioning](https://semver.org). Releases before 0.5.0 are listed on the
 [GitHub releases](https://github.com/alazso/provouchers/releases) page.
 
-## [Unreleased]
+## [1.8.0] - 2026-12-07
 
 ### Added
-- A per-player limit on how fast redeems start: right-clicks on a voucher and the player's
-  own `/voucher redeem`, counted together. `redeem.rate-limit` in `config.yml` allows `burst`
-  redeems at once (10), then `per-second` more each second (10), each 1 to 100. Holding
-  right-click sends about 5 a second, or 10 with a voucher in each hand, so the defaults only
+- A per-player limit on how fast redeems start, `redeem.rate-limit`, on by default.
+  Right-clicks on a voucher and the player's own `/voucher redeem` count together: `burst`
+  at once (10), then `per-second` more each second (10), each 1 to 100, so the defaults only
   slow auto-clickers. A shift-right-click that opens a whole stack counts once, and the
-  Confirm button of a two-step menu does not count again. A refused click does nothing and
-  shows the new `redeem.too-fast` message in the action bar; a refused `/voucher redeem`
-  shows it in chat. Commands run from the console or a command block, another player's
-  `execute as`, and `command:` and `player-command:` reward lines are not limited. The limit
-  is also on for an existing `config.yml`, which does not get the new keys; set
-  `redeem.rate-limit.enabled` to `false` to turn it off. `/voucher reload` and the web editor
-  apply a change at once, and the editor warns about a `per-second` below 5. Players with
-  the new `provouchers.bypass.rate-limit` permission are not limited. It defaults to op, so
-  test the limit with a non-op account, and a rank granted `provouchers.bypass.*` skips it
-  too, as does `provouchers.*` in a permissions plugin that expands wildcards, such as
-  LuckPerms. Language files already in the plugin's `lang` folder are not updated, so they
-  show the new message in English.
-- A per-player limit on unknown codes sent with `/voucher redeem`. `redeem.code-guessing` in
-  `config.yml` lets a player try `unknown-codes` unknown codes at once (5, from 1 to 50),
-  then one more each time `per` divided by that number passes (`per` is 10m and at most 1d,
-  so one every 2m). While a player waits, `/voucher redeem` refuses every code, even a real
-  one, with the new `code.too-many-unknown` message and the time left, and does not look
-  the code up. Only a code that matches no loaded code counts; a disabled, expired, not yet
-  active, used-up or otherwise refused code does not. The count is kept in memory on each
-  server and cleared by a restart. When a player reaches the limit, the console logs one
-  line and, while `redeem.code-guessing.notify-staff` is on, players with
-  `provouchers.notify` get the new `staff.code-guessing` alert, once until that player's
-  whole allowance is back. So `provouchers.notify` now receives this alert as well as the
-  duplicate alert, and `anti-dupe.notify.enabled` does not silence it. Commands run from the
-  console or a command block, another player's `execute as`, and `command:` and
-  `player-command:` reward lines are not counted. The limit is also on for an existing
-  `config.yml`; set `redeem.code-guessing.enabled` to `false` to turn it off, for example
-  for an event with decoy codes. `/voucher reload` and the web editor apply a change at
-  once, and the editor warns about fewer than 3 `unknown-codes` and a `per` over 1d. Players
-  with the new `provouchers.bypass.code-guessing` permission are not counted. It defaults to
-  op, so test the limit with a non-op account, and a rank granted `provouchers.bypass.*`
-  skips it too, as does `provouchers.*` in a permissions plugin that expands wildcards, such
-  as LuckPerms. Language files already in the plugin's `lang` folder are not updated, so
-  they show the new messages in English.
-- A voucher shop, off by default. With `shop.enabled: true` in `config.yml`, `/vouchershop`
-  (and the names in `shop.command-aliases`, `vshop` by default) opens a menu where players
-  buy vouchers with the server economy through Vault. ProVouchers ships no listing and no
-  price: each entry under `shop.listings` is named by its key and sets the `voucher` it
-  sells (the key by default), the `price` of one purchase, the copies one purchase gives
-  (`amount`, 1 to 64, default 1) and an optional `permission` that shows it only to players
-  who have it. A listing without a valid price is skipped, and the console and the
-  `/voucher reload` reply name it. The menu shows the listings in file order, and clicking
-  one opens a confirm menu. Only left and right clicks, with or without shift, act on a
-  listing, Buy and Cancel (number keys, drops, double clicks and middle clicks do nothing),
-  and Buy ignores clicks in the first quarter second after the confirm menu opens.
-  Right before charging, the purchase is checked again: it is refused when the listing, its
-  voucher or the price rounded for the economy changed since the menu opened, and when the
-  vouchers do not fit the inventory. A delivery that fails after the payment is refunded.
-  Every purchase, refund and payment with an unknown outcome is logged. The permission
-  `provouchers.shop`, which every player has by default, opens the shop. `shop.title`,
-  `shop.rows` and `shop.listings` apply on `/voucher reload` and can be edited in the web
-  editor; `shop.enabled` and `shop.command-aliases` need a restart. `/voucher doctor` shows
-  the listings and any that cannot be sold, and the metrics count listings and purchases,
-  never a price. Language files already in the plugin's `lang` folder are not updated, so
-  they show the shop messages in English.
+  Confirm button of a two-step menu does not count again. A refused click shows the new
+  `redeem.too-fast` message in the action bar, and a refused `/voucher redeem` shows it in
+  chat. The permission `provouchers.bypass.rate-limit` skips the limit.
+- A per-player limit on unknown codes sent with `/voucher redeem`, `redeem.code-guessing`,
+  on by default: `unknown-codes` at once (5, from 1 to 50), then one more each time `per`
+  divided by that number passes (`per` is `10m` by default, at most `1d`). While a player
+  waits, every code is refused, even a real one, with the new `code.too-many-unknown`
+  message and the time left. Only a code that matches no loaded code counts; a disabled,
+  expired or used-up code does not. Counts are kept in memory on each server and cleared by
+  a restart. A player reaching the limit is logged, and players with `provouchers.notify`
+  (ops by default) get the new `staff.code-guessing` alert, once until that player's whole
+  allowance is back. `redeem.code-guessing.notify-staff: false` stops the alert;
+  `anti-dupe.notify.enabled` does not. The permission `provouchers.bypass.code-guessing`
+  skips the limit.
+- Both limits are also on for an existing `config.yml`, which does not get their keys; set
+  `redeem.rate-limit.enabled` or `redeem.code-guessing.enabled` to `false` to turn one off.
+  `/voucher reload` and the ComfiConf web editor apply a change at once. The limits do not
+  count commands run from the console or a command block, another player's `execute as`, or
+  `command:` and `player-command:` reward lines. Both bypass permissions default to op, so
+  test the limits with a non-op account; `provouchers.bypass.*` grants them too, and so does
+  `provouchers.*` in a permissions plugin that expands wildcards, such as LuckPerms.
+- A voucher shop, off by default. With `shop.enabled: true`, `/vouchershop` (and the names
+  in `shop.command-aliases`, `vshop` by default) opens a menu where players buy vouchers
+  with the server economy through Vault. ProVouchers ships no listing and no price: each
+  entry under `shop.listings` sets the `voucher` it sells (its key by default), the `price`
+  of one purchase, the copies it gives (`amount`, 1 to 64) and an optional `permission`.
+  Each purchase is confirmed in a menu and checked again right before charging; a delivery
+  that fails after the payment is refunded, and every purchase and refund is logged.
+  `provouchers.shop`, which every player has by default, opens the shop. `shop.enabled` and
+  `shop.command-aliases` need a restart; the other `shop` keys apply on `/voucher reload`.
+  The metrics count listings and purchases, never a price.
 
 ### Changed
-- A Stash menu now ignores clicks on its cards and on Claim all while a claim started from it
-  runs, until the menu refreshes. Every click used to start a claim, so a second click on a
-  card answered that the reward was no longer available, and repeated Claim all clicks ran
-  side by side.
-- Clicks and drags in ProVouchers menus stay cancelled when another plugin un-cancels
-  them at a lower event priority.
+- An `item:` reward whose item is a ProVouchers voucher, such as a `serialized:` item taken
+  from a voucher file, now gives plain items without the voucher data, which do not redeem.
+  Copies of an anti-dupe voucher given this way shared one anti-dupe id, so all but one were
+  refused as duplicates. Use a `voucher:` reward to give vouchers.
+- A Stash menu ignores clicks on its cards and on Claim all while a claim started from it
+  runs. A second click on a card used to answer that the reward was no longer available,
+  and repeated Claim all clicks ran side by side.
+- Clicks and drags in ProVouchers menus stay cancelled when another plugin un-cancels them
+  at a lower event priority.
+- Language files already in the plugin's `lang` folder are not updated, so the new messages
+  show in English there until added.
 
 ### Fixed
 - `/voucher redeem` and `/stash` work for every player by default, as the documentation
-  describes. Their permissions, `provouchers.redeem` and `provouchers.stash`, were not
-  declared, so Paper gave them to ops only and other players needed a permissions plugin to
-  grant them. To keep them from players, deny them to the default group in your permissions
-  plugin and grant the same permissions to the groups that should keep them. A denied
-  permission applies to ops too, and in LuckPerms it also overrides `provouchers.*` and `*`.
-  Every ProVouchers permission but the `provouchers.cooldown.<tier>` nodes is now declared
-  with a description and its default. `provouchers.bypass.*` grants the five bypass
-  permissions and `provouchers.*` every other declared one, also where the permissions
-  plugin does not expand wildcards.
-- `/voucher fromhand` no longer copies the voucher data of a held voucher item into the new
-  voucher. From an anti-dupe voucher (one with `stackable: false`) it copied the anti-dupe
-  id, so with the default `stackable: true` every item of the new voucher shared that id:
-  the first one redeemed and every other one was refused as a duplicate. Items such a
-  voucher already gave are redeemed normally from now on, as long as it keeps
-  `stackable: true`, unless they were already removed as duplicates. The held voucher item
-  shares that id too, so it is refused as a duplicate if one of those items was redeemed.
-- Items of a voucher with `stackable: true` are never checked for duplicates, also when they
-  carry an anti-dupe id from a time the voucher had `stackable: false`. Turning anti-dupe off
-  for a voucher turns it off for the items it already gave.
-- An `item:` reward whose item is a ProVouchers voucher, such as a `serialized:` item
-  taken from a voucher file, gives plain items without the voucher data, both inline and
-  through the `items:` map. Copies of an anti-dupe voucher used to share one anti-dupe id,
-  so all but one were refused as duplicates. Use a `voucher:` reward to give vouchers.
-- The `dupes_blocked` metric counts each duplicated anti-dupe id once, however many copies
-  carry it and however often they are clicked, and staff get one duplicate alert per player
-  for it. Each server remembers the last 4096 ids and 4096 alerts until it restarts. Every
-  refused copy and every click used to count and alert again, so one voucher duped into many
-  copies counted once per copy. A try whose alert reached no staff member, because
-  `anti-dupe.notify.enabled` was `false` or nobody with `provouchers.notify` was online, is
-  not remembered as alerted, so a later try by that player still alerts staff.
+  describes. `provouchers.redeem` and `provouchers.stash` were not declared, so only ops had
+  them without a permissions plugin. To keep them from players, deny them to the default
+  group and grant them to the groups that should keep them; a denial applies to ops too,
+  and in LuckPerms it also overrides `provouchers.*` and `*`. Every permission but
+  `provouchers.cooldown.<tier>` is now declared with a description and its default.
+  `provouchers.bypass.*` grants the five bypass permissions and `provouchers.*` every other
+  one, also where the permissions plugin does not expand wildcards.
+- `/voucher fromhand` no longer copies a held voucher's data into the new voucher. From a
+  `stackable: false` voucher it copied the anti-dupe id, so every item of the new voucher
+  shared it and all but the first one redeemed were refused as duplicates. Those items now
+  redeem normally while the voucher keeps `stackable: true`, unless they were already
+  removed as duplicates. The held voucher item shares that id too, so it is refused as a
+  duplicate if one of those items was redeemed.
+- Items of a `stackable: true` voucher are never checked for duplicates, also when they
+  carry an anti-dupe id from a time the voucher had `stackable: false`.
+- The `dupes_blocked` metric counts each duplicated anti-dupe id once, and staff get one
+  duplicate alert per player for it, until the server restarts; each server remembers the
+  last 4096 ids and the last 4096 alerts. One voucher duped into many copies used to count
+  and alert once per copy and click. An alert that reached no staff member is not
+  remembered, so a later try by that player still alerts staff.
 - In the Stash menu, Previous goes back a page on the first click after the menu reopens on
-  a page that no longer exists, such as after claiming the only card on the last page. The
-  first click used to show the same page again.
+  a page that no longer exists, such as after claiming the only card on the last page.
 
 ## [1.7.0] - 2026-12-06
 
