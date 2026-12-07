@@ -16,7 +16,8 @@ import java.util.UUID;
  * {@code stackable} flag is {@code false} (anti-dupe on) also carries a {@code uid},
  * unique per physical item and written at give time, which duplicate detection
  * matches on and which keeps those items from stacking. A {@code stackable}
- * voucher's items carry no {@code uid}, so they stack and are not dupe-tracked.
+ * voucher's items are given without a {@code uid}, so they stack, and a {@code uid}
+ * left on one is ignored on redeem.
  */
 public final class VoucherStamp {
 
@@ -59,7 +60,7 @@ public final class VoucherStamp {
         uidKey.set(meta, uid);
     }
 
-    /** The per-item unique id, or {@code null} for a stackable (non-anti-dupe) voucher. */
+    /** The per-item unique id, or {@code null} when the item carries none, as items a stackable voucher gives do. */
     @Nullable
     public String uid(ItemMeta meta) {
         return uidKey.get(meta);
@@ -95,5 +96,17 @@ public final class VoucherStamp {
     /** Whether the duplicate warning lore has already been applied to this item. */
     public boolean isWarned(ItemMeta meta) {
         return warnedKey.has(meta);
+    }
+
+    /**
+     * Removes the whole stamp (voucher id, uid, give time, owner and warning marker), so the item is no
+     * longer a voucher and a copy of it shares no anti-dupe id with the item it was taken from.
+     */
+    public void clear(ItemMeta meta) {
+        idKey.remove(meta);
+        uidKey.remove(meta);
+        givenAtKey.remove(meta);
+        ownerKey.remove(meta);
+        warnedKey.remove(meta);
     }
 }

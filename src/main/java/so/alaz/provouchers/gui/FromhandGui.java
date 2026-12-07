@@ -3,6 +3,7 @@ package so.alaz.provouchers.gui;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import so.alaz.provouchers.antidupe.VoucherStamp;
 import so.alaz.provouchers.config.ConfigManager;
 import so.alaz.provouchers.locale.Messages;
 import so.alaz.provouchers.platform.ItemBuilder;
@@ -26,15 +27,27 @@ public final class FromhandGui {
     private final ConfigManager configManager;
     private final Messages messages;
     private final Text text;
+    private final VoucherStamp stamp;
     private final File vouchersDir;
 
     public FromhandGui(GuiManager guiManager, ConfigManager configManager, Messages messages,
-                       Text text, File dataFolder) {
+                       Text text, VoucherStamp stamp, File dataFolder) {
         this.guiManager = guiManager;
         this.configManager = configManager;
         this.messages = messages;
         this.text = text;
+        this.stamp = stamp;
         this.vouchersDir = new File(dataFolder, "vouchers");
+    }
+
+    /**
+     * Serializes one of {@code held} for a voucher file with its ProVouchers stamp (voucher id, uid, give
+     * time, owner and warning marker) removed, so items built from it carry none of the held item's stamp.
+     */
+    public String capture(ItemStack held) {
+        ItemStack captured = held.asOne();
+        captured.editMeta(stamp::clear);
+        return ItemBuilder.serialize(captured);
     }
 
     /** Whether a voucher or code file with this id already exists on disk. */

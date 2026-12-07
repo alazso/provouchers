@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.jetbrains.annotations.Nullable;
@@ -361,7 +362,14 @@ public final class RewardExecutor {
             return;
         }
         int amount = resolved(spec::resolveAmount);
-        Items.giveOrDrop(player, resolved(() -> items.give(spec.reference(), amount)));
+        ItemStack item = resolved(() -> items.give(spec.reference(), amount));
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null && (stamp.isVoucher(meta) || stamp.uid(meta) != null)) {
+            // An item reward carries no voucher stamp; vouchers are given by the voucher reward.
+            stamp.clear(meta);
+            item.setItemMeta(meta);
+        }
+        Items.giveOrDrop(player, item);
     }
 
     /** Gives the voucher through {@link VoucherGiveService}, as {@code /voucher give} does. */

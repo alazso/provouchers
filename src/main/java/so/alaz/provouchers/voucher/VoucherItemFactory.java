@@ -144,6 +144,8 @@ public final class VoucherItemFactory {
         ItemStack custom = items.custom(spec.customItem());
         if (custom != null) {
             custom.setAmount(1);
+            // A serialized base can hold a voucher stamp, which the built item must not keep.
+            custom.editMeta(stamp::clear);
             decorate(custom, displayName, lore, spec, expiryRaw, viewer, false);
             return CompletableFuture.completedFuture(custom);
         }
