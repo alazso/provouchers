@@ -197,12 +197,19 @@ class RedeemLimitsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"abc", "\"+10m\"", "0s", "05m", "\"-5m\"", "\"10\"", "10", "10w", "\"\""})
+    @ValueSource(strings = {"abc", "\"+10m\"", "0s", "05m", "\"-5m\"", "\"10\"", "10", "10w"})
     void usesTenMinutesForAPerNotInTheForm(String per) {
         assertThat(readGuessing("per: " + per).per()).isEqualTo(TEN_MINUTES);
         assertThat(problems).singleElement().asString()
             .startsWith("config.yml redeem.code-guessing.per: ")
             .endsWith(" is not a number followed by s, m, h or d; using 10m.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"\"", "\"   \"", "''"})
+    void readsABlankPerAsMissing(String per) {
+        assertThat(readGuessing("per: " + per).per()).isEqualTo(TEN_MINUTES);
+        assertThat(problems).isEmpty();
     }
 
     @Test

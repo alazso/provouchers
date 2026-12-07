@@ -67,6 +67,8 @@ public final class PaginatedGui implements Gui {
     public Map<Integer, Button> render(GuiSession session) {
         int pages = pageCount();
         int page = Math.max(0, Math.min(session.page(), pages - 1));
+        // Previous and Next step from the session's page, so it holds the page drawn, not one past the last.
+        session.setPage(page);
         Map<Integer, Button> result = new HashMap<>();
 
         int start = page * contentSlots.size();

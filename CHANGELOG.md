@@ -74,7 +74,7 @@ All notable changes to ProVouchers are documented here. This project follows
   card answered that the reward was no longer available, and repeated Claim all clicks ran
   side by side.
 - Clicks and drags in ProVouchers menus stay cancelled when another plugin un-cancels
-  them.
+  them at a lower event priority.
 
 ### Fixed
 - `/voucher redeem` and `/stash` work for every player by default, as the documentation
@@ -97,7 +97,7 @@ All notable changes to ProVouchers are documented here. This project follows
 - Items of a voucher with `stackable: true` are never checked for duplicates, also when they
   carry an anti-dupe id from a time the voucher had `stackable: false`. Turning anti-dupe off
   for a voucher turns it off for the items it already gave.
-- An `item:` reward whose item holds a ProVouchers voucher, such as a `serialized:` item
+- An `item:` reward whose item is a ProVouchers voucher, such as a `serialized:` item
   taken from a voucher file, gives plain items without the voucher data, both inline and
   through the `items:` map. Copies of an anti-dupe voucher used to share one anti-dupe id,
   so all but one were refused as duplicates. Use a `voucher:` reward to give vouchers.
@@ -106,8 +106,11 @@ All notable changes to ProVouchers are documented here. This project follows
   for it. Each server remembers the last 4096 ids and 4096 alerts until it restarts. Every
   refused copy and every click used to count and alert again, so one voucher duped into many
   copies counted once per copy. A try whose alert reached no staff member, because
-  `anti-dupe.notify.enabled` was `false` or nobody with `provouchers.notify` was online,
-  does not count, so a later try by that player still alerts staff.
+  `anti-dupe.notify.enabled` was `false` or nobody with `provouchers.notify` was online, is
+  not remembered as alerted, so a later try by that player still alerts staff.
+- In the Stash menu, Previous goes back a page on the first click after the menu reopens on
+  a page that no longer exists, such as after claiming the only card on the last page. The
+  first click used to show the same page again.
 
 ## [1.7.0] - 2026-12-06
 
