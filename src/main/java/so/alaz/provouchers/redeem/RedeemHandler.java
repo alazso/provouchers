@@ -150,6 +150,8 @@ public final class RedeemHandler {
     private final InFlightGuard inFlight = new InFlightGuard(IN_FLIGHT_LIFETIME_SECONDS);
     /** The stamp ids of unsettled item redeems, each owned by its redeem's in-flight ticket. */
     private final ClaimLedger ledger = new ClaimLedger();
+    /** The duplicates already counted, and the players staff already heard about for each. */
+    private final DuplicateReports duplicates = new DuplicateReports();
     /** Admits the async verifications of item and code redeems until the plugin disables. */
     private final TaskGate verifications = new TaskGate();
     /** Verified redeems handed to the player's thread that have neither delivered nor given back yet. */
@@ -275,7 +277,9 @@ public final class RedeemHandler {
         if (ticket == null) {
             return;
         }
-        String uid = stamp.uid(meta);
+        // A stackable voucher's items are not dupe-tracked, also one that still carries a uid, such as an
+        // item given while the voucher had stackable: false.
+        String uid = voucher.stackable() ? null : stamp.uid(meta);
         if (uid == null && !voucher.hasUseLimits()) {
             // Stackable and unlimited: nothing to verify in storage.
             try {
@@ -430,7 +434,7 @@ public final class RedeemHandler {
             }
             PlayerInventory inventory = player.getInventory();
             if (verdict.refusal() != null) {
-                handleRejectedItem(player, inventory, preferredSlot, voucher, sameItem, verdict.refusal());
+                handleRejectedItem(player, inventory, preferredSlot, voucher, uid, sameItem, verdict.refusal());
                 return;
             }
             int slot = locate(inventory, preferredSlot, sameItem);
@@ -770,18 +774,28 @@ public final class RedeemHandler {
     /**
      * Handles a stamped voucher the anti-dupe check refused. A duplicate is reported, then removed (or
      * marked with the warning lore) wherever it now is in the inventory; an unverifiable item is left
-     * untouched.
+     * untouched. A duplicate counts toward {@code dupes_blocked} the first time it is refused, and while
+     * {@code anti-dupe.notify.enabled} is on, staff are alerted each time a player presents it until an alert
+     * about that player reaches a staff member.
      */
     private void handleRejectedItem(Player player, PlayerInventory inventory, int preferredSlot, Voucher voucher,
-                                    Predicate<ItemStack> sameItem, StampStatus status) {
+                                    @Nullable String uid, Predicate<ItemStack> sameItem, StampStatus status) {
         if (status != StampStatus.DUPLICATE) {
             send(player, messages.get(player, "redeem.verify-failed"));
             return;
         }
-        counters.recordDuplicateBlocked();
+        if (uid == null || duplicates.firstCount(uid)) {
+            counters.recordDuplicateBlocked();
+        }
         send(player, messages.get(player, "redeem.already-redeemed"));
-        notifyStaff("staff.duplicate-alert", "player", player.getName(), "voucher", voucher.id(),
-            "world", player.getWorld().getName());
+        UUID playerId = player.getUniqueId();
+        if (settings.get().notifyEnabled() && (uid == null || duplicates.alertDue(uid, playerId))) {
+            boolean heard = alertStaff("staff.duplicate-alert", "player", player.getName(), "voucher", voucher.id(),
+                "world", player.getWorld().getName());
+            if (heard && uid != null) {
+                duplicates.alerted(uid, playerId);
+            }
+        }
         int slot = locate(inventory, preferredSlot, sameItem);
         if (slot < 0) {
             return;
@@ -1104,21 +1118,20 @@ public final class RedeemHandler {
         send(player, messages.get(player, "redeem.opened", "count", count, "voucher", voucher.id()));
     }
 
-    /** Sends a duplicate alert to staff, as {@link #alertStaff} does, while {@code anti-dupe.notify.enabled} is on. */
-    private void notifyStaff(String key, Object... placeholders) {
-        if (!settings.get().notifyEnabled()) {
-            return;
-        }
-        alertStaff(key, placeholders);
-    }
-
-    /** Sends the message {@code key} to every online player with {@code provouchers.notify}. */
-    private void alertStaff(String key, Object... placeholders) {
+    /**
+     * Sends the message {@code key} to every online player with {@code provouchers.notify}.
+     *
+     * @return whether at least one player received it
+     */
+    private boolean alertStaff(String key, Object... placeholders) {
+        boolean heard = false;
         for (Player online : Bukkit.getOnlinePlayers()) {
             if (online.hasPermission("provouchers.notify")) {
                 online.sendMessage(text.render(messages.get(online, key, placeholders), online));
+                heard = true;
             }
         }
+        return heard;
     }
 
     private boolean ownsVoucher(Player player, ItemMeta meta) {

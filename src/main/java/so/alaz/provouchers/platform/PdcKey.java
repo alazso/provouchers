@@ -37,4 +37,9 @@ public final class PdcKey<P, C> {
     public void set(PersistentDataHolder holder, C value) {
         holder.getPersistentDataContainer().set(key, type, value);
     }
+
+    /** Removes this key from the holder's container, whatever type its value has. */
+    public void remove(PersistentDataHolder holder) {
+        holder.getPersistentDataContainer().remove(key);
+    }
 }

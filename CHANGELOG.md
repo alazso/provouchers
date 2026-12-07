@@ -87,6 +87,27 @@ All notable changes to ProVouchers are documented here. This project follows
   with a description and its default. `provouchers.bypass.*` grants the five bypass
   permissions and `provouchers.*` every other declared one, also where the permissions
   plugin does not expand wildcards.
+- `/voucher fromhand` no longer copies the voucher data of a held voucher item into the new
+  voucher. From an anti-dupe voucher (one with `stackable: false`) it copied the anti-dupe
+  id, so with the default `stackable: true` every item of the new voucher shared that id:
+  the first one redeemed and every other one was refused as a duplicate. Items such a
+  voucher already gave are redeemed normally from now on, as long as it keeps
+  `stackable: true`, unless they were already removed as duplicates. The held voucher item
+  shares that id too, so it is refused as a duplicate if one of those items was redeemed.
+- Items of a voucher with `stackable: true` are never checked for duplicates, also when they
+  carry an anti-dupe id from a time the voucher had `stackable: false`. Turning anti-dupe off
+  for a voucher turns it off for the items it already gave.
+- An `item:` reward whose item holds a ProVouchers voucher, such as a `serialized:` item
+  taken from a voucher file, gives plain items without the voucher data, both inline and
+  through the `items:` map. Copies of an anti-dupe voucher used to share one anti-dupe id,
+  so all but one were refused as duplicates. Use a `voucher:` reward to give vouchers.
+- The `dupes_blocked` metric counts each duplicated anti-dupe id once, however many copies
+  carry it and however often they are clicked, and staff get one duplicate alert per player
+  for it. Each server remembers the last 4096 ids and 4096 alerts until it restarts. Every
+  refused copy and every click used to count and alert again, so one voucher duped into many
+  copies counted once per copy. A try whose alert reached no staff member, because
+  `anti-dupe.notify.enabled` was `false` or nobody with `provouchers.notify` was online,
+  does not count, so a later try by that player still alerts staff.
 
 ## [1.7.0] - 2026-12-06
 

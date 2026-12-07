@@ -309,7 +309,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
                     Instant.now())
                 : "<gray>off",
             getConfig().getBoolean("metrics.enabled", true));
-        FromhandGui fromhandGui = new FromhandGui(guiManager, configManager, messages, text, getDataFolder());
+        FromhandGui fromhandGui = new FromhandGui(guiManager, configManager, messages, text, stamp, getDataFolder());
         MigrationService migrationService = new MigrationService(
             new CrazyVouchersMigrator(getDataFolder(), registry));
         CodeBatches codeBatches = new CodeBatches(getDataFolder(), registry, new CodeGenerator(), Clock.systemUTC(),
