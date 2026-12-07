@@ -255,6 +255,17 @@ class ShopServiceTest {
     }
 
     @Test
+    void chargesNothingWhenTheFitCheckGivesNoAnswer() {
+        room = null;
+
+        buyCrate();
+
+        assertThat(calls).containsExactly("build crate x1");
+        assertThat(sent).containsExactly("shop.no-room");
+        assertReleased();
+    }
+
+    @Test
     void refusesAListingThatNeverFitsAsUnavailableAndLogsIt() {
         ShopListing big = listing("crate", "100", 50, null);
         settings = settings(big);
@@ -464,8 +475,8 @@ class ShopServiceTest {
     @Test
     void aFailingHopReleasesTheGuard() {
         ShopService failing = new ShopService(this::items, (target, stacks) -> ShopService.Room.FITS, this::deliver,
-            () -> economy, id -> Optional.ofNullable(loaded.get(id)), () -> settings, purchases::incrementAndGet, this::feedback,
-            (player, task, retired) -> {
+            () -> economy, id -> Optional.ofNullable(loaded.get(id)), () -> settings, purchases::incrementAndGet,
+            this::feedback, (player, task, retired) -> {
                 throw new IllegalStateException("scheduler failed");
             }, logger());
 

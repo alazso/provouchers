@@ -349,7 +349,7 @@ public final class ShopService {
             feedback.send(buyer, "shop.unavailable");
             return;
         }
-        if (room == Room.FULL) {
+        if (room != Room.FITS) {
             feedback.send(buyer, "shop.no-room");
             return;
         }

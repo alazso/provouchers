@@ -81,8 +81,9 @@ public record RedeemLimits(boolean rateLimit, int burst, int perSecond,
      * never consulted. A missing key, and a blank {@code per}, takes its value in {@link #DEFAULTS}, without a
      * problem. A value of the wrong type also takes it, a whole number out of range is clamped, a {@code per} not in
      * the form of {@link #PER_PATTERN} takes the default and one longer than {@link #MAX_PER} is used as that; each
-     * of these sends {@code problems} one line naming the path. A {@code redeem.rate-limit} or {@code redeem.code-guessing} that is not a section takes the
-     * defaults of its other keys, and is read as the switch when it is true or false; it also sends one line.
+     * of these sends {@code problems} one line naming the path. A {@code redeem.rate-limit} or
+     * {@code redeem.code-guessing} that is not a section takes the defaults of its other keys, and is read as the
+     * switch when it is true or false; it also sends one line.
      */
     public static RedeemLimits from(ConfigurationSection config, Consumer<String> problems) {
         boolean rateLimit;
