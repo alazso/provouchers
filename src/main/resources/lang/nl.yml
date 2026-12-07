@@ -34,6 +34,8 @@ command:
       success: "{prefix}<green><yellow>{amount}x</yellow> bundel <gold>{bundle}</gold> in de Stash van <yellow>{target}</yellow> geplaatst."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Alleen spelers kunnen de Stash openen."
+  shop:
+    players-only: "{prefix}<red>Alleen spelers kunnen de winkel openen."
   redeem:
     players-only: "{prefix}<red>Alleen spelers kunnen codes inwisselen."
   preview:
@@ -154,6 +156,33 @@ stash:
     amount: "<gray>Aantal: <yellow>{amount}"  # {amount}
     expires: "<gray>Verloopt over <yellow>{time}"  # {time}
     claim: "<green>Klik om te claimen"
+
+# ---- The voucher shop (/vouchershop) ----
+shop:
+  empty: "<gray>Er is op dit moment niets te koop."
+  no-economy: "<red>De winkel is gesloten: er is geen economie beschikbaar."
+  previous: "<yellow>Vorige"
+  next: "<yellow>Volgende"
+  close: "<red>Sluiten"
+  lore:
+    price: "<gray>Prijs: <gold>{price}"  # {price}
+    amount: "<gray>Aantal: <yellow>{amount}"  # {amount}
+    buy: "<green>Klik om te kopen"
+  confirm:
+    title: "<dark_gray>Aankoop bevestigen"
+    buy: "<green><b>Kopen</b>"
+    buy-lore: "<gray>Betaal <gold>{price}</gold> voor <yellow>{amount}x</yellow> {voucher}<gray>."  # {price} {amount} {voucher}
+    cancel: "<red><b>Annuleren</b>"
+    cancel-lore: "<gray>Terug naar de winkel."
+  bought: "<green><yellow>{amount}x</yellow> {voucher} <green>gekocht voor <gold>{price}</gold>."  # {amount} {voucher} {price}
+  not-enough-money: "<red>Je kunt dit niet betalen. Het kost <gold>{price}</gold>."  # {price}
+  no-room: "<red>Maak eerst ruimte in je inventaris."
+  payment-failed: "<red>De betaling is niet gelukt. Er is niets afgeschreven."
+  payment-unconfirmed: "<red>De betaling kon niet worden bevestigd, dus er is niets geleverd. Vraag het personeel om je saldo te controleren."
+  refunded: "<red>De vouchers konden niet worden geleverd, dus <gold>{price}</gold> is terugbetaald."  # {price}
+  refund-failed: "<red>De vouchers konden niet worden geleverd en de terugbetaling is mislukt. Vraag het personeel om hulp."
+  changed: "<red>Dit aanbod is gewijzigd. Open de winkel opnieuw om het te zien."
+  unavailable: "<red>Deze voucher is op dit moment niet te koop."
 
 soulbound:
   no-drop: "<red>Deze voucher is aan je gebonden en kan niet worden weggegooid."

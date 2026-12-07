@@ -8,6 +8,7 @@ import so.alaz.provouchers.config.RedeemLimits;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
+import so.alaz.provouchers.shop.ShopSettings;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherItem;
@@ -48,11 +49,12 @@ public final class VoucherMetrics {
     /**
      * Starts metrics submission, or returns {@code null} when metrics are disabled
      * in config or no provider credential is configured. The caller keeps the handle
-     * and calls {@link Metrics#shutdown(java.time.Duration)} on plugin disable.
+     * and calls {@link Metrics#shutdown(java.time.Duration)} on plugin disable. {@code shopEnabled} is the value
+     * {@code shop.enabled} had at startup.
      */
     @Nullable
     public static Metrics start(JavaPlugin plugin, VoucherRegistry registry, MetricCounters counters,
-                                Supplier<String> backend, Supplier<String> sslMode) {
+                                Supplier<String> backend, Supplier<String> sslMode, boolean shopEnabled) {
         if (!plugin.getConfig().getBoolean("metrics.enabled", true)) {
             return null;
         }
@@ -70,17 +72,19 @@ public final class VoucherMetrics {
         if (!anyProvider) {
             return null;
         }
-        charts(registry, counters, backend, sslMode, plugin::getConfig).forEach(builder::addChart);
+        charts(registry, counters, backend, sslMode, plugin::getConfig, shopEnabled).forEach(builder::addChart);
         return builder.start();
     }
 
     /**
      * Every chart ProVouchers reports, in the order it registers them. {@code backend} and {@code sslMode} give the
      * storage the server started with, {@code sslMode} reading {@code none} for SQLite. {@code config} supplies the
-     * configuration in effect when a chart is polled.
+     * configuration in effect when a chart is polled. {@code shopEnabled} is the value {@code shop.enabled} had at
+     * startup, which decides whether the shop runs until a restart.
      */
     static List<MetricChart> charts(VoucherRegistry registry, MetricCounters counters, Supplier<String> backend,
-                                    Supplier<String> sslMode, Supplier<? extends Configuration> config) {
+                                    Supplier<String> sslMode, Supplier<? extends Configuration> config,
+                                    boolean shopEnabled) {
         return List.of(
             // Environment
             MetricChart.string("storage_backend", backend),
@@ -129,7 +133,10 @@ public final class VoucherMetrics {
             MetricChart.bool("uses_code_guessing_limit",
                 () -> RedeemLimits.from(config.get(), ignored -> { }).codeGuessing()),
             MetricChart.counter("rate_limited", counters::rateLimited),
-            MetricChart.counter("code_limits_reached", counters::codeLimitsReached));
+            MetricChart.counter("code_limits_reached", counters::codeLimitsReached),
+            // Shop
+            MetricChart.number("shop_listings", () -> shopEnabled ? shopListings(config.get()) : 0),
+            MetricChart.counter("shop_purchases", counters::shopPurchases));
     }
 
     private static List<String> activeIntegrations() {
@@ -318,6 +325,11 @@ public final class VoucherMetrics {
     /** The configured Stash overflow policy, clamped to the two known values. */
     private static String stashOverflow(Configuration config) {
         return "stash".equalsIgnoreCase(config.getString("stash.overflow", "drop")) ? "stash" : "drop";
+    }
+
+    /** The number of valid shop listings in the configuration. */
+    private static int shopListings(Configuration config) {
+        return ShopSettings.from(config).listings().size();
     }
 
     private static boolean usesStashExpiry(Configuration config) {

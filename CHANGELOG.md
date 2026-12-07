@@ -19,10 +19,10 @@ All notable changes to ProVouchers are documented here. This project follows
   is also on for an existing `config.yml`, which does not get the new keys; set
   `redeem.rate-limit.enabled` to `false` to turn it off. `/voucher reload` and the web editor
   apply a change at once, and the editor warns about a `per-second` below 5. Players with
-  the new `provouchers.bypass.rate-limit` permission are not limited. Like every
-  ProVouchers permission it defaults to op, so test the limit with a non-op account, and a
-  rank granted `provouchers.bypass.*` or `provouchers.*` skips it too. Language files already
-  in the plugin's `lang` folder are not updated, so they show the new message in English.
+  the new `provouchers.bypass.rate-limit` permission are not limited. It defaults to op, so
+  test the limit with a non-op account, and a rank granted `provouchers.bypass.*` or
+  `provouchers.*` skips it too. Language files already in the plugin's `lang` folder are not
+  updated, so they show the new message in English.
 - A per-player limit on unknown codes sent with `/voucher redeem`. `redeem.code-guessing` in
   `config.yml` lets a player try `unknown-codes` unknown codes in a row (5, from 1 to 50),
   then one more each time `per` divided by that number passes (`per` is 10m and at most 1d,
@@ -40,10 +40,31 @@ All notable changes to ProVouchers are documented here. This project follows
   `redeem.code-guessing.enabled` to `false` to turn it off, for example for an event with
   decoy codes. `/voucher reload` and the web editor apply a change at once, and the editor
   warns about fewer than 3 `unknown-codes` and a `per` over 1d. Players with the new
-  `provouchers.bypass.code-guessing` permission are not counted. Like every ProVouchers
-  permission it defaults to op, so test the limit with a non-op account, and a rank granted
-  `provouchers.bypass.*` or `provouchers.*` skips it too. Language files already in the
-  plugin's `lang` folder are not updated, so they show the new messages in English.
+  `provouchers.bypass.code-guessing` permission are not counted. It defaults to op, so test
+  the limit with a non-op account, and a rank granted `provouchers.bypass.*` or
+  `provouchers.*` skips it too. Language files already in the plugin's `lang` folder are not
+  updated, so they show the new messages in English.
+- A voucher shop, off by default. With `shop.enabled: true` in `config.yml`, `/vouchershop`
+  (and the names in `shop.command-aliases`, `vshop` by default) opens a menu where players
+  buy vouchers with the server economy through Vault. ProVouchers ships no listing and no
+  price: each entry under `shop.listings` is named by its key and sets the `voucher` it
+  sells (the key by default), the `price` of one purchase, the copies one purchase gives
+  (`amount`, 1 to 64, default 1) and an optional `permission` that shows it only to players
+  who have it. A listing without a valid price is skipped, and the console and the
+  `/voucher reload` reply name it. The menu shows the listings in file order, and clicking
+  one opens a confirm menu. Only left and right clicks, with or without shift, act on a
+  listing, Buy and Cancel (number keys, drops, double clicks and middle clicks do nothing),
+  and Buy ignores clicks in the first quarter second after the confirm menu opens.
+  Right before charging, the purchase is checked again: it is refused when the listing, its
+  voucher or the price rounded for the economy changed since the menu opened, and when the
+  vouchers do not fit the inventory. A delivery that fails after the payment is refunded.
+  Every purchase, refund and payment with an unknown outcome is logged. The permission
+  `provouchers.shop`, which every player has by default, opens the shop. `shop.title`,
+  `shop.rows` and `shop.listings` apply on `/voucher reload` and can be edited in the web
+  editor; `shop.enabled` and `shop.command-aliases` need a restart. `/voucher doctor` shows
+  the listings and any that cannot be sold, and the metrics count listings and purchases,
+  never a price. Language files already in the plugin's `lang` folder are not updated, so
+  they show the shop messages in English.
 
 ### Changed
 - A Stash menu now ignores clicks on its cards and on Claim all while a claim started from it

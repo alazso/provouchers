@@ -417,6 +417,24 @@ class ConfigYmlProviderTest {
         }
     }
 
+    @Test
+    void refusesSectionColorCodesInTheShopTitle() throws Exception {
+        ValidationResult result = provider.validate(provider.read().values().with("shop.title", "§6Voucher Shop"));
+
+        assertThat(result.isValid()).isFalse();
+        assertThat(result.errors()).extracting(ValidationIssue::path).containsExactly("shop.title");
+    }
+
+    @Test
+    void warnsThatOneAndTwoShopRowsShowAsThree() throws Exception {
+        ValidationResult result = provider.validate(provider.read().values().with("shop.rows", 2L));
+
+        assertThat(result.isValid()).isTrue();
+        assertThat(result.warnings()).extracting(ValidationIssue::path).containsExactly("shop.rows");
+        assertThat(result.warnings()).extracting(ValidationIssue::message)
+            .containsExactly("The shop menu has at least 3 rows, so this shows as 3.");
+    }
+
     private static ConfigField field(List<ConfigField> fields, String path) {
         int dot = path.indexOf('.');
         String key = dot < 0 ? path : path.substring(0, dot);

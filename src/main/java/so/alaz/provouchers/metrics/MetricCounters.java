@@ -31,6 +31,7 @@ public final class MetricCounters {
     private final LongAdder bundleGives = new LongAdder();
     private final LongAdder rateLimited = new LongAdder();
     private final LongAdder codeLimitsReached = new LongAdder();
+    private final LongAdder shopPurchases = new LongAdder();
     private final Map<RewardType, LongAdder> rewardsGranted = new EnumMap<>(RewardType.class);
     private final LongAdder placeholderRequests = new LongAdder();
     private final Set<String> placeholdersRequested = ConcurrentHashMap.newKeySet();
@@ -100,6 +101,11 @@ public final class MetricCounters {
         codeLimitsReached.increment();
     }
 
+    /** Records one completed voucher shop purchase; a refused or refunded purchase is not recorded. */
+    public void recordShopPurchase() {
+        shopPurchases.increment();
+    }
+
     /** Records a request for one of ProVouchers' own placeholders, by its name or prefix. */
     public void recordPlaceholderRequest(String name) {
         placeholderRequests.increment();
@@ -157,6 +163,10 @@ public final class MetricCounters {
 
     public long codeLimitsReached() {
         return codeLimitsReached.sum();
+    }
+
+    public long shopPurchases() {
+        return shopPurchases.sum();
     }
 
     public long placeholderRequests() {

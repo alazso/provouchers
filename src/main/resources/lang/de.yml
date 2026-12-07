@@ -34,6 +34,8 @@ command:
       success: "{prefix}<green><yellow>{amount}x</yellow> Paket <gold>{bundle}</gold> für <yellow>{target}</yellow> im Stash hinterlegt."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Nur Spieler können den Stash öffnen."
+  shop:
+    players-only: "{prefix}<red>Nur Spieler können den Shop öffnen."
   redeem:
     players-only: "{prefix}<red>Nur Spieler können Codes einlösen."
   preview:
@@ -154,6 +156,33 @@ stash:
     amount: "<gray>Anzahl: <yellow>{amount}"  # {amount}
     expires: "<gray>Läuft ab in <yellow>{time}"  # {time}
     claim: "<green>Zum Einlösen klicken"
+
+# ---- The voucher shop (/vouchershop) ----
+shop:
+  empty: "<gray>Im Moment steht nichts zum Verkauf."
+  no-economy: "<red>Der Shop ist geschlossen: Es ist kein Wirtschaftssystem verfügbar."
+  previous: "<yellow>Zurück"
+  next: "<yellow>Weiter"
+  close: "<red>Schließen"
+  lore:
+    price: "<gray>Preis: <gold>{price}"  # {price}
+    amount: "<gray>Anzahl: <yellow>{amount}"  # {amount}
+    buy: "<green>Zum Kaufen klicken"
+  confirm:
+    title: "<dark_gray>Kauf bestätigen"
+    buy: "<green><b>Kaufen</b>"
+    buy-lore: "<gray>Zahle <gold>{price}</gold> für <yellow>{amount}x</yellow> {voucher}<gray>."  # {price} {amount} {voucher}
+    cancel: "<red><b>Abbrechen</b>"
+    cancel-lore: "<gray>Zurück zum Shop."
+  bought: "<green><yellow>{amount}x</yellow> {voucher} <green>für <gold>{price}</gold> gekauft."  # {amount} {voucher} {price}
+  not-enough-money: "<red>Das kannst du dir nicht leisten. Es kostet <gold>{price}</gold>."  # {price}
+  no-room: "<red>Schaffe zuerst Platz in deinem Inventar."
+  payment-failed: "<red>Die Zahlung ist nicht durchgegangen. Es wurde nichts abgebucht."
+  payment-unconfirmed: "<red>Die Zahlung konnte nicht bestätigt werden, daher wurde nichts geliefert. Bitte das Team, deinen Kontostand zu prüfen."
+  refunded: "<red>Die Gutscheine konnten nicht geliefert werden, daher wurden dir <gold>{price}</gold> erstattet."  # {price}
+  refund-failed: "<red>Die Gutscheine konnten nicht geliefert werden und die Erstattung ist fehlgeschlagen. Bitte das Team um Hilfe."
+  changed: "<red>Dieses Angebot hat sich geändert. Öffne den Shop erneut, um es zu sehen."
+  unavailable: "<red>Dieser Gutschein steht gerade nicht zum Verkauf."
 
 soulbound:
   no-drop: "<red>Dieser Gutschein ist an dich gebunden und kann nicht weggeworfen werden."

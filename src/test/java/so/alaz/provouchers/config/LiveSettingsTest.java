@@ -2,9 +2,12 @@ package so.alaz.provouchers.config;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.shop.ShopListing;
+import so.alaz.provouchers.shop.ShopSettings;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -36,6 +39,8 @@ class LiveSettingsTest {
             assertThat(settings.stashRows()).isEqualTo(6);
             assertThat(settings.stashTitle()).contains("Your Stash");
             assertThat(settings.limits()).isEqualTo(RedeemLimits.DEFAULTS);
+            assertThat(settings.shop())
+                .isEqualTo(new ShopSettings(ShopSettings.DEFAULT_TITLE, 6, List.of(), List.of()));
         }
     }
 
@@ -67,9 +72,18 @@ class LiveSettingsTest {
             stash:
               title: "<red>Rewards"
               rows: 3
+            shop:
+              title: "<green>Market"
+              rows: 4
+              listings:
+                crate:
+                  price: 250
             """));
         assertThat(settings).isEqualTo(new LiveSettings(false, true, "<gold>copied", false, false, 30, true, true,
-            false, "<red>Rewards", 3, new RedeemLimits(false, 20, 4, false, 8, Duration.ofMinutes(30), false)));
+            false, "<red>Rewards", 3, new RedeemLimits(false, 20, 4, false, 8, Duration.ofMinutes(30), false),
+            new ShopSettings("<green>Market", 4,
+                List.of(new ShopListing("crate", "crate", BigDecimal.valueOf(250.0).stripTrailingZeros(), 1, null)),
+                List.of())));
     }
 
     @Test
@@ -80,6 +94,9 @@ class LiveSettingsTest {
         assertThat(settings.confirmWindowSeconds()).isEqualTo(5);
         assertThat(settings.stashRows()).isEqualTo(6);
         assertThat(settings.limits()).isEqualTo(RedeemLimits.DEFAULTS);
+        assertThat(settings.shop().title()).isEqualTo(ShopSettings.DEFAULT_TITLE);
+        assertThat(settings.shop().rows()).isEqualTo(6);
+        assertThat(settings.shop().listings()).isEmpty();
     }
 
     @Test

@@ -34,6 +34,8 @@ command:
       success: "{prefix}<green><yellow>{amount}x</yellow> lot <gold>{bundle}</gold> placé(s) dans le Stash de <yellow>{target}</yellow>."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Seuls les joueurs peuvent ouvrir le Stash."
+  shop:
+    players-only: "{prefix}<red>Seuls les joueurs peuvent ouvrir la boutique."
   redeem:
     players-only: "{prefix}<red>Seuls les joueurs peuvent utiliser des codes."
   preview:
@@ -154,6 +156,33 @@ stash:
     amount: "<gray>Quantité : <yellow>{amount}"  # {amount}
     expires: "<gray>Expire dans <yellow>{time}"  # {time}
     claim: "<green>Cliquez pour récupérer"
+
+# ---- The voucher shop (/vouchershop) ----
+shop:
+  empty: "<gray>Rien n'est en vente pour le moment."
+  no-economy: "<red>La boutique est fermée : aucune économie n'est disponible."
+  previous: "<yellow>Précédent"
+  next: "<yellow>Suivant"
+  close: "<red>Fermer"
+  lore:
+    price: "<gray>Prix : <gold>{price}"  # {price}
+    amount: "<gray>Quantité : <yellow>{amount}"  # {amount}
+    buy: "<green>Cliquez pour acheter"
+  confirm:
+    title: "<dark_gray>Confirmer l'achat"
+    buy: "<green><b>Acheter</b>"
+    buy-lore: "<gray>Payer <gold>{price}</gold> pour <yellow>{amount}x</yellow> {voucher}<gray>."  # {price} {amount} {voucher}
+    cancel: "<red><b>Annuler</b>"
+    cancel-lore: "<gray>Retour à la boutique."
+  bought: "<green>Vous avez acheté <yellow>{amount}x</yellow> {voucher} <green>pour <gold>{price}</gold>."  # {amount} {voucher} {price}
+  not-enough-money: "<red>Vous n'avez pas assez d'argent. Cela coûte <gold>{price}</gold>."  # {price}
+  no-room: "<red>Faites d'abord de la place dans votre inventaire."
+  payment-failed: "<red>Le paiement n'a pas abouti. Rien n'a été débité."
+  payment-unconfirmed: "<red>Le paiement n'a pas pu être confirmé, rien n'a donc été livré. Demandez au staff de vérifier votre solde."
+  refunded: "<red>Les bons n'ont pas pu être livrés, <gold>{price}</gold> vous a donc été remboursé."  # {price}
+  refund-failed: "<red>Les bons n'ont pas pu être livrés et le remboursement a échoué. Demandez de l'aide au staff."
+  changed: "<red>Cette offre a changé. Rouvrez la boutique pour la voir."
+  unavailable: "<red>Ce bon n'est pas en vente pour le moment."
 
 soulbound:
   no-drop: "<red>Ce bon vous est lié et ne peut pas être jeté."

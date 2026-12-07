@@ -42,6 +42,8 @@ command:
       success: "{prefix}<green>Stashed <yellow>{amount}x</yellow> bundle <gold>{bundle}</gold> for <yellow>{target}</yellow>."  # {amount} {bundle} {target}
   stash:
     players-only: "{prefix}<red>Only players can open the Stash."
+  shop:
+    players-only: "{prefix}<red>Only players can open the shop."
   redeem:
     players-only: "{prefix}<red>Only players can redeem codes."
   preview:
@@ -162,6 +164,34 @@ stash:
     amount: "<gray>Amount: <yellow>{amount}"  # {amount}
     expires: "<gray>Expires in <yellow>{time}"  # {time}
     claim: "<green>Click to claim"
+
+# ---- The voucher shop (/vouchershop) ----
+# {price} is the price as your economy plugin writes it.
+shop:
+  empty: "<gray>Nothing is for sale right now."
+  no-economy: "<red>The shop is closed: no economy is available."
+  previous: "<yellow>Previous"
+  next: "<yellow>Next"
+  close: "<red>Close"
+  lore:
+    price: "<gray>Price: <gold>{price}"  # {price}
+    amount: "<gray>Amount: <yellow>{amount}"  # {amount}
+    buy: "<green>Click to buy"
+  confirm:
+    title: "<dark_gray>Confirm purchase"
+    buy: "<green><b>Buy</b>"
+    buy-lore: "<gray>Pay <gold>{price}</gold> for <yellow>{amount}x</yellow> {voucher}<gray>."  # {price} {amount} {voucher}
+    cancel: "<red><b>Cancel</b>"
+    cancel-lore: "<gray>Back to the shop."
+  bought: "<green>Bought <yellow>{amount}x</yellow> {voucher} <green>for <gold>{price}</gold>."  # {amount} {voucher} {price}
+  not-enough-money: "<red>You cannot afford this. It costs <gold>{price}</gold>."  # {price}
+  no-room: "<red>Make room in your inventory first."
+  payment-failed: "<red>The payment did not go through. Nothing was charged."
+  payment-unconfirmed: "<red>The payment could not be confirmed, so nothing was delivered. Ask staff to check your balance."
+  refunded: "<red>The vouchers could not be delivered, so <gold>{price}</gold> was refunded."  # {price}
+  refund-failed: "<red>The vouchers could not be delivered and the refund failed. Ask staff for help."
+  changed: "<red>This offer changed. Open the shop again to see it."
+  unavailable: "<red>This voucher is not for sale right now."
 
 soulbound:
   no-drop: "<red>This voucher is bound to you and cannot be dropped."
