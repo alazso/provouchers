@@ -254,6 +254,36 @@ class ShopServiceTest {
     }
 
     @Test
+    void refusesAListingThatNeverFitsAsUnavailableAndLogsIt() {
+        loaded.put("crate", voucher("crate", "stackable: false\n"));
+        ShopListing big = listing("crate", "100", ShopService.STORAGE_SLOTS + 1, null);
+        settings = settings(big);
+        fits = false;
+
+        service.buy(buyer, big, loaded.get("crate"), HUNDRED, boughtCallbacks::incrementAndGet);
+
+        assertThat(calls).containsExactly("build crate x37");
+        assertThat(sent).containsExactly("shop.unavailable");
+        assertThat(logs).singleElement().asString().startsWith("warn Shop: listing '{}' gives {} copies of '{}'")
+            .endsWith("[crate, 37, crate]");
+        assertReleased();
+    }
+
+    @Test
+    void asksForRoomWhenUnstackableCopiesFitAnEmptyInventory() {
+        loaded.put("crate", voucher("crate", "stackable: false\n"));
+        ShopListing full = listing("crate", "100", ShopService.STORAGE_SLOTS, null);
+        settings = settings(full);
+        fits = false;
+
+        service.buy(buyer, full, loaded.get("crate"), HUNDRED, boughtCallbacks::incrementAndGet);
+
+        assertThat(sent).containsExactly("shop.no-room");
+        assertThat(logs).isEmpty();
+        assertReleased();
+    }
+
+    @Test
     void refusesABuyerWhoCannotAffordIt() {
         economy.has = false;
 
@@ -490,6 +520,20 @@ class ShopServiceTest {
             .isEqualTo("<white>3 listing(s) <red>(no economy: purchases refused)");
         assertThat(ShopService.status(settings(), id -> Optional.empty(), whole, now))
             .isEqualTo("<white>0 listing(s)");
+    }
+
+    @Test
+    void namesListingsThatGiveMoreCopiesThanAnInventoryHoldsInTheDoctor() {
+        Instant now = Instant.now();
+        loaded.put("rank", voucher("rank", "stackable: false\n"));
+        ShopSettings shop = settings(new ShopListing("rank_x36", "rank", BigDecimal.ONE, 36, null),
+            new ShopListing("rank_x37", "rank", BigDecimal.ONE, 37, null),
+            new ShopListing("crate_x64", "crate", BigDecimal.ONE, 64, null),
+            new ShopListing("gone_x40", "gone", BigDecimal.ONE, 40, null));
+
+        assertThat(ShopService.status(shop, id -> Optional.ofNullable(loaded.get(id)), new FakeEconomy(), now))
+            .isEqualTo("<white>4 listing(s) <yellow>(not loaded: gone_x40) "
+                + "<yellow>(more copies than an inventory holds: rank_x37)");
     }
 
     private void buyCrate() {

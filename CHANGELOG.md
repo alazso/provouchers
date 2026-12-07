@@ -19,10 +19,10 @@ All notable changes to ProVouchers are documented here. This project follows
   is also on for an existing `config.yml`, which does not get the new keys; set
   `redeem.rate-limit.enabled` to `false` to turn it off. `/voucher reload` and the web editor
   apply a change at once, and the editor warns about a `per-second` below 5. Players with
-  the new `provouchers.bypass.rate-limit` permission are not limited. Like every
-  ProVouchers permission it defaults to op, so test the limit with a non-op account, and a
-  rank granted `provouchers.bypass.*` or `provouchers.*` skips it too. Language files already
-  in the plugin's `lang` folder are not updated, so they show the new message in English.
+  the new `provouchers.bypass.rate-limit` permission are not limited. It defaults to op, so
+  test the limit with a non-op account, and a rank granted `provouchers.bypass.*` or
+  `provouchers.*` skips it too. Language files already in the plugin's `lang` folder are not
+  updated, so they show the new message in English.
 - A per-player limit on unknown codes sent with `/voucher redeem`. `redeem.code-guessing` in
   `config.yml` lets a player try `unknown-codes` unknown codes in a row (5, from 1 to 50),
   then one more each time `per` divided by that number passes (`per` is 10m and at most 1d,
@@ -40,10 +40,10 @@ All notable changes to ProVouchers are documented here. This project follows
   `redeem.code-guessing.enabled` to `false` to turn it off, for example for an event with
   decoy codes. `/voucher reload` and the web editor apply a change at once, and the editor
   warns about fewer than 3 `unknown-codes` and a `per` over 1d. Players with the new
-  `provouchers.bypass.code-guessing` permission are not counted. Like every ProVouchers
-  permission it defaults to op, so test the limit with a non-op account, and a rank granted
-  `provouchers.bypass.*` or `provouchers.*` skips it too. Language files already in the
-  plugin's `lang` folder are not updated, so they show the new messages in English.
+  `provouchers.bypass.code-guessing` permission are not counted. It defaults to op, so test
+  the limit with a non-op account, and a rank granted `provouchers.bypass.*` or
+  `provouchers.*` skips it too. Language files already in the plugin's `lang` folder are not
+  updated, so they show the new messages in English.
 - A voucher shop, off by default. With `shop.enabled: true` in `config.yml`, `/vouchershop`
   (and the names in `shop.command-aliases`, `vshop` by default) opens a menu where players
   buy vouchers with the server economy through Vault. ProVouchers ships no listing and no

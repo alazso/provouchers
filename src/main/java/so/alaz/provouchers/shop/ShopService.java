@@ -50,6 +50,9 @@ public final class ShopService {
     /** How long a purchase holds the guard when it is never released. */
     private static final long GUARD_SECONDS = 30;
 
+    /** The storage slots of a player inventory, as {@code PlayerInventory.getStorageContents} returns them. */
+    static final int STORAGE_SLOTS = 36;
+
     /** Builds the items of one purchase; the future may complete on another thread. */
     @FunctionalInterface
     interface ItemSource {
@@ -217,9 +220,17 @@ public final class ShopService {
     }
 
     /**
+     * Whether one purchase of {@code listing} gives more copies of {@code voucher} than an empty player inventory
+     * holds. A voucher with {@code stackable: false} takes one storage slot per copy.
+     */
+    static boolean neverFits(ShopListing listing, Voucher voucher) {
+        return !voucher.stackable() && listing.amount() > STORAGE_SLOTS;
+    }
+
+    /**
      * The shop's state for {@code /voucher doctor}, as MiniMessage: the number of valid listings, the listings whose
      * voucher is not loaded, disabled or expired, the listings whose price rounds to zero at {@code economy}'s
-     * scale, and a note when no economy is available.
+     * scale, the listings that give more copies than an inventory holds, and a note when no economy is available.
      *
      * @param economy the economy available now, or {@code null}
      */
@@ -227,11 +238,14 @@ public final class ShopService {
                                 @Nullable EconomyHook economy, Instant now) {
         List<String> notLoaded = new ArrayList<>();
         List<String> belowSmallest = new ArrayList<>();
+        List<String> tooMany = new ArrayList<>();
         int scale = economy == null ? 0 : economy.scale();
         for (ShopListing listing : settings.listings()) {
             Voucher voucher = vouchers.apply(listing.voucherId()).orElse(null);
             if (voucher == null || !sellable(voucher, now)) {
                 notLoaded.add(listing.key());
+            } else if (neverFits(listing, voucher)) {
+                tooMany.add(listing.key());
             }
             if (economy != null && ShopPrices.charge(listing.price(), scale) == null) {
                 belowSmallest.add(listing.key());
@@ -243,6 +257,10 @@ public final class ShopService {
         }
         if (!belowSmallest.isEmpty()) {
             line.append(" <yellow>(below the economy's smallest amount: ").append(String.join(", ", belowSmallest))
+                .append(')');
+        }
+        if (!tooMany.isEmpty()) {
+            line.append(" <yellow>(more copies than an inventory holds: ").append(String.join(", ", tooMany))
                 .append(')');
         }
         if (economy == null) {
@@ -301,6 +319,13 @@ public final class ShopService {
             return;
         }
         if (!fit.fits(buyer, stacks)) {
+            if (neverFits(listing, purchase.voucher())) {
+                logger.warn("Shop: listing '{}' gives {} copies of '{}', which has stackable: false and takes one "
+                    + "inventory slot per copy, so it never fits; the purchase was refused", listing.key(),
+                    listing.amount(), purchase.voucher().id());
+                feedback.send(buyer, "shop.unavailable");
+                return;
+            }
             feedback.send(buyer, "shop.no-room");
             return;
         }

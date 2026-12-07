@@ -148,8 +148,9 @@ shop:
   # One entry per listing, shown in this order. The key names the listing (letters,
   # digits, _ and -). voucher is the voucher id and defaults to the key. price is what one
   # purchase costs in your economy's money and has no default. amount is how many copies
-  # one purchase gives (1 to 64, default 1). permission, when set, shows the listing only
-  # to players who have it.
+  # one purchase gives (1 to 64, default 1); a voucher with stackable: false takes one
+  # inventory slot per copy, so at most 36 of it fit. permission, when set, shows the
+  # listing only to players who have it.
   #listings:
   #  example:
   #    price: set-me

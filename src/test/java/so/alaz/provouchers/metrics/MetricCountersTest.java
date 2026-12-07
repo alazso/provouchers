@@ -120,6 +120,7 @@ class MetricCountersTest {
         assertThat(counters.codeLimitsReached()).isEqualTo(3);
         assertThat(counters.codeLimitsReached()).isEqualTo(3);
         assertThat(counters.rateLimited()).isZero();
+        assertThat(counters.totalRedemptions()).isZero();
     }
 
     @Test
