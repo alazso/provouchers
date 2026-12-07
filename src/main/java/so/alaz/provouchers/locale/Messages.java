@@ -1,5 +1,6 @@
 package so.alaz.provouchers.locale;
 
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -40,12 +41,16 @@ public final class Messages {
     /** locale code (lower case) to its flattened key/template map; replaced wholesale on reload. */
     private volatile Map<String, Map<String, String>> languages = Map.of();
 
+    /** The problems {@link #reload} gave when the lang files were loaded on creation. */
+    private final List<String> startupProblems;
+
+    /** Loads every {@code lang/<code>.yml} as {@link #reload} does; {@link #startupProblems} gives its problems. */
     public Messages(File dataFolder, String defaultLocale, boolean perPlayer) {
         this.langDir = new File(dataFolder, "lang");
         this.defaultLocale = normalizeLocale(defaultLocale);
         this.perPlayer = perPlayer;
         this.bundled = loadBundled();
-        reload();
+        this.startupProblems = reload();
     }
 
     /** A configured language code as it is matched against the {@code lang/} files: lower-cased, blank as en. */
@@ -63,15 +68,44 @@ public final class Messages {
         return perPlayer;
     }
 
-    /** Reloads every {@code lang/<code>.yml} from disk. */
-    public void reload() {
+    /**
+     * Reloads every {@code lang/<code>.yml} from disk. A file that cannot be read or is not valid YAML leaves its
+     * language with the messages it had before, or without a file of its own when it had none, so its keys resolve
+     * as they did.
+     *
+     * @return one line for each such file, naming it as {@code lang/<name>} and saying why it failed, with the line
+     *     and column of a YAML error; empty when every file loaded
+     */
+    public List<String> reload() {
+        Map<String, Map<String, String>> previous = languages;
         Map<String, Map<String, String>> loaded = new HashMap<>();
+        List<String> problems = new ArrayList<>();
         for (File file : ConfigFile.yamlFiles(langDir)) {
             String name = file.getName();
             String code = name.substring(0, name.length() - ".yml".length()).toLowerCase(Locale.ROOT);
-            loaded.put(code, flatten(YamlConfiguration.loadConfiguration(file)));
+            YamlConfiguration yaml = new YamlConfiguration();
+            try {
+                yaml.load(file);
+            } catch (IOException | InvalidConfigurationException | RuntimeException | StackOverflowError ex) {
+                problems.add(ConfigFile.describe("lang/" + name, file, ex));
+                Map<String, String> kept = previous.get(code);
+                if (kept != null) {
+                    loaded.putIfAbsent(code, kept);
+                }
+                continue;
+            }
+            loaded.put(code, flatten(yaml));
         }
         this.languages = loaded;
+        return List.copyOf(problems);
+    }
+
+    /**
+     * The lines {@link #reload} returned for the lang files that failed to load when this instance was created, for
+     * the startup log.
+     */
+    public List<String> startupProblems() {
+        return startupProblems;
     }
 
     /** The locale codes that have a loaded lang file (English is always available as a fallback). */

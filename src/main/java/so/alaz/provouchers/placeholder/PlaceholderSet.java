@@ -31,7 +31,10 @@ import java.util.logging.Logger;
  * <p>A prefix placeholder answers every name that starts with its prefix and a {@code _}, and its handler takes the
  * rest of the name: with the prefix {@code uses}, {@code %provouchers_uses_starter%} gives the handler
  * {@code starter}. In PlaceholderAPI a global placeholder of the whole name answers first, then an offline one, then
- * a player one, then the longest prefix that fits, and no shorter prefix is asked when that one gives no value.
+ * a player one, then the prefixes that fit, longest first: a shorter prefix is asked when every longer one gives no
+ * value. With the prefixes {@code uses} and {@code uses_left}, {@code %provouchers_uses_left_kit%} asks
+ * {@code uses_left} with the rest {@code kit}, and {@code uses} with the rest {@code left_kit} only when the first
+ * gives no value.
  * Among the prefix placeholders of one prefix, the global one answers first, then the offline one, then the player
  * one. The rest is passed in the case it was typed in, and is empty for {@code %provouchers_uses_%}. In
  * MiniPlaceholders the prefix is the tag and the rest is its argument, {@code <provouchers_uses:starter>}, with
@@ -142,7 +145,10 @@ public final class PlaceholderSet {
         for (String prefix : prefixesLongestFirst) {
             int end = prefix.length();
             if (params.length() > end && params.charAt(end) == '_' && params.startsWith(prefix)) {
-                return prefixed(player, online, prefix, params.substring(end + 1));
+                String value = prefixed(player, online, prefix, params.substring(end + 1));
+                if (value != null) {
+                    return value;
+                }
             }
         }
         return null;

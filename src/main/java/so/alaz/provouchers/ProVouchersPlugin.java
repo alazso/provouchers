@@ -202,6 +202,9 @@ public final class ProVouchersPlugin extends JavaPlugin {
         Messages messages = new Messages(getDataFolder(),
             getConfig().getString("locale.default", "en"),
             getConfig().getBoolean("locale.per-player", true));
+        for (String problem : messages.startupProblems()) {
+            getComponentLogger().warn(text("Language file error: " + problem, NamedTextColor.YELLOW));
+        }
         HookRegistry hooks = buildHooks();
         ItemResolver itemResolver = new ItemResolver(hooks);
         ConditionRegistry conditionRegistry = new ConditionRegistry(text, hooks);

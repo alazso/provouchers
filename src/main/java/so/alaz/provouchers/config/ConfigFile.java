@@ -56,10 +56,18 @@ public final class ConfigFile {
      * failure, {@code <name> is not valid YAML: <problem>} for any other.
      */
     static String describe(File file, Throwable failure) {
+        return describe(file.getName(), file, failure);
+    }
+
+    /**
+     * One line as {@link #describe(File, Throwable)} gives it, naming {@code file} as {@code name}, such as
+     * {@code lang/de.yml} for a file in a folder of the data folder.
+     */
+    public static String describe(String name, File file, Throwable failure) {
         String problem = problem(file, failure);
         return failure instanceof IOException
-            ? "cannot read " + file.getName() + ": " + problem
-            : file.getName() + " is not valid YAML: " + problem;
+            ? "cannot read " + name + ": " + problem
+            : name + " is not valid YAML: " + problem;
     }
 
     /**

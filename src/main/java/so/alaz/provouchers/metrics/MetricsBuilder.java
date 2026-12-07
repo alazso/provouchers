@@ -26,18 +26,6 @@ import java.util.regex.Pattern;
  */
 public final class MetricsBuilder {
 
-    // FastStats default anonymizers: scrub common secrets from error traces before upload.
-    private static final String[][] ANONYMIZERS = {
-        {"[\\w.-]+@([\\w-]+\\.)+[\\w-]{2,4}", "[email hidden]"},
-        {"Bearer [A-Za-z0-9._~+/=-]+", "Bearer [token hidden]"},
-        {"AKIA[0-9A-Z]{16}", "[aws-key hidden]"},
-        {"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "[uuid hidden]"},
-        {"([?&](?:api_?key|token|secret)=)[^&\\s]+", "$1[redacted]"},
-        {"jdbc:[^\\s\"']+", "jdbc:[redacted]"},
-        {"(?i)\\b(SELECT|INSERT|UPDATE|DELETE)\\b[^\\n]{0,200}", "[sql hidden]"},
-        {"[A-Za-z]:\\\\[^\\s\"']+", "[path hidden]"},
-    };
-
     private final JavaPlugin plugin;
     private final Map<MetricProvider, String> ids = new EnumMap<>(MetricProvider.class);
     private final List<MetricChart> charts = new ArrayList<>();
@@ -59,7 +47,7 @@ public final class MetricsBuilder {
         return this;
     }
 
-    /** Enables FastStats error tracking with the default anonymizers. No effect without FastStats. */
+    /** Enables FastStats error tracking with the {@link Anonymizers} rules. No effect without FastStats. */
     public MetricsBuilder errorTracking(boolean enabled) {
         this.errorTracking = enabled;
         return this;
@@ -72,8 +60,8 @@ public final class MetricsBuilder {
         FastStatsStart fastStats = ids.containsKey(MetricProvider.FASTSTATS)
             ? startFastStats(ids.get(MetricProvider.FASTSTATS)) : null;
         return fastStats == null
-            ? new Metrics(bStats, null, false)
-            : new Metrics(bStats, fastStats.context(), fastStats.submissionStarted());
+            ? new Metrics(bStats, null, false, plugin.getLogger())
+            : new Metrics(bStats, fastStats.context(), fastStats.submissionStarted(), plugin.getLogger());
     }
 
     /** A FastStats context that was made ready, and whether it started submitting then. */
@@ -197,10 +185,6 @@ public final class MetricsBuilder {
     }
 
     private static ErrorTracker defaultErrorTracker() {
-        ErrorTracker tracker = ErrorTracker.contextAware();
-        for (String[] rule : ANONYMIZERS) {
-            tracker = tracker.anonymize(rule[0], rule[1]);
-        }
-        return tracker;
+        return Anonymizers.apply(ErrorTracker.contextAware());
     }
 }

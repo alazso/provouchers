@@ -36,6 +36,7 @@ import so.alaz.provouchers.reward.RepairRewardPayload;
 import so.alaz.provouchers.reward.RewardItemPayload;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardRefs;
+import so.alaz.provouchers.reward.RewardResolutionException;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.reward.TeleportRewardPayload;
@@ -71,6 +72,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -85,7 +87,9 @@ import java.util.stream.Stream;
  * <p>Each reward is executed independently: a single failing reward is logged
  * with its source and never aborts the others. A player command, a defined item or a teleport
  * still waiting for the player's thread when the player logs out is logged the
- * same way.
+ * same way. A failure is also sent to {@link ErrorReports}, unless it is a
+ * {@link RewardResolutionException}: a value of the reward, as configured or after its placeholders,
+ * that is not valid or names nothing loaded.
  */
 public final class RewardExecutor {
 
@@ -141,7 +145,9 @@ public final class RewardExecutor {
                 execute(player, source, reward, arg, quiet, namedRolls, refs);
             } catch (RuntimeException ex) {
                 warn(source, reward.type().name().toLowerCase(Locale.ROOT), reward.payload(), ex.getMessage());
-                ErrorReports.report("reward." + reward.type().name().toLowerCase(Locale.ROOT), ex);
+                if (!(ex instanceof RewardResolutionException)) {
+                    ErrorReports.report("reward." + reward.type().name().toLowerCase(Locale.ROOT), ex);
+                }
             }
         }
     }
@@ -163,10 +169,10 @@ public final class RewardExecutor {
             return;
         }
         // namedRolls is shared across the rewards, so %random:a-b:name% has the same value in each.
-        String payload = rendersArgument(reward.type())
-            ? Placeholders.applyWithArgTag(reward.payload(), player.getName(), arg, ThreadLocalRandom.current(),
-                namedRolls)
-            : Placeholders.apply(reward.payload(), player.getName(), arg, ThreadLocalRandom.current(), namedRolls);
+        String name = player.getName();
+        String payload = resolved(() -> rendersArgument(reward.type())
+            ? Placeholders.applyWithArgTag(reward.payload(), name, arg, ThreadLocalRandom.current(), namedRolls)
+            : Placeholders.apply(reward.payload(), name, arg, ThreadLocalRandom.current(), namedRolls));
         TagResolver argTag = Placeholder.unparsed(Placeholders.ARG_TAG, arg == null ? "" : arg);
         // A switch expression, so the compiler rejects a RewardType without a case here.
         Runnable action = switch (reward.type()) {
@@ -197,17 +203,17 @@ public final class RewardExecutor {
             case HEAL -> () -> heal(player, maxHealth(player), payload);
             case FEED -> () -> feed(player, payload);
             case POTION_EFFECT -> () -> applyEffect(player, payload);
-            case REPAIR -> () -> repair(player, RepairRewardPayload.parse(reward.payload()).withAmount(raw ->
-                Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(), namedRolls)));
+            case REPAIR -> () -> repair(player, resolved(() -> RepairRewardPayload.parse(reward.payload())
+                .withAmount(raw -> Placeholders.apply(raw, name, arg, ThreadLocalRandom.current(), namedRolls))));
             case TELEPORT -> () -> teleport(player, source, reward.payload(),
-                TeleportRewardPayload.parse(reward.payload()).withPlaceholders(raw -> Placeholders.apply(raw,
-                    player.getName(), arg, ThreadLocalRandom.current(), namedRolls)), refs.locations());
-            case VOUCHER -> () -> giveVoucher(player, GiveRewardPayload.parse(reward.payload(), "voucher")
-                .withPlaceholders(raw -> Placeholders.apply(raw, player.getName(), arg, ThreadLocalRandom.current(),
-                    namedRolls)));
+                resolved(() -> TeleportRewardPayload.parse(reward.payload()).withPlaceholders(raw ->
+                    Placeholders.apply(raw, name, arg, ThreadLocalRandom.current(), namedRolls))), refs.locations());
+            case VOUCHER -> () -> giveVoucher(player, resolved(() -> GiveRewardPayload.parse(reward.payload(),
+                "voucher").withPlaceholders(raw -> Placeholders.apply(raw, name, arg, ThreadLocalRandom.current(),
+                namedRolls))));
             case BUNDLE -> () -> giveBundle(player, source, reward.payload(),
-                GiveRewardPayload.parse(reward.payload(), "bundle").withPlaceholders(raw -> Placeholders.apply(raw,
-                    player.getName(), arg, ThreadLocalRandom.current(), namedRolls)));
+                resolved(() -> GiveRewardPayload.parse(reward.payload(), "bundle").withPlaceholders(raw ->
+                    Placeholders.apply(raw, name, arg, ThreadLocalRandom.current(), namedRolls))));
         };
         action.run();
     }
@@ -220,11 +226,11 @@ public final class RewardExecutor {
     private void teleport(Player player, String source, String payload, TeleportRewardPayload spec,
                           Map<String, LocationSpec> locations) {
         Location target = switch (spec.kind()) {
-            case COORDINATES -> location(spec.location(), player);
+            case COORDINATES -> location(resolved(spec::location), player);
             case NAMED -> {
                 LocationSpec named = locations.get(spec.target());
                 if (named == null) {
-                    throw new IllegalArgumentException("no location named '" + spec.target() + "'");
+                    throw new RewardResolutionException("no location named '" + spec.target() + "'");
                 }
                 yield location(named, player);
             }
@@ -279,7 +285,7 @@ public final class RewardExecutor {
     private static Location location(LocationSpec spec, Player player) {
         World world = loadedWorld(spec.world());
         if (spec.y() < world.getMinHeight() || spec.y() > world.getMaxHeight()) {
-            throw new IllegalArgumentException("y " + spec.y() + " is outside world '" + world.getName() + "' ("
+            throw new RewardResolutionException("y " + spec.y() + " is outside world '" + world.getName() + "' ("
                 + world.getMinHeight() + " to " + world.getMaxHeight() + ")");
         }
         Location current = player.getLocation();
@@ -298,18 +304,18 @@ public final class RewardExecutor {
             world = Bukkit.getWorld(name);
         }
         if (world == null) {
-            throw new IllegalArgumentException("world '" + name + "' is not loaded");
+            throw new RewardResolutionException("world '" + name + "' is not loaded");
         }
         return world;
     }
 
     private void postDiscord(Player player, String source, String payload, @Nullable String arg,
                              Map<String, Long> namedRolls, Map<String, WebhookSpec> webhooks) {
-        DiscordRewardPayload spec = DiscordRewardPayload.parse(payload);
+        DiscordRewardPayload spec = resolved(() -> DiscordRewardPayload.parse(payload));
         if (spec.isNamedRef()) {
             WebhookSpec webhook = webhooks.get(spec.namedRef());
             if (webhook == null) {
-                throw new IllegalArgumentException("no webhook named '" + spec.namedRef() + "' is configured");
+                throw new RewardResolutionException("no webhook named '" + spec.namedRef() + "' is configured");
             }
             if (webhook.payload() != null) {
                 // A payload template takes precedence: any message in the reward is ignored.
@@ -320,7 +326,7 @@ public final class RewardExecutor {
                 return;
             }
             if (!spec.hasMessage()) {
-                throw new IllegalArgumentException(
+                throw new RewardResolutionException(
                     "webhook '" + spec.namedRef() + "' has no payload, so the reward must include a message");
             }
             discord.post(webhook.url(), text.plain(spec.message(), player),
@@ -333,15 +339,15 @@ public final class RewardExecutor {
     }
 
     private void giveItem(Player player, String source, String payload, Map<String, DefinedItem> definedItems) {
-        RewardItemPayload spec = RewardItemPayload.parse(payload);
+        RewardItemPayload spec = resolved(() -> RewardItemPayload.parse(payload));
         if (spec.isDefinedRef()) {
             DefinedItem defined = definedItems.get(spec.definedName());
             if (defined == null) {
-                throw new IllegalArgumentException("no defined item named '" + spec.definedName() + "'");
+                throw new RewardResolutionException("no defined item named '" + spec.definedName() + "'");
             }
             // Skull-based items may resolve off-thread, so delivery runs on the player's region thread.
             // A failed build or a logout before delivery is logged here, after this call returns.
-            factory.createDefinedItem(defined, spec.resolveAmount(), player)
+            factory.createDefinedItem(defined, resolved(spec::resolveAmount), player)
                 .thenAccept(item -> scheduler.entity(player, () -> Items.giveOrDrop(player, item),
                     () -> warn(source, "item", payload,
                         "the item was not delivered because the player logged out")))
@@ -351,14 +357,15 @@ public final class RewardExecutor {
                 });
             return;
         }
-        Items.giveOrDrop(player, items.give(spec.reference(), spec.resolveAmount()));
+        int amount = resolved(spec::resolveAmount);
+        Items.giveOrDrop(player, resolved(() -> items.give(spec.reference(), amount)));
     }
 
     /** Gives the voucher through {@link VoucherGiveService}, as {@code /voucher give} does. */
     private void giveVoucher(Player player, GiveRewardPayload spec) {
         Voucher voucher = registry.getVoucher(spec.id())
-            .orElseThrow(() -> new IllegalArgumentException("no voucher '" + spec.id() + "' is loaded"));
-        gives.give(player, voucher, spec.resolveAmount());
+            .orElseThrow(() -> new RewardResolutionException("no voucher '" + spec.id() + "' is loaded"));
+        gives.give(player, voucher, resolved(spec::resolveAmount));
     }
 
     /**
@@ -366,7 +373,7 @@ public final class RewardExecutor {
      * disabled bundle throws.
      */
     private void giveBundle(Player player, String source, String payload, GiveRewardPayload spec) {
-        for (String leftOut : bundles.giveAvailable(player, spec.id(), spec.resolveAmount())) {
+        for (String leftOut : bundles.giveAvailable(player, spec.id(), resolved(spec::resolveAmount))) {
             logger.warn("Reward 'bundle: {}' in {}: {}", payload, source, leftOut);
         }
     }
@@ -386,7 +393,8 @@ public final class RewardExecutor {
      * {@code maxHealth}.
      */
     static void heal(Player player, double maxHealth, String payload) {
-        double amount = HealRewardPayload.parse(payload).healthToAdd(player.getHealth(), maxHealth);
+        double health = player.getHealth();
+        double amount = resolved(() -> HealRewardPayload.parse(payload).healthToAdd(health, maxHealth));
         if (amount > 0 && !player.isDead()) {
             player.heal(amount, EntityRegainHealthEvent.RegainReason.CUSTOM);
         }
@@ -394,8 +402,9 @@ public final class RewardExecutor {
 
     /** Sets the player's food, saturation and, for a full feed, exhaustion. Fires no event. */
     static void feed(Player player, String payload) {
-        FeedRewardPayload.Fed fed = FeedRewardPayload.parse(payload)
-            .feed(player.getFoodLevel(), player.getSaturation());
+        int food = player.getFoodLevel();
+        float saturation = player.getSaturation();
+        FeedRewardPayload.Fed fed = resolved(() -> FeedRewardPayload.parse(payload).feed(food, saturation));
         player.setFoodLevel(fed.food());
         player.setSaturation(fed.saturation());
         if (fed.clearExhaustion()) {
@@ -409,14 +418,14 @@ public final class RewardExecutor {
      * {@code addPotionEffect} is not checked.
      */
     private static void applyEffect(Player player, String payload) {
-        PotionEffectRewardPayload effect = PotionEffectRewardPayload.parse(payload);
+        PotionEffectRewardPayload effect = resolved(() -> PotionEffectRewardPayload.parse(payload));
         PotionEffectType type = PotionEffects.find(effect.key());
         if (type == null) {
-            throw new IllegalArgumentException("unknown potion effect '" + effect.key() + "'"
+            throw new RewardResolutionException("unknown potion effect '" + effect.key() + "'"
                 + PotionEffectHints.didYouMean(effect.key(), PotionEffects::isKnown));
         }
-        int ticks = effect.resolveTicks();
-        int amplifier = effect.resolveAmplifier();
+        int ticks = resolved(effect::resolveTicks);
+        int amplifier = resolved(effect::resolveAmplifier);
         player.addPotionEffect(new PotionEffect(type, type.isInstant() ? 1 : ticks, amplifier, effect.ambient(),
             !effect.hideParticles(), !effect.hideIcon()));
     }
@@ -426,7 +435,7 @@ public final class RewardExecutor {
      * item hook keeps the durability of. A slot with nothing to repair is left as it is.
      */
     private void repair(Player player, RepairRewardPayload spec) {
-        spec.restore();
+        resolved(spec::restore);
         PlayerInventory inventory = player.getInventory();
         for (int slot : spec.slots(inventory.getHeldItemSlot())) {
             ItemStack item = inventory.getItem(slot);
@@ -460,8 +469,8 @@ public final class RewardExecutor {
     }
 
     private void giveXp(Player player, String payload) {
-        XpRewardPayload spec = XpRewardPayload.parse(payload);
-        int amount = spec.resolveAmount();
+        XpRewardPayload spec = resolved(() -> XpRewardPayload.parse(payload));
+        int amount = resolved(spec::resolveAmount);
         if (spec.levels()) {
             player.giveExpLevels(amount);
         } else {
@@ -470,12 +479,12 @@ public final class RewardExecutor {
     }
 
     private void applyCurrency(Player player, String payload) {
-        CurrencyRewardPayload spec = CurrencyRewardPayload.parse(payload);
+        CurrencyRewardPayload spec = resolved(() -> CurrencyRewardPayload.parse(payload));
         EconomyHook economy = hooks.get(EconomyHook.class);
         if (economy == null) {
             throw new IllegalStateException("no economy provider is installed");
         }
-        double amount = spec.resolveAmount();
+        double amount = resolved(spec::resolveAmount);
         boolean applied = switch (spec.action()) {
             case GIVE -> economy.deposit(player, amount);
             case TAKE -> economy.withdraw(player, amount);
@@ -486,7 +495,7 @@ public final class RewardExecutor {
     }
 
     private void applyGroup(Player player, String source, String payload) {
-        GroupRewardPayload spec = GroupRewardPayload.parse(payload);
+        GroupRewardPayload spec = resolved(() -> GroupRewardPayload.parse(payload));
         PermissionHook perms = hooks.get(PermissionHook.class);
         // Permission writes hit the data store, so they run off the main thread.
         scheduler.async(() -> {
@@ -504,7 +513,7 @@ public final class RewardExecutor {
     }
 
     private void applyPermission(Player player, String source, String payload) {
-        PermissionRewardPayload spec = PermissionRewardPayload.parse(payload);
+        PermissionRewardPayload spec = resolved(() -> PermissionRewardPayload.parse(payload));
         PermissionHook perms = hooks.get(PermissionHook.class);
         scheduler.async(() -> {
             boolean applied = perms != null && switch (spec.action()) {
@@ -566,6 +575,21 @@ public final class RewardExecutor {
             case CONSOLE_COMMAND, PLAYER_COMMAND, ITEM, CURRENCY, XP, GROUP, PERMISSION, HEAL, FEED,
                  POTION_EFFECT, REPAIR, TELEPORT, VOUCHER, BUNDLE -> false;
         };
+    }
+
+    /**
+     * What {@code resolve} reads from a reward's value, as configured or after its placeholders. An
+     * {@link IllegalArgumentException} it throws rejects that value and is thrown as a
+     * {@link RewardResolutionException} with the same message.
+     */
+    private static <T> T resolved(Supplier<T> resolve) {
+        try {
+            return resolve.get();
+        } catch (RewardResolutionException ex) {
+            throw ex;
+        } catch (IllegalArgumentException ex) {
+            throw new RewardResolutionException(ex);
+        }
     }
 
     private void warn(String source, String type, String payload, String reason) {

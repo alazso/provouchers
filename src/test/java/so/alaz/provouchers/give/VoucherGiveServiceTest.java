@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import so.alaz.provouchers.config.VoucherParser;
 import so.alaz.provouchers.metrics.MetricCounters;
 import so.alaz.provouchers.platform.Scheduler;
+import so.alaz.provouchers.reward.RewardResolutionException;
 import so.alaz.provouchers.stash.StashSource;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherBundle;
@@ -477,10 +478,11 @@ class VoucherGiveServiceTest {
             "bundle 'big' given 2 times would give more than 2304 of crate, gem at once, which were left out");
         assertThat(bundles.giveAvailable(player, "starter", 1)).isEmpty();
         assertThatThrownBy(() -> bundles.giveAvailable(player, "missing", 1))
-            .hasMessage("no bundle 'missing' is loaded");
-        assertThatThrownBy(() -> bundles.giveAvailable(player, "off", 1)).hasMessage("bundle 'off' is disabled");
+            .isInstanceOf(RewardResolutionException.class).hasMessage("no bundle 'missing' is loaded");
+        assertThatThrownBy(() -> bundles.giveAvailable(player, "off", 1))
+            .isInstanceOf(RewardResolutionException.class).hasMessage("bundle 'off' is disabled");
         assertThatThrownBy(() -> bundles.giveAvailable(player, "starter", 0))
-            .hasMessage("the bundle amount must be at least 1, was 0");
+            .isInstanceOf(RewardResolutionException.class).hasMessage("the bundle amount must be at least 1, was 0");
 
         assertThat(hops).hasSize(2);
         hops.forEach(Hop::deliver);
