@@ -134,6 +134,7 @@ redeem:
 # ---- Redeeming a code -------------------------------------------------------
 code:
   unknown: "<red>Unknown code."
+  too-many-unknown: "<red>Too many unknown codes. Try again in {time}."   # {time} (unknown-code limit)
   disabled: "<red>This code is currently disabled."
   expired: "<red>This code has expired."
   not-yet-active: "<red>This code is not active yet."
@@ -169,6 +170,7 @@ soulbound:
 # ---- Staff alerts (shown to players with provouchers.notify) -----------------
 staff:
   duplicate-alert: "<gold>[ProVouchers] <yellow>{player} tried to redeem a duplicate '{voucher}' in {world}."   # {player} {voucher} {world}
+  code-guessing: "<gold>[ProVouchers] <yellow>{player} reached the limit of {count} unknown codes per {per} and must wait {time}."   # {player} {count} {per} {time}
 
 # ---- ProVouchers' own placeholders (plain text: no {prefix} and no tags) ------
 placeholder:

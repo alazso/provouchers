@@ -37,6 +37,7 @@ import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherEffects;
 import so.alaz.provouchers.voucher.VoucherRegistry;
+import so.alaz.provouchers.util.Durations;
 import so.alaz.provouchers.util.Expiry;
 import so.alaz.provouchers.condition.Condition;
 import so.alaz.provouchers.condition.ConditionContext;
@@ -44,6 +45,7 @@ import so.alaz.provouchers.condition.ConditionRegistry;
 import so.alaz.provouchers.condition.ConditionResult;
 import so.alaz.provouchers.condition.Conditions;
 import so.alaz.provouchers.config.LiveSettings;
+import so.alaz.provouchers.config.RedeemLimits;
 import so.alaz.provouchers.cooldown.CooldownService;
 import so.alaz.provouchers.cooldown.CooldownTiers;
 import so.alaz.provouchers.gui.ConfirmGui;
@@ -91,11 +93,19 @@ import java.util.function.Supplier;
  * voucher, and each {@code /voucher redeem} the player sent, is charged before any other check,
  * and a refused one does nothing else. The Confirm button of a two-step menu re-enters past that
  * charge. Players with {@code provouchers.bypass.rate-limit} are not limited.
+ *
+ * <p>The limiter also counts the unknown codes each player sends with {@code /voucher redeem}.
+ * While a player is out of them, every code they send is refused with the time left before any
+ * other check, the rate limit included, so it is never looked up. Only a code that matches no
+ * loaded code counts. Players with {@code provouchers.bypass.code-guessing} are not counted.
  */
 public final class RedeemHandler {
 
     /** Exempts a player from the redeem rate limit. */
     private static final String BYPASS_RATE_LIMIT = "provouchers.bypass.rate-limit";
+
+    /** Exempts a player from the unknown-code limit of {@code /voucher redeem}. */
+    private static final String BYPASS_CODE_GUESSING = "provouchers.bypass.code-guessing";
 
     /**
      * How long an unreleased in-flight redeem blocks its voucher. Must exceed the slowest verification,
@@ -131,7 +141,10 @@ public final class RedeemHandler {
     /** The config.yml settings read on every use, so a reload or a ComfiConf save applies them at once. */
     private final Supplier<LiveSettings> settings;
     private final ConfirmationTracker confirmations;
-    /** How fast each player starts redeems, by right-click or by their own {@code /voucher redeem}. */
+    /**
+     * How fast each player starts redeems, by right-click or by their own {@code /voucher redeem}, and how many
+     * unknown codes they try.
+     */
     private final RedeemLimiter limiter = new RedeemLimiter();
     /** One item redeem at a time per player and voucher, held from the click until it settles. */
     private final InFlightGuard inFlight = new InFlightGuard(IN_FLIGHT_LIFETIME_SECONDS);
@@ -197,7 +210,10 @@ public final class RedeemHandler {
         redeemHeldVoucher(player, hand, sneaking, false);
     }
 
-    /** Drops the rate-limit state of players whose budget is full again. Safe to call from any thread. */
+    /**
+     * Drops the rate-limit and unknown-code state of players whose budgets are full again. Safe to call from any
+     * thread.
+     */
     public void purgeLimits() {
         limiter.purge();
     }
@@ -800,13 +816,22 @@ public final class RedeemHandler {
      * Attempts to redeem a typeable code by its literal input and optional argument.
      *
      * @param selfSent whether the player sent the command, outside a {@code player-command:} reward line; only such
-     *     an attempt is charged to the rate limit, and one it refuses only answers {@code redeem.too-fast}
+     *     an attempt is charged to the rate limit and to the unknown-code limit. One the unknown-code limit holds
+     *     only answers {@code code.too-many-unknown}, and one the rate limit refuses only answers
+     *     {@code redeem.too-fast}.
      */
     public void redeemCode(Player player, String input, @Nullable String argument, boolean selfSent) {
+        RedeemLimits limits = settings.get().limits();
+        boolean guessBypass = !selfSent || player.hasPermission(BYPASS_CODE_GUESSING);
         if (selfSent) {
-            RedeemLimiter.Gate gate = limiter.beforeCode(player.getUniqueId(), settings.get().limits(),
-                player.hasPermission(BYPASS_RATE_LIMIT));
-            if (gate == RedeemLimiter.Gate.TOO_FAST) {
+            RedeemLimiter.CodeCheck check = limiter.beforeCode(player.getUniqueId(), limits,
+                player.hasPermission(BYPASS_RATE_LIMIT), guessBypass);
+            if (check.gate() == RedeemLimiter.Gate.WAIT) {
+                send(player, messages.get(player, "code.too-many-unknown",
+                    "time", Durations.countdown(check.timeLeft())));
+                return;
+            }
+            if (check.gate() == RedeemLimiter.Gate.TOO_FAST) {
                 counters.recordRateLimited();
                 send(player, messages.get(player, "redeem.too-fast"));
                 return;
@@ -815,6 +840,9 @@ public final class RedeemHandler {
         VoucherCode code = registry.findCode(input);
         if (code == null) {
             send(player, messages.get(player, "code.unknown"));
+            if (!guessBypass) {
+                recordUnknownCode(player, limits);
+            }
             return;
         }
         if (!code.enabled()) {
@@ -885,6 +913,31 @@ public final class RedeemHandler {
                 verifications.exit();
             }
         });
+    }
+
+    /**
+     * Charges an unknown code to the player's unknown-code budget. When that leaves a wait, the player is told the
+     * time left; when it is the first code in its run to empty the budget, it is also counted, logged once and,
+     * while {@code redeem.code-guessing.notify-staff} is on, sent to staff. The typed code is never logged.
+     */
+    private void recordUnknownCode(Player player, RedeemLimits limits) {
+        RedeemLimiter.UnknownCode recorded = limiter.unknownCode(player.getUniqueId(), limits);
+        if (!recorded.timeLeft().isPositive()) {
+            return;
+        }
+        String time = Durations.countdown(recorded.timeLeft());
+        send(player, messages.get(player, "code.too-many-unknown", "time", time));
+        if (!recorded.limitReached()) {
+            return;
+        }
+        counters.recordCodeLimitReached();
+        String per = Durations.countdown(limits.per());
+        logger.info("{} reached the limit of {} unknown codes per {} on /voucher redeem and must wait {}.",
+            player.getName(), limits.unknownCodes(), per, time);
+        if (limits.notifyStaff()) {
+            alertStaff("staff.code-guessing", "player", player.getName(), "count", limits.unknownCodes(),
+                "per", per, "time", time);
+        }
     }
 
     /**
@@ -1051,10 +1104,16 @@ public final class RedeemHandler {
         send(player, messages.get(player, "redeem.opened", "count", count, "voucher", voucher.id()));
     }
 
+    /** Sends a duplicate alert to staff, as {@link #alertStaff} does, while {@code anti-dupe.notify.enabled} is on. */
     private void notifyStaff(String key, Object... placeholders) {
         if (!settings.get().notifyEnabled()) {
             return;
         }
+        alertStaff(key, placeholders);
+    }
+
+    /** Sends the message {@code key} to every online player with {@code provouchers.notify}. */
+    private void alertStaff(String key, Object... placeholders) {
         for (Player online : Bukkit.getOnlinePlayers()) {
             if (online.hasPermission("provouchers.notify")) {
                 online.sendMessage(text.render(messages.get(online, key, placeholders), online));

@@ -88,6 +88,22 @@ redeem:
     enabled: true
     burst: 10          # 1 to 100
     per-second: 10     # 1 to 100
+  # Guessing codes: a player can try "unknown-codes" unknown codes with /voucher redeem
+  # in a row, then one more each time "per" divided by "unknown-codes" passes (every 2m
+  # with these values). While a player waits, /voucher redeem refuses every code, even a
+  # real one, with code.too-many-unknown and the time left. Only unknown codes count; a
+  # disabled, expired, used-up or otherwise refused code does not. "per" is a number
+  # followed by s, m, h or d, at most 1d. Kept in memory on this server and cleared by a
+  # restart. Players with provouchers.bypass.code-guessing (ops by default) are not
+  # counted, and neither are commands run for a player by the console, a command block or
+  # another player, or by a player-command: line of a voucher's or code's rewards.
+  code-guessing:
+    enabled: true
+    unknown-codes: 5   # 1 to 50
+    per: 10m
+    # Tell players with provouchers.notify when a player reaches the limit. The message
+    # is staff.code-guessing in the language file.
+    notify-staff: true
 
 # Vouchers given automatically to a player joining for the first time: one copy
 # of each voucher id, and one of each bundle written as @ and its id.

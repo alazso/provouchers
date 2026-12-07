@@ -22,7 +22,7 @@ import java.util.function.Consumer;
  * @param blockEntityUse keep a held voucher from acting on a mob, armor stand or other entity
  * @param stashTitle title of the Stash menu, as MiniMessage
  * @param stashRows height of the Stash menu
- * @param limits how fast one player can start redeems
+ * @param limits how fast one player can start redeems, and how many unknown codes they can try
  */
 public record LiveSettings(
     boolean removeOnDiscovery,

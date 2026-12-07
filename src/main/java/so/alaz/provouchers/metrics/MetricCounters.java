@@ -30,6 +30,7 @@ public final class MetricCounters {
     private final LongAdder codesGenerated = new LongAdder();
     private final LongAdder bundleGives = new LongAdder();
     private final LongAdder rateLimited = new LongAdder();
+    private final LongAdder codeLimitsReached = new LongAdder();
     private final Map<RewardType, LongAdder> rewardsGranted = new EnumMap<>(RewardType.class);
     private final LongAdder placeholderRequests = new LongAdder();
     private final Set<String> placeholdersRequested = ConcurrentHashMap.newKeySet();
@@ -94,6 +95,11 @@ public final class MetricCounters {
         rateLimited.increment();
     }
 
+    /** Records a player reaching the unknown-code limit of {@code /voucher redeem}, once per run of unknown codes. */
+    public void recordCodeLimitReached() {
+        codeLimitsReached.increment();
+    }
+
     /** Records a request for one of ProVouchers' own placeholders, by its name or prefix. */
     public void recordPlaceholderRequest(String name) {
         placeholderRequests.increment();
@@ -147,6 +153,10 @@ public final class MetricCounters {
 
     public long rateLimited() {
         return rateLimited.sum();
+    }
+
+    public long codeLimitsReached() {
+        return codeLimitsReached.sum();
     }
 
     public long placeholderRequests() {

@@ -74,6 +74,10 @@ class ConfigYmlMappingTest {
             "redeem.rate-limit.enabled",
             "redeem.rate-limit.burst",
             "redeem.rate-limit.per-second",
+            "redeem.code-guessing.enabled",
+            "redeem.code-guessing.unknown-codes",
+            "redeem.code-guessing.per",
+            "redeem.code-guessing.notify-staff",
             "stash.title",
             "stash.rows",
             "stash.overflow");
@@ -117,6 +121,29 @@ class ConfigYmlMappingTest {
             .with("redeem.rate-limit.burst", 0L)
             .with("redeem.rate-limit.per-second", 101L)))
             .containsExactly("redeem.rate-limit.burst: out of range", "redeem.rate-limit.per-second: out of range");
+    }
+
+    @Test
+    void allowsTheUnknownCodeValuesThePluginReads() throws Exception {
+        ConfigValues values = MAPPER.read(Yaml.parse(shippedConfig(), "config.yml"));
+        assertThat(values.get("redeem.code-guessing.enabled")).isEqualTo(true);
+        assertThat(values.getLong("redeem.code-guessing.unknown-codes"))
+            .isEqualTo(RedeemLimits.DEFAULTS.unknownCodes());
+        assertThat(RedeemLimits.parsePer(values.getString("redeem.code-guessing.per")))
+            .isEqualTo(RedeemLimits.DEFAULTS.per());
+        assertThat(values.get("redeem.code-guessing.notify-staff")).isEqualTo(true);
+
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values
+            .with("redeem.code-guessing.unknown-codes", (long) RedeemLimits.MIN_UNKNOWN_CODES)
+            .with("redeem.code-guessing.per", "1D"))).isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values
+            .with("redeem.code-guessing.unknown-codes", (long) RedeemLimits.MAX_UNKNOWN_CODES)
+            .with("redeem.code-guessing.per", "999999999s"))).isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values
+            .with("redeem.code-guessing.unknown-codes", 51L)
+            .with("redeem.code-guessing.per", "0s")))
+            .containsExactly("redeem.code-guessing.unknown-codes: out of range",
+                "redeem.code-guessing.per: does not match the pattern");
     }
 
     @Test
