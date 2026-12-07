@@ -50,6 +50,8 @@ All notable changes to ProVouchers are documented here. This project follows
   runs, until the menu refreshes. Every click used to start a claim, so a second click on a
   card answered that the reward was no longer available, and repeated Claim all clicks ran
   side by side.
+- Clicks and drags in ProVouchers menus stay cancelled when another plugin un-cancels
+  them.
 
 ## [1.7.0] - 2026-12-06
 
