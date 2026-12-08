@@ -5,6 +5,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.config.LiveSettings;
 import so.alaz.provouchers.locale.Messages;
 import so.alaz.provouchers.platform.ItemBuilder;
@@ -29,7 +30,8 @@ import java.util.concurrent.CompletableFuture;
  * last one closes the menu. Cards are built and the menu is opened on the viewer's thread.
  *
  * <p>A claim marks its menu {@linkplain GuiSession#busy() busy}, so the menu ignores further card and claim-all
- * clicks until the refresh opens a new one; page turns keep the mark, and navigation and close still act.
+ * clicks until the refresh opens a new one; page turns keep the mark, and navigation and close still act. The
+ * refresh after a claim changes nothing once the viewer has closed that menu or opened another inventory.
  */
 public final class StashGui {
 
@@ -62,19 +64,22 @@ public final class StashGui {
 
     /** Opens the viewer's Stash on its first page. */
     public void open(Player viewer) {
-        refresh(viewer, false, 0);
+        refresh(viewer, null, 0);
     }
 
     /**
-     * Loads the viewer's cards and rebuilds the menu at {@code page}. With {@code closeIfEmpty}, an empty
-     * Stash also closes the open menu.
+     * Loads the viewer's cards and opens the menu at {@code page}. After a claim from {@code origin}, the new menu
+     * replaces {@code origin} and an empty Stash closes it, only while {@code origin} is still open.
      */
-    private void refresh(Player viewer, boolean closeIfEmpty, int page) {
+    private void refresh(Player viewer, @Nullable GuiSession origin, int page) {
         stashService.cards(viewer.getUniqueId(),
-            cards -> scheduler.entity(viewer, () -> build(viewer, cards, closeIfEmpty, page)));
+            cards -> scheduler.entity(viewer, () -> build(viewer, cards, origin, page)));
     }
 
-    private void build(Player viewer, List<StashCard> cards, boolean closeIfEmpty, int page) {
+    private void build(Player viewer, List<StashCard> cards, @Nullable GuiSession origin, int page) {
+        if (origin != null && !guiManager.isOpen(origin)) {
+            return;
+        }
         List<StashCard> shown = new ArrayList<>();
         List<CompletableFuture<ItemStack>> icons = new ArrayList<>();
         for (StashCard card : cards) {
@@ -86,7 +91,7 @@ public final class StashGui {
             icons.add(factory.buildDisplay(voucher, viewer));
         }
         if (shown.isEmpty()) {
-            if (closeIfEmpty) {
+            if (origin != null) {
                 viewer.closeInventory();
             }
             text.send(viewer, messages.get(viewer, "stash.empty"));
@@ -96,6 +101,9 @@ public final class StashGui {
         // completed a skull icon's future.
         CompletableFuture.allOf(icons.toArray(CompletableFuture[]::new)).thenRun(() ->
             scheduler.entity(viewer, () -> {
+                if (origin != null && !guiManager.isOpen(origin)) {
+                    return;
+                }
                 List<Button> buttons = new ArrayList<>(shown.size());
                 for (int i = 0; i < shown.size(); i++) {
                     buttons.add(card(viewer, shown.get(i), icons.get(i).join()));
@@ -142,7 +150,7 @@ public final class StashGui {
             }
             session.busy(true);
             int page = session.page();
-            stashService.claim(click.getPlayer(), card, () -> refresh(click.getPlayer(), true, page));
+            stashService.claim(click.getPlayer(), card, () -> refresh(click.getPlayer(), session, page));
             return GuiAction.none();
         });
     }
@@ -158,7 +166,7 @@ public final class StashGui {
             }
             session.busy(true);
             int page = session.page();
-            stashService.claimAll(click.getPlayer(), cards, () -> refresh(click.getPlayer(), true, page));
+            stashService.claimAll(click.getPlayer(), cards, () -> refresh(click.getPlayer(), session, page));
             return GuiAction.none();
         });
     }

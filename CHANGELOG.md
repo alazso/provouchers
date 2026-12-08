@@ -6,6 +6,11 @@ All notable changes to ProVouchers are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+- A Stash claim no longer closes or replaces an inventory the player opened while it ran,
+  such as a chest, and no longer reopens a Stash the player closed. The Stash refreshes after
+  a claim only while the menu the claim started from is still open.
+
 ## [1.8.0] - 2026-12-07
 
 ### Added

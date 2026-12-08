@@ -45,6 +45,15 @@ public final class GuiManager {
         player.openInventory(inventory);
     }
 
+    /**
+     * Whether {@code session}'s menu is the inventory its viewer has open, so a later step started from it may
+     * still change it. Call it on the viewer's thread.
+     */
+    public boolean isOpen(GuiSession session) {
+        Inventory inventory = session.inventory;
+        return inventory != null && session.viewer().getOpenInventory().getTopInventory() == inventory;
+    }
+
     public void closeAll() {
         List.copyOf(sessions.values()).forEach(session -> session.viewer().closeInventory());
     }
