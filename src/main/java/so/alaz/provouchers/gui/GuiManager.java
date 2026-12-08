@@ -50,8 +50,8 @@ public final class GuiManager {
      * still change it. Call it on the viewer's thread.
      */
     public boolean isOpen(GuiSession session) {
-        Inventory inventory = session.inventory;
-        return inventory != null && session.viewer().getOpenInventory().getTopInventory() == inventory;
+        return session.viewer().getOpenInventory().getTopInventory().getHolder() instanceof GuiHolder holder
+            && holder.session == session;
     }
 
     public void closeAll() {
