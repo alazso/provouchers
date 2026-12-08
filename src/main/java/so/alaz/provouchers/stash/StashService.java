@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
@@ -144,7 +145,7 @@ public final class StashService {
      * first, off-thread, so the voucher's conditions and the pre-redeem event run only when this call
      * removed at least one row, and only those rows are granted, on the player's thread. A row queued
      * after the card was built is not touched. Once shutdown settlement begins, a claim removes no rows.
-     * {@code onDone} runs on the player's thread.
+     * {@code onDone} runs on the player's thread, after a refused card's rows are back in storage.
      */
     public void claim(Player player, StashCard card, Runnable onDone) {
         Voucher voucher = registry.getVoucher(card.voucherId()).orElse(null);
@@ -180,10 +181,11 @@ public final class StashService {
                         if (!pending.start()) {
                             return;   // the shutdown settlement restores these rows
                         }
-                        if (grantOrRestore(player, voucher, taken)) {
+                        Settled settled = grantOrRestore(player, voucher, taken);
+                        if (settled.granted()) {
                             text.send(player, messages.get(player, "stash.claimed", "voucher", voucher.id()));
                         }
-                        onDone.run();
+                        afterRestore(player, settled.restored(), onDone);
                     },
                     () -> {
                         if (pending.start()) {
@@ -196,30 +198,47 @@ public final class StashService {
         });
     }
 
+    /** Whether a taken card was granted, and a future that completes once its rows are back if it was restored. */
+    private record Settled(boolean granted, CompletableFuture<Void> restored) {
+
+        static Settled granted(boolean granted) {
+            return new Settled(granted, CompletableFuture.completedFuture(null));
+        }
+    }
+
     /**
      * On the player's thread, grants a taken card when its voucher can be claimed now, otherwise restores
-     * its rows, and returns whether it granted. A failure before granting starts restores the rows too.
-     * Once granting starts the rows count as consumed: a failure part-way through is logged, not restored,
-     * so no reward is granted twice.
+     * its rows. A failure before granting starts restores the rows too. Once granting starts the rows count
+     * as consumed: a failure part-way through is logged, not restored, so no reward is granted twice.
      */
-    private boolean grantOrRestore(Player player, Voucher voucher, StashCard taken) {
+    private Settled grantOrRestore(Player player, Voucher voucher, StashCard taken) {
         boolean granting = false;
         try {
             if (!redeemHandler.canClaim(player, voucher)) {
-                restore(taken);
-                return false;
+                return new Settled(false, restore(taken));
             }
             granting = true;
             redeemHandler.grantClaim(player, voucher, taken.amount(), taken.arg());
-            return true;
+            return Settled.granted(true);
         } catch (RuntimeException ex) {
-            if (!granting) {
-                restore(taken);
-            }
+            Settled settled = granting ? Settled.granted(true) : new Settled(false, restore(taken));
             logger.log(Level.WARNING, "Failed to claim " + taken.amount() + "x '" + voucher.id() + "' from the "
                 + "stash of " + player.getName() + (granting ? "; the rewards may be partly granted" : ""), ex);
-            return granting;
+            return settled;
         }
+    }
+
+    /**
+     * Runs {@code next} on the player's thread once {@code restored} completes: at once when it already has, else
+     * through the player's scheduler, which drops {@code next} if the player has left. A card read after
+     * {@code next} starts then includes the restored rows.
+     */
+    private void afterRestore(Player player, CompletableFuture<Void> restored, Runnable next) {
+        if (restored.isDone()) {
+            next.run();
+            return;
+        }
+        restored.whenComplete((ignored, error) -> scheduler.entity(player, next));
     }
 
     /**
@@ -247,19 +266,26 @@ public final class StashService {
     /**
      * Re-inserts removed rows exactly as they were read; the primary key makes a second restore of a row a
      * no-op. Runs on the async scheduler, or on the calling thread while the plugin disables, so it is safe
-     * from any thread, including a retired callback running off the region thread.
+     * from any thread, including a retired callback running off the region thread. The returned future
+     * completes once every row was written or failed.
      */
-    private void restore(StashCard taken) {
+    private CompletableFuture<Void> restore(StashCard taken) {
+        CompletableFuture<Void> restored = new CompletableFuture<>();
         scheduler.asyncOrRun(() -> {
-            for (StashEntry entry : taken.entries()) {
-                try {
-                    storage.restoreStash(entry);
-                } catch (SQLException | RuntimeException ex) {
-                    logger.log(Level.WARNING, "Failed to restore stash entry " + entry.id() + " ("
-                        + entry.amount() + "x '" + entry.voucherId() + "' for " + entry.player() + ")", ex);
+            try {
+                for (StashEntry entry : taken.entries()) {
+                    try {
+                        storage.restoreStash(entry);
+                    } catch (SQLException | RuntimeException ex) {
+                        logger.log(Level.WARNING, "Failed to restore stash entry " + entry.id() + " ("
+                            + entry.amount() + "x '" + entry.voucherId() + "' for " + entry.player() + ")", ex);
+                    }
                 }
+            } finally {
+                restored.complete(null);
             }
         });
+        return restored;
     }
 
     /** Deletes the rows of a card whose voucher is not loaded, stopping at the first storage failure. */
@@ -321,10 +347,15 @@ public final class StashService {
                         if (pending != null && !pending.start()) {
                             return;   // the shutdown settlement restores these rows
                         }
-                        if (taken != null && grantOrRestore(player, claimingVoucher, taken)) {
-                            granted[0]++;
+                        CompletableFuture<Void> restored = CompletableFuture.completedFuture(null);
+                        if (taken != null) {
+                            Settled settled = grantOrRestore(player, claimingVoucher, taken);
+                            if (settled.granted()) {
+                                granted[0]++;
+                            }
+                            restored = settled.restored();
                         }
-                        claimAllStep(player, queue, granted, onDone);
+                        afterRestore(player, restored, () -> claimAllStep(player, queue, granted, onDone));
                     },
                     () -> {
                         // The player left, or the plugin is disabling: restore the rows this step removed, if any.

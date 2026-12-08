@@ -8,8 +8,13 @@ All notable changes to ProVouchers are documented here. This project follows
 
 ### Fixed
 - A Stash claim no longer closes or replaces an inventory the player opened while it ran,
-  such as a chest, and no longer reopens a Stash the player closed. The Stash refreshes after
-  a claim only while the menu the claim started from is still open.
+  such as a chest, and no longer reopens a Stash the player closed. The Stash refreshes
+  after a claim only while the menu the claim started from is still open.
+- The Stash menu refreshed after a claim shows the page the player is on. Turning pages
+  while the claim ran used to send the player back to the page the claim started from.
+- A Stash card whose claim is refused, for example by a condition, stays in the refreshed
+  menu on MySQL, MariaDB and PostgreSQL. It could be missing until the Stash was opened
+  again. Claim all goes on to the next card once a refused card is back in the Stash.
 
 ## [1.8.0] - 2026-12-07
 

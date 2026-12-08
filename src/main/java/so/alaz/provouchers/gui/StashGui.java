@@ -64,19 +64,20 @@ public final class StashGui {
 
     /** Opens the viewer's Stash on its first page. */
     public void open(Player viewer) {
-        refresh(viewer, null, 0);
+        refresh(viewer, null);
     }
 
     /**
-     * Loads the viewer's cards and opens the menu at {@code page}. After a claim from {@code origin}, the new menu
-     * replaces {@code origin} and an empty Stash closes it, only while {@code origin} is still open.
+     * Loads the viewer's cards and opens the menu, on its first page, or after a claim from {@code origin} on the
+     * page {@code origin} shows then. After a claim the new menu replaces {@code origin} and an empty Stash closes
+     * it, only while {@code origin} is still open.
      */
-    private void refresh(Player viewer, @Nullable GuiSession origin, int page) {
+    private void refresh(Player viewer, @Nullable GuiSession origin) {
         stashService.cards(viewer.getUniqueId(),
-            cards -> scheduler.entity(viewer, () -> build(viewer, cards, origin, page)));
+            cards -> scheduler.entity(viewer, () -> build(viewer, cards, origin)));
     }
 
-    private void build(Player viewer, List<StashCard> cards, @Nullable GuiSession origin, int page) {
+    private void build(Player viewer, List<StashCard> cards, @Nullable GuiSession origin) {
         if (origin != null && !guiManager.isOpen(origin)) {
             return;
         }
@@ -120,7 +121,7 @@ public final class StashGui {
                     .fixed(menuRow + 5, closeButton(viewer))
                     .filler(pane)
                     .build();
-                guiManager.open(gui, viewer, page);
+                guiManager.open(gui, viewer, origin != null ? origin.page() : 0);
             }));
     }
 
@@ -149,8 +150,7 @@ public final class StashGui {
                 return GuiAction.none();
             }
             session.busy(true);
-            int page = session.page();
-            stashService.claim(click.getPlayer(), card, () -> refresh(click.getPlayer(), session, page));
+            stashService.claim(click.getPlayer(), card, () -> refresh(click.getPlayer(), session));
             return GuiAction.none();
         });
     }
@@ -165,8 +165,7 @@ public final class StashGui {
                 return GuiAction.none();
             }
             session.busy(true);
-            int page = session.page();
-            stashService.claimAll(click.getPlayer(), cards, () -> refresh(click.getPlayer(), session, page));
+            stashService.claimAll(click.getPlayer(), cards, () -> refresh(click.getPlayer(), session));
             return GuiAction.none();
         });
     }
