@@ -1,6 +1,7 @@
 package so.alaz.provouchers;
 
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Material;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -213,7 +214,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         ItemResolver itemResolver = new ItemResolver(hooks);
         ConditionRegistry conditionRegistry = new ConditionRegistry(text, hooks);
         ConfigManager configManager = new ConfigManager(getDataFolder(), registry, conditionRegistry, itemResolver,
-            PotionEffects::isKnown);
+            PotionEffects::isKnown, Material::isItem);
         reportErrors(configManager.reload());
 
         Scheduler scheduler = new Scheduler(this);
@@ -230,7 +231,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             getComponentLogger(), discordWebhook, stamp, registry, giveService, bundleService);
         PreviewGui previewGui = new PreviewGui(registry, factory, giveService,
             new VoucherAdminMenu(text), guiManager, scheduler,
-            text);
+            text, getComponentLogger());
         RewardPreviewGui rewardPreviewGui = new RewardPreviewGui(factory, guiManager, scheduler, text);
 
         CooldownService cooldowns = new CooldownService(
@@ -250,7 +251,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             counters,
             getComponentLogger(),
             loadCooldownTiers(),
-            new ConfirmGui(factory, guiManager, scheduler, text),
+            new ConfirmGui(factory, guiManager, scheduler, text, messages),
             liveSettings::get
         );
         scheduler.repeatingAsync(redeemHandler::purgeLimits, Duration.ofMinutes(1), Duration.ofMinutes(1));
@@ -261,7 +262,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         boolean stashEnabled = getConfig().getBoolean("stash.enabled", true);
         if (stashEnabled) {
             StashGui stashGui = new StashGui(stashService, registry, factory, guiManager, scheduler, text,
-                messages, liveSettings::get);
+                messages, liveSettings::get, getComponentLogger());
             new StashCommand(stashGui, text, messages)
                 .register(this, getConfig().getStringList("stash.command-aliases"));
             if (getConfig().getBoolean("stash.notify-on-join", true)) {

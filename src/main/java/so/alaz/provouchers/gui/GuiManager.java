@@ -30,7 +30,10 @@ public final class GuiManager {
         open(gui, player, 0);
     }
 
-    /** Opens {@code gui} for {@code player} at {@code page} (the menu clamps it when rendering). */
+    /**
+     * Opens {@code gui} for {@code player} at {@code page} (the menu clamps it when rendering). The menu is
+     * tracked only when it opened; one whose opening another plugin cancelled is dropped.
+     */
     public void open(Gui gui, Player player, int page) {
         GuiSession session = new GuiSession(player, gui, this);
         session.setPage(page);
@@ -38,11 +41,17 @@ public final class GuiManager {
         holder.session = session;
         Inventory inventory = Bukkit.createInventory(holder, clampRows(gui.rows()) * 9, gui.title());
         holder.backing = inventory;
-        session.inventory = inventory;
+        show(session, inventory);
+    }
 
+    /** Renders {@code session} into {@code inventory}, opens it for the viewer, and tracks it if it opened. */
+    void show(GuiSession session, Inventory inventory) {
+        session.inventory = inventory;
         render(session);
-        sessions.put(player.getUniqueId(), session);
-        player.openInventory(inventory);
+        session.viewer().openInventory(inventory);
+        if (isOpen(session)) {
+            sessions.put(session.viewer().getUniqueId(), session);
+        }
     }
 
     /**
@@ -50,7 +59,7 @@ public final class GuiManager {
      * still change it. Call it on the viewer's thread.
      */
     public boolean isOpen(GuiSession session) {
-        return session.viewer().getOpenInventory().getTopInventory().getHolder() instanceof GuiHolder holder
+        return session.viewer().getOpenInventory().getTopInventory().getHolder(false) instanceof GuiHolder holder
             && holder.session == session;
     }
 

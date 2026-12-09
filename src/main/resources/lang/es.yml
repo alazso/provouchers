@@ -125,6 +125,12 @@ redeem:
   opened: "<green>Abierto {count}x {voucher}."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Haz clic de nuevo en {seconds}s para confirmar el canje de <gold>{voucher}</gold>."   # {seconds} {voucher}
   too-fast: "<red>Estás canjeando vales demasiado rápido. Espera un momento."   # rate limit: action bar on a click, chat on /voucher redeem
+  confirm-menu:   # the menu of redeem.confirm-style: gui
+    title: "<gradient:#FFD700:#FF8A00>Confirmar: {voucher}</gradient>"   # {voucher}
+    redeem: "<green><b>Canjear</b>"
+    redeem-lore: "<gray>Canjear este vale ahora."
+    cancel: "<red><b>Cancelar</b>"
+    cancel-lore: "<gray>Conservar el vale sin canjearlo."
 
 # ---- Canjear un código -----------------------------------------------------------
 code:
@@ -152,6 +158,8 @@ stash:
   notify: "{prefix}<gold>Tienes <yellow>{count}</yellow> recompensa(s) esperando en tu Stash. <gray>Ábrelo con <yellow>/stash</yellow>."  # {count}
   claim-all: "<green>Reclamar todo"
   close: "<red>Cerrar"
+  previous: "<yellow>Anterior"
+  next: "<yellow>Siguiente"
   claimed-all: "<green>Se reclamaron <yellow>{count}</yellow> recompensa(s)."  # {count}
   lore:
     amount: "<gray>Cantidad: <yellow>{amount}"  # {amount}

@@ -125,6 +125,12 @@ redeem:
   opened: "<green>Åbnede {count}x {voucher}."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Klik igen inden for {seconds}s for at bekræfte indløsningen af <gold>{voucher}</gold>."   # {seconds} {voucher}
   too-fast: "<red>Du indløser vouchers for hurtigt. Vent et øjeblik."   # rate limit: action bar on a click, chat on /voucher redeem
+  confirm-menu:   # the menu of redeem.confirm-style: gui
+    title: "<gradient:#FFD700:#FF8A00>Bekræft: {voucher}</gradient>"   # {voucher}
+    redeem: "<green><b>Indløs</b>"
+    redeem-lore: "<gray>Indløs denne voucher nu."
+    cancel: "<red><b>Annuller</b>"
+    cancel-lore: "<gray>Behold voucheren uden at indløse den."
 
 # ---- Indløsning af en kode ---------------------------------------------------------
 code:
@@ -152,6 +158,8 @@ stash:
   notify: "{prefix}<gold>Du har <yellow>{count}</yellow> belønning(er) i dit Stash. <gray>Åbn det med <yellow>/stash</yellow>."  # {count}
   claim-all: "<green>Indløs alt"
   close: "<red>Luk"
+  previous: "<yellow>Forrige"
+  next: "<yellow>Næste"
   claimed-all: "<green>Indløste <yellow>{count}</yellow> belønning(er)."  # {count}
   lore:
     amount: "<gray>Antal: <yellow>{amount}"  # {amount}

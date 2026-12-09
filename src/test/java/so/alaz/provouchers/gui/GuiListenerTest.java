@@ -1,10 +1,12 @@
 package so.alaz.provouchers.gui;
 
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
@@ -18,10 +20,14 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The cancelling of clicks and drags in menu views by {@link GuiListener}, at both of its priorities. */
+/**
+ * The cancelling of clicks and drags in menu views by {@link GuiListener}, at both of its priorities. Every
+ * inventory here fails a holder lookup that would take a block snapshot.
+ */
 class GuiListenerTest {
 
     /** Slots 0 to 26 of a view are its top inventory and 27 to 62 the player's own inventory below it. */
@@ -84,6 +90,20 @@ class GuiListenerTest {
     }
 
     @Test
+    void closingAMenuReadsItsHolderWithoutASnapshot() {
+        Player player = proxy(Player.class, (method, args) -> switch (method) {
+            case "getUniqueId" -> UUID.randomUUID();
+            default -> throw new UnsupportedOperationException(method);
+        });
+        GuiHolder holder = new GuiHolder();
+        holder.session = new GuiSession(player, PaginatedGui.builder(1).content(List.of()).build(),
+            new GuiManager(null));
+
+        listener.onClose(new InventoryCloseEvent(view(inventory(holder, TOP_SIZE))));
+        listener.onClose(new InventoryCloseEvent(chest));
+    }
+
+    @Test
     void theRepeatedCancelsListenAtHighest() throws NoSuchMethodException {
         assertThat(priority("onClick", InventoryClickEvent.class)).isEqualTo(EventPriority.NORMAL);
         assertThat(priority("onDrag", InventoryDragEvent.class)).isEqualTo(EventPriority.NORMAL);
@@ -120,7 +140,12 @@ class GuiListenerTest {
 
     private static Inventory inventory(@Nullable InventoryHolder holder, int size) {
         return proxy(Inventory.class, (method, args) -> switch (method) {
-            case "getHolder" -> holder;
+            case "getHolder" -> {
+                if (args.length != 1 || (boolean) args[0]) {
+                    throw new AssertionError("the holder was read with a block snapshot");
+                }
+                yield holder;
+            }
             case "getSize" -> size;
             default -> throw new UnsupportedOperationException(method);
         });

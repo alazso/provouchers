@@ -2,6 +2,7 @@ package so.alaz.provouchers.gui;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -32,6 +33,9 @@ import java.util.concurrent.CompletableFuture;
  * <p>A claim marks its menu {@linkplain GuiSession#busy() busy}, so the menu ignores further card and claim-all
  * clicks until the refresh opens a new one; page turns keep the mark, and navigation and close still act. The
  * refresh after a claim changes nothing once the viewer has closed that menu or opened another inventory.
+ *
+ * <p>A card whose voucher icon cannot be built is logged and shows a {@linkplain MenuIcons#fallback fallback icon},
+ * and can still be claimed. Cards show their tooltip even for a voucher with {@code item.hide-tooltip}.
  */
 public final class StashGui {
 
@@ -44,11 +48,12 @@ public final class StashGui {
     private final Messages messages;
     /** Read when a menu opens, so a changed title or height applies without a restart. */
     private final Supplier<LiveSettings> settings;
+    private final ComponentLogger logger;
     private final ItemStack pane;
 
     public StashGui(StashService stashService, VoucherRegistry registry, VoucherItemFactory factory,
                     GuiManager guiManager, Scheduler scheduler, Text text, Messages messages,
-                    Supplier<LiveSettings> settings) {
+                    Supplier<LiveSettings> settings, ComponentLogger logger) {
         this.stashService = stashService;
         this.registry = registry;
         this.factory = factory;
@@ -57,6 +62,7 @@ public final class StashGui {
         this.text = text;
         this.messages = messages;
         this.settings = settings;
+        this.logger = logger;
         this.pane = new ItemBuilder(Material.GRAY_STAINED_GLASS_PANE)
             .name(text.render(" ").decoration(TextDecoration.ITALIC, false))
             .build();
@@ -89,7 +95,9 @@ public final class StashGui {
                 continue;   // unloaded by a reload after the cards were read
             }
             shown.add(card);
-            icons.add(factory.buildDisplay(voucher, viewer));
+            icons.add(MenuIcons.orNull(() -> factory.buildDisplay(voucher, viewer), error -> logger.warn(
+                "Stash: the icon of voucher '{}' could not be built, so its card shows a fallback icon",
+                voucher.id(), error)));
         }
         if (shown.isEmpty()) {
             if (origin != null) {
@@ -107,7 +115,9 @@ public final class StashGui {
                 }
                 List<Button> buttons = new ArrayList<>(shown.size());
                 for (int i = 0; i < shown.size(); i++) {
-                    buttons.add(card(viewer, shown.get(i), icons.get(i).join()));
+                    StashCard card = shown.get(i);
+                    ItemStack icon = icons.get(i).join();
+                    buttons.add(card(viewer, card, icon != null ? icon : MenuIcons.fallback(card.voucherId())));
                 }
                 // At least three rows: content, the buffer row, and the menu bar.
                 int rows = Math.min(6, Math.max(3, settings.get().stashRows()));
@@ -116,7 +126,7 @@ public final class StashGui {
                     .title(settings.get().stashTitle())
                     .contentRows(rows - 2)
                     .content(buttons)
-                    .navigation(menuRow, menuRow + 8, navItem("<yellow>Previous"), navItem("<yellow>Next"))
+                    .navigation(menuRow, menuRow + 8, navItem(viewer, "stash.previous"), navItem(viewer, "stash.next"))
                     .fixed(menuRow + 3, claimAll(viewer, shown))
                     .fixed(menuRow + 5, closeButton(viewer))
                     .filler(pane)
@@ -132,6 +142,7 @@ public final class StashGui {
         // The stack count caps at 64; the lore shows the full amount.
         item.setAmount(Math.min(64, Math.max(1, amount)));
         item.editMeta(meta -> {
+            meta.setHideTooltip(false);
             List<Component> lore = meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
             lore.add(Component.empty());
             if (amount > 1) {
@@ -196,9 +207,9 @@ public final class StashGui {
         return text.render(miniMessage).decoration(TextDecoration.ITALIC, false);
     }
 
-    private ItemStack navItem(String name) {
+    private ItemStack navItem(Player viewer, String key) {
         return new ItemBuilder(Material.ARROW)
-            .name(text.render(name).decoration(TextDecoration.ITALIC, false))
+            .name(line(messages.get(viewer, key)))
             .build();
     }
 }

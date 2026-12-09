@@ -1,9 +1,11 @@
 package so.alaz.provouchers.gui;
 
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.give.VoucherGiveService;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherItemFactory;
@@ -20,7 +22,8 @@ import java.util.concurrent.CompletableFuture;
 /**
  * The staff voucher browser: a paginated chest of every loaded voucher. Right-clicking an
  * entry gives the viewer one; any other click opens its admin info menu. Opened by
- * {@code /voucher preview [id]}, which requires {@code provouchers.preview}.
+ * {@code /voucher preview [id]}, which requires {@code provouchers.preview}. A voucher whose
+ * icon cannot be built is logged and shows a {@linkplain MenuIcons#fallback fallback icon}.
  */
 public final class PreviewGui {
 
@@ -31,10 +34,11 @@ public final class PreviewGui {
     private final GuiManager guiManager;
     private final Scheduler scheduler;
     private final Text text;
+    private final ComponentLogger logger;
 
     public PreviewGui(VoucherRegistry registry, VoucherItemFactory factory, VoucherGiveService giveService,
                       VoucherAdminMenu adminMenu, GuiManager guiManager, Scheduler scheduler,
-                      Text text) {
+                      Text text, ComponentLogger logger) {
         this.registry = registry;
         this.factory = factory;
         this.giveService = giveService;
@@ -42,6 +46,7 @@ public final class PreviewGui {
         this.guiManager = guiManager;
         this.scheduler = scheduler;
         this.text = text;
+        this.logger = logger;
     }
 
     /** Waits for every icon, then opens the menu on the viewer's thread. */
@@ -53,25 +58,36 @@ public final class PreviewGui {
             return;
         }
         List<CompletableFuture<ItemStack>> icons =
-            vouchers.stream().map(voucher -> factory.buildDisplay(voucher, viewer)).toList();
-        CompletableFuture.allOf(icons.toArray(CompletableFuture[]::new)).thenRun(() -> {
-            List<Button> buttons = new ArrayList<>(vouchers.size());
-            for (int i = 0; i < vouchers.size(); i++) {
-                buttons.add(entry(vouchers.get(i), icons.get(i).join()));
-            }
-            PaginatedGui gui = PaginatedGui.builder(6)
-                .title("<gradient:#FFD700:#FF8A00>Vouchers</gradient>")
-                .content(buttons)
-                .navigation(45, 53, navItem("<yellow>Previous"), navItem("<yellow>Next"))
-                .build();
-            scheduler.entity(viewer, () -> guiManager.open(gui, viewer));
-        });
+            vouchers.stream().map(voucher -> icon(voucher, viewer)).toList();
+        CompletableFuture.allOf(icons.toArray(CompletableFuture[]::new)).thenRun(() ->
+            scheduler.entity(viewer, () -> {
+                List<Button> buttons = new ArrayList<>(vouchers.size());
+                for (int i = 0; i < vouchers.size(); i++) {
+                    buttons.add(entry(vouchers.get(i), orFallback(icons.get(i).join(), vouchers.get(i))));
+                }
+                PaginatedGui gui = PaginatedGui.builder(6)
+                    .title("<gradient:#FFD700:#FF8A00>Vouchers</gradient>")
+                    .content(buttons)
+                    .navigation(45, 53, navItem("<yellow>Previous"), navItem("<yellow>Next"))
+                    .build();
+                guiManager.open(gui, viewer);
+            }));
     }
 
     /** Opens one voucher's admin info menu once its icon is built. Back opens the full browser. */
     public void openVoucher(Player viewer, Voucher voucher) {
-        factory.buildDisplay(voucher, viewer).thenAccept(icon ->
-            scheduler.entity(viewer, () -> guiManager.open(infoMenu(voucher, icon), viewer)));
+        icon(voucher, viewer).thenAccept(icon -> scheduler.entity(viewer,
+            () -> guiManager.open(infoMenu(voucher, orFallback(icon, voucher)), viewer)));
+    }
+
+    /** The voucher's display icon, or {@code null} when it cannot be built, which is logged. */
+    private CompletableFuture<ItemStack> icon(Voucher voucher, Player viewer) {
+        return MenuIcons.orNull(() -> factory.buildDisplay(voucher, viewer), error -> logger.warn(
+            "Preview: the icon of voucher '{}' could not be built, so it shows a fallback icon", voucher.id(), error));
+    }
+
+    private static ItemStack orFallback(@Nullable ItemStack icon, Voucher voucher) {
+        return icon != null ? icon : MenuIcons.fallback(voucher.id());
     }
 
     private Button entry(Voucher voucher, ItemStack icon) {

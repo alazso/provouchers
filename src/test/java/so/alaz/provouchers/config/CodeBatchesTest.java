@@ -62,7 +62,7 @@ class CodeBatchesTest {
         registry = new VoucherRegistry();
         HookRegistry hooks = new HookRegistry();
         manager = new ConfigManager(data.toFile(), registry, new ConditionRegistry(new Text(), hooks),
-            new ItemResolver(hooks), effect -> true);
+            new ItemResolver(hooks), effect -> true, material -> true);
         batches = batches(new CodeGenerator(new SplittableRandom(7), CodeGenerator.ALPHABET));
     }
 

@@ -75,6 +75,22 @@ class BundledLanguagesTest {
         }
     }
 
+    @Test
+    void everyLanguageHasTheStashArrowsAndTheConfirmMenu() throws IOException {
+        List<Path> files = new ArrayList<>(translations());
+        files.add(LANG.resolve("en.yml"));
+        for (Path file : files) {
+            YamlConfiguration lang = load(file);
+            for (String key : List.of("stash.previous", "stash.next", "redeem.confirm-menu.redeem",
+                    "redeem.confirm-menu.redeem-lore", "redeem.confirm-menu.cancel",
+                    "redeem.confirm-menu.cancel-lore")) {
+                assertThat(lang.getString(key)).as(file.getFileName() + ": " + key).isNotBlank().doesNotContain("{");
+            }
+            assertThat(placeholders(lang.getString("redeem.confirm-menu.title"))).as(file.getFileName().toString())
+                .containsExactly("{voucher}");
+        }
+    }
+
     private static List<Path> translations() throws IOException {
         try (Stream<Path> listing = Files.list(LANG)) {
             return listing.filter(path -> path.getFileName().toString().endsWith(".yml"))

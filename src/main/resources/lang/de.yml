@@ -125,6 +125,12 @@ redeem:
   opened: "<green>{count}x {voucher} geöffnet."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Klicke innerhalb von {seconds}s erneut, um <gold>{voucher}</gold> einzulösen."   # {seconds} {voucher}
   too-fast: "<red>Du löst Gutscheine zu schnell ein. Warte einen Moment."   # rate limit: action bar on a click, chat on /voucher redeem
+  confirm-menu:   # the menu of redeem.confirm-style: gui
+    title: "<gradient:#FFD700:#FF8A00>Bestätigen: {voucher}</gradient>"   # {voucher}
+    redeem: "<green><b>Einlösen</b>"
+    redeem-lore: "<gray>Diesen Gutschein jetzt einlösen."
+    cancel: "<red><b>Abbrechen</b>"
+    cancel-lore: "<gray>Den Gutschein behalten, ohne ihn einzulösen."
 
 # ---- Einlösen eines Codes -----------------------------------------------------
 code:
@@ -152,6 +158,8 @@ stash:
   notify: "{prefix}<gold>Du hast <yellow>{count}</yellow> Belohnung(en) im Stash. <gray>Öffne ihn mit <yellow>/stash</yellow>."  # {count}
   claim-all: "<green>Alle einlösen"
   close: "<red>Schließen"
+  previous: "<yellow>Zurück"
+  next: "<yellow>Weiter"
   claimed-all: "<green><yellow>{count}</yellow> Belohnung(en) eingelöst."  # {count}
   lore:
     amount: "<gray>Anzahl: <yellow>{amount}"  # {amount}

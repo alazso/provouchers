@@ -121,7 +121,8 @@ final class ConfigYmlSchema {
                     .optional(),
                 ConfigField.integer("confirm-window-seconds").label("Confirmation window")
                     .description("How long the confirmation of a voucher with two-step-authentication: true "
-                        + "stays valid.")
+                        + "stays valid. In the menu style, Redeem works while the menu is open, and the "
+                        + "window counts from when the menu opens.")
                     .optional().min(1).unit("seconds"),
                 ConfigField.enumeration("confirm-style").label("Confirmation style")
                     .choice("chat", "Chat", "Click again after a chat prompt.")

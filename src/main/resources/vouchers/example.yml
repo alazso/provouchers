@@ -30,7 +30,7 @@ lore:
 
 # ---- Appearance: a material, or a custom / skull base -----------------------
 item:
-  material: PAPER                 # any Bukkit material
+  material: PAPER                 # any Bukkit item material
   glow: true                      # enchant glint, enchantment hidden
   # custom-model-data: 1001       # only visible with a matching resource pack
   # enchantments:                 # real enchantments (key: level); these glint on their own
