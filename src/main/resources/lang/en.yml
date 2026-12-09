@@ -67,6 +67,7 @@ command:
   fromhand:
     players-only: "{prefix}<red>Only players can capture a held item."
     empty-hand: "{prefix}<red>Hold the item you want to capture."
+    holds-voucher: "{prefix}<red>That item has a voucher inside. Take the vouchers out first; a voucher: reward gives vouchers."
     bad-id: "{prefix}<red><gold>{id}</gold> is not a valid file name (letters, numbers, - and _)."  # {id}
     exists: "{prefix}<red>A voucher named <gold>{id}</gold> already exists."     # {id}
     created: "{prefix}<green>Created and loaded <gold>{id}</gold> (<yellow>{file}</yellow>)."  # {id} {file}

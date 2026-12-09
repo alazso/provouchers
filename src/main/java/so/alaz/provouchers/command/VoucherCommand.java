@@ -699,7 +699,17 @@ public final class VoucherCommand {
             reply(source, messages.get(admin, "command.fromhand.empty-hand"));
             return;
         }
-        String serialized = fromhandGui.capture(held);
+        String serialized;
+        try {
+            if (fromhandGui.holdsVoucher(held)) {
+                reply(source, messages.get(admin, "command.fromhand.holds-voucher"));
+                return;
+            }
+            serialized = fromhandGui.capture(held);
+        } catch (RuntimeException ex) {
+            reply(source, messages.get(admin, "command.fromhand.failed"));
+            return;
+        }
         ItemStack preview = ItemBuilder.deserialize(serialized);
         if (preview == null) {
             reply(source, messages.get(admin, "command.fromhand.failed"));

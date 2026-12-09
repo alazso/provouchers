@@ -7,6 +7,7 @@ import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.platform.PdcKey;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -38,6 +39,11 @@ public final class VoucherStamp {
     /** A fresh, globally unique id for a single anti-dupe voucher item. */
     public static String newUid() {
         return UUID.randomUUID().toString();
+    }
+
+    /** The voucher id key and the anti-dupe id key as {@code namespace:key} text, as item data stores them. */
+    public List<String> markerKeys() {
+        return List.of(idKey.key().asString(), uidKey.key().asString());
     }
 
     /** Stamps the voucher id onto freshly created item meta. */

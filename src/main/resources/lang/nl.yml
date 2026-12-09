@@ -59,6 +59,7 @@ command:
   fromhand:
     players-only: "{prefix}<red>Alleen spelers kunnen een item vastleggen."
     empty-hand: "{prefix}<red>Houd het item vast dat je wilt vastleggen."
+    holds-voucher: "{prefix}<red>Dat item bevat een voucher. Haal de vouchers er eerst uit; een voucher:-beloning geeft vouchers."
     bad-id: "{prefix}<red><gold>{id}</gold> is geen geldige bestandsnaam (letters, cijfers, - en _)."  # {id}
     exists: "{prefix}<red>Een voucher met de naam <gold>{id}</gold> bestaat al."     # {id}
     created: "{prefix}<green><gold>{id}</gold> aangemaakt en geladen (<yellow>{file}</yellow>)."  # {id} {file}
