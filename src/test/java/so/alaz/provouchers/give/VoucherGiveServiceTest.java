@@ -12,6 +12,7 @@ import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.Test;
 import so.alaz.provouchers.config.VoucherParser;
 import so.alaz.provouchers.metrics.MetricCounters;
+import so.alaz.provouchers.platform.FakeItem;
 import so.alaz.provouchers.platform.Scheduler;
 import so.alaz.provouchers.reward.RewardResolutionException;
 import so.alaz.provouchers.stash.StashSource;
@@ -155,6 +156,20 @@ class VoucherGiveServiceTest {
         hops.getLast().deliver();
 
         assertThat(calls).containsExactly("add crate x5", "drop crate x3", "add key x4", "drop key x4");
+    }
+
+    @Test
+    void dropsAnOverflowLargerThanAStackAsStacksOfAtMostTheMaxStackSize() {
+        stashOverflow(false);
+        room = 1;
+        service.give(player, voucher("crate"), 200);
+        hops.getFirst().deliver();
+
+        room = 0;
+        service.deliverNow(player, voucher("key"), stacks("key", 128));
+
+        assertThat(calls).containsExactly("add crate x200", "drop crate x64", "drop crate x64", "drop crate x64",
+            "drop crate x7", "add key x128", "drop key x64", "drop key x64");
     }
 
     @Test
@@ -583,34 +598,7 @@ class VoucherGiveServiceTest {
     }
 
     private static ItemStack stack(String label, int amount) {
-        return new ItemStack() {
-            private int count = amount;
-
-            @Override
-            public int getAmount() {
-                return count;
-            }
-
-            @Override
-            public void setAmount(int value) {
-                count = value;
-            }
-
-            @Override
-            public boolean equals(Object other) {
-                return this == other;
-            }
-
-            @Override
-            public int hashCode() {
-                return System.identityHashCode(this);
-            }
-
-            @Override
-            public String toString() {
-                return label + " x" + count;
-            }
-        };
+        return new FakeItem(label, amount, 64);
     }
 
     private Plugin plugin() {

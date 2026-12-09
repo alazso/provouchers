@@ -25,6 +25,12 @@ All notable changes to ProVouchers are documented here. This project follows
   inside: capture the emptied item under a new id and copy its `item.custom` value into the
   old file, and into any `item:` reward that uses the old value. Language files already in
   the plugin's `lang` folder show the new message in English.
+- Vouchers and reward items that do not fit a player's inventory drop at their feet in
+  stacks no larger than the item's stack size. An overflow of more than 99, such as from
+  `/voucher give` with an amount of 200 or an `item: diamond 128` reward redeemed with a
+  full inventory, used to drop as one item the game cannot save, so it was deleted when its
+  chunk unloaded or the server restarted. One drop spawns at most 2304 stacks; items beyond
+  that are not dropped and the console logs how many.
 
 ## [1.8.0] - 2026-12-07
 
