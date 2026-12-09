@@ -5,7 +5,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * An item stand-in that needs no server. Two items are similar when they have the same type, whatever their amounts.
- * An {@code air} item, or any item with an amount of 0 or less, is empty. An item is equal only to itself.
+ * An {@code air} item, or any item with an amount of 0 or less, is empty. An item is equal only to itself, and a
+ * clone is a new item of the same type, amount and maximum stack size.
  */
 public final class FakeItem extends ItemStack {
 
@@ -42,6 +43,11 @@ public final class FakeItem extends ItemStack {
     @Override
     public boolean isSimilar(@Nullable ItemStack other) {
         return other instanceof FakeItem item && item.type.equals(type);
+    }
+
+    @Override
+    public FakeItem clone() {
+        return new FakeItem(type, amount, maxStack);
     }
 
     @Override

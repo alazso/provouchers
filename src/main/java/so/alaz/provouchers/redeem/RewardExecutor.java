@@ -352,7 +352,7 @@ public final class RewardExecutor {
             // Skull-based items may resolve off-thread, so delivery runs on the player's region thread.
             // A failed build or a logout before delivery is logged here, after this call returns.
             factory.createDefinedItem(defined, resolved(spec::resolveAmount), player)
-                .thenAccept(item -> scheduler.entity(player, () -> Items.giveOrDrop(player, item),
+                .thenAccept(item -> scheduler.entity(player, () -> deliverItem(player, item, source, payload),
                     () -> warn(source, "item", payload,
                         "the item was not delivered because the player logged out")))
                 .exceptionally(error -> {
@@ -369,7 +369,15 @@ public final class RewardExecutor {
             stamp.clear(meta);
             item.setItemMeta(meta);
         }
-        Items.giveOrDrop(player, item);
+        deliverItem(player, item, source, payload);
+    }
+
+    private void deliverItem(Player player, ItemStack item, String source, String payload) {
+        int notDropped = Items.giveOrDrop(player, item);
+        if (notDropped > 0) {
+            warn(source, "item", payload, notDropped + " items did not fit and were not dropped: at most "
+                + Items.MAX_DROPPED_STACKS + " stacks drop at once");
+        }
     }
 
     /** Gives the voucher through {@link VoucherGiveService}, as {@code /voucher give} does. */

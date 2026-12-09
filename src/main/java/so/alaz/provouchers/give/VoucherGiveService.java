@@ -9,6 +9,7 @@ import so.alaz.provouchers.stash.StashService;
 import so.alaz.provouchers.stash.StashSource;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherItemFactory;
+import so.alaz.provouchers.platform.Items;
 import so.alaz.provouchers.platform.PendingSettlements;
 import so.alaz.provouchers.platform.Scheduler;
 
@@ -25,8 +26,8 @@ import java.util.stream.Collectors;
 /**
  * Builds and hands out voucher items for the command, the public API service, and the preview GUI, and
  * delivers items a caller built itself through {@link #deliverNow}. Overflow that does not fit the
- * inventory drops at the player's feet, or is queued in the Stash as virtual vouchers when
- * {@link #overflowPolicy} routes it there.
+ * inventory drops at the player's feet as {@link Items#drop} does, or is queued in the Stash as virtual
+ * vouchers when {@link #overflowPolicy} routes it there.
  *
  * <p>A target who logs out before the items reach them gets the whole amount queued in their Stash
  * whenever the Stash is enabled, whatever the overflow policy. With the Stash disabled, the undelivered
@@ -227,8 +228,14 @@ public final class VoucherGiveService {
                     sink.stash(target.getUniqueId(), built.grant().voucher().id(), count(leftovers.values()),
                         StashSource.OVERFLOW);
                 } else {
-                    leftovers.values().forEach(leftover ->
-                        target.getWorld().dropItemNaturally(target.getLocation(), leftover));
+                    for (ItemStack leftover : leftovers.values()) {
+                        int notDropped = Items.drop(target, leftover);
+                        if (notDropped > 0) {
+                            logger.warn("{} of '{}' for {} did not fit and were not dropped: at most {} stacks drop "
+                                + "at once", notDropped, built.grant().voucher().id(), target.getName(),
+                                Items.MAX_DROPPED_STACKS);
+                        }
+                    }
                 }
             } catch (RuntimeException ex) {
                 failure = first(failure, ex);
