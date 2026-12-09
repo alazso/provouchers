@@ -147,7 +147,7 @@ code:
 stash:
   claimed: "<green><gold>{voucher}</gold> reclamado."                # {voucher}
   already-claimed: "<red>Esa recompensa ya no está disponible."
-  not-configured: "<red>El vale de esa recompensa ya no existe."
+  not-configured: "<red>Esa recompensa no se puede reclamar ahora mismo. Se conserva y volverá a aparecer cuando esté disponible."
   empty: "<gray>Tu Stash está vacío."
   notify: "{prefix}<gold>Tienes <yellow>{count}</yellow> recompensa(s) esperando en tu Stash. <gray>Ábrelo con <yellow>/stash</yellow>."  # {count}
   claim-all: "<green>Reclamar todo"
