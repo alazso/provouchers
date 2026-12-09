@@ -31,6 +31,19 @@ All notable changes to ProVouchers are documented here. This project follows
   full inventory, used to drop as one item the game cannot save, so it was deleted when its
   chunk unloaded or the server restarted. One drop spawns at most 2304 stacks; items beyond
   that are not dropped and the console logs how many.
+- `storage.port` is `0` in a new `config.yml`, and `0` or no `port` at all connects to the
+  backend's default port: 3306 for MySQL and MariaDB, 5432 for PostgreSQL. The shipped
+  `5432` also applied to MySQL and MariaDB, so a new server switched to either of them could
+  not connect until the port was changed. An existing `config.yml` keeps its port.
+- A `stash.expire-after` that is not blank and not a time above zero, such as `1w`, `30`,
+  `0d` or `"30 days"`, logs a warning at startup and on `/voucher reload` saying that Stash
+  entries will not expire. It used to be ignored without a word. The value is a number
+  followed by `s`, `m`, `h` or `d`, at most `999999999d`, and a number too large to count no
+  longer keeps ProVouchers from enabling.
+- The `locale` comment in a new `config.yml` and the header of `lang/en.yml` say that seven
+  languages ship in `lang/` and are edited there, and that another language starts as a copy
+  of `en.yml`, such as `lang/it.yml`. They said only English ships and suggested copying
+  `en.yml` to `lang/de.yml`, which replaced the bundled German translation.
 
 ## [1.8.0] - 2026-12-07
 

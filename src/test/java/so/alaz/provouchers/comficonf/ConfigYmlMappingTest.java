@@ -122,6 +122,32 @@ class ConfigYmlMappingTest {
     }
 
     @Test
+    void allowsZeroForTheBackendsDefaultPortAndEveryTcpPort() throws Exception {
+        ConfigValues values = MAPPER.read(Yaml.parse(shippedConfig(), "config.yml"));
+        assertThat(values.getLong("storage.port")).isZero();
+
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("storage.port", 1L))).isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("storage.port", 65535L))).isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("storage.port", -1L)))
+            .containsExactly("storage.port: out of range");
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("storage.port", 65536L)))
+            .containsExactly("storage.port: out of range");
+    }
+
+    @Test
+    void allowsTheStashLifetimeFormThePluginReads() throws Exception {
+        ConfigValues values = MAPPER.read(Yaml.parse(shippedConfig(), "config.yml"));
+
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("stash.expire-after", "30d"))).isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("stash.expire-after", "999999999D")))
+            .isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("stash.expire-after", "07d"))).isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("stash.expire-after", "0d"))).isEmpty();
+        assertThat(SchemaConformance.problems(MAPPER.schema(), values.with("stash.expire-after", "1w")))
+            .containsExactly("stash.expire-after: does not match the pattern");
+    }
+
+    @Test
     void allowsTheRateLimitRangeThePluginReads() throws Exception {
         ConfigValues values = MAPPER.read(Yaml.parse(shippedConfig(), "config.yml"));
         assertThat(values.get("redeem.rate-limit.enabled")).isEqualTo(true);

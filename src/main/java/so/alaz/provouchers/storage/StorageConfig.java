@@ -54,6 +54,21 @@ public final class StorageConfig {
     }
 
     /**
+     * The port of {@code backend}'s database server for the configured {@code storage.port}: {@code configured} when
+     * it is above zero, otherwise the backend's default port, 3306 for MySQL and MariaDB and 5432 for PostgreSQL.
+     *
+     * @throws IllegalArgumentException when {@code backend} is SQLite, which has no server
+     */
+    public static int port(Backend backend, int configured) {
+        int defaultPort = switch (backend) {
+            case MYSQL, MARIADB -> 3306;
+            case POSTGRES -> 5432;
+            case SQLITE -> throw new IllegalArgumentException("SQLite is not a database server");
+        };
+        return configured > 0 ? configured : defaultPort;
+    }
+
+    /**
      * The JDBC URL of a database server, with the driver's own parameters for {@code sslMode}, as Taffy's
      * {@code Storage.serverUrl} writes them. MariaDB's driver has no mode that encrypts without a certificate check
      * only when the server offers TLS (its {@code allow} mode checks the certificate and the host name), so

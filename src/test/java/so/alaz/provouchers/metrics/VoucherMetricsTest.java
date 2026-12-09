@@ -95,6 +95,10 @@ class VoucherMetricsTest {
 
         assertThat(chart(configured, "stash_overflow").stringSupplier.get()).isEqualTo("stash");
         assertThat(chart(configured, "uses_stash_expiry").boolSupplier.get()).isTrue();
+
+        reloaded.set("stash.expire-after", "1w");
+
+        assertThat(chart(configured, "uses_stash_expiry").boolSupplier.get()).isFalse();
     }
 
     @Test

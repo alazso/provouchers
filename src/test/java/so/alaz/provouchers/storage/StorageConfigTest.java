@@ -1,7 +1,11 @@
 package so.alaz.provouchers.storage;
 
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -49,6 +53,39 @@ class StorageConfigTest {
         assertThat(StorageConfig.sqlite("/data/data.db").jdbcUrl).isEqualTo("jdbc:sqlite:/data/data.db");
         assertThatThrownBy(() -> StorageConfig.serverUrl(Backend.SQLITE, "db", 1, "pv", SslMode.PREFER))
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void usesTheBackendsDefaultPortForAPortThatIsNotAboveZero() {
+        for (int configured : new int[] {0, -1, Integer.MIN_VALUE}) {
+            assertThat(StorageConfig.port(Backend.MYSQL, configured)).as("mysql %s", configured).isEqualTo(3306);
+            assertThat(StorageConfig.port(Backend.MARIADB, configured)).as("mariadb %s", configured).isEqualTo(3306);
+            assertThat(StorageConfig.port(Backend.POSTGRES, configured)).as("postgres %s", configured)
+                .isEqualTo(5432);
+        }
+        assertThatThrownBy(() -> StorageConfig.port(Backend.SQLITE, 0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void keepsAPortAboveZero() {
+        assertThat(StorageConfig.port(Backend.MYSQL, 5432)).isEqualTo(5432);
+        assertThat(StorageConfig.port(Backend.MARIADB, 3307)).isEqualTo(3307);
+        assertThat(StorageConfig.port(Backend.POSTGRES, 3306)).isEqualTo(3306);
+        assertThat(StorageConfig.port(Backend.POSTGRES, 1)).isEqualTo(1);
+    }
+
+    @Test
+    void theShippedFileConnectsEachBackendToItsDefaultPort() throws Exception {
+        YamlConfiguration shipped;
+        try (InputStream in = StorageConfigTest.class.getResourceAsStream("/config.yml")) {
+            assertThat(in).isNotNull();
+            shipped = YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+        int configured = shipped.getInt("storage.port", 0);
+
+        assertThat(StorageConfig.port(Backend.MYSQL, configured)).isEqualTo(3306);
+        assertThat(StorageConfig.port(Backend.MARIADB, configured)).isEqualTo(3306);
+        assertThat(StorageConfig.port(Backend.POSTGRES, configured)).isEqualTo(5432);
     }
 
     @Test

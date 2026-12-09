@@ -5,6 +5,7 @@ import org.bukkit.configuration.Configuration;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.config.RedeemLimits;
+import so.alaz.provouchers.config.StashExpiry;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
@@ -333,7 +334,7 @@ public final class VoucherMetrics {
     }
 
     private static boolean usesStashExpiry(Configuration config) {
-        return !config.getString("stash.expire-after", "").isBlank();
+        return StashExpiry.millis(config, problem -> { }) > 0;
     }
 
     private static String label(RewardType type) {

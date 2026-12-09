@@ -18,6 +18,7 @@ import so.alaz.provouchers.config.CodeGenerator;
 import so.alaz.provouchers.config.ConfigFile;
 import so.alaz.provouchers.config.ConfigManager;
 import so.alaz.provouchers.config.LiveSettings;
+import so.alaz.provouchers.config.StashExpiry;
 import so.alaz.provouchers.migrate.CrazyVouchersMigrator;
 import so.alaz.provouchers.migrate.MigrationService;
 import so.alaz.provouchers.service.VoucherServiceImpl;
@@ -28,7 +29,6 @@ import so.alaz.provouchers.locale.Messages;
 import so.alaz.provouchers.give.BundleService;
 import so.alaz.provouchers.give.VoucherGiveService;
 import so.alaz.provouchers.stash.StashService;
-import so.alaz.provouchers.util.Durations;
 import so.alaz.provouchers.gui.GuiListener;
 import so.alaz.provouchers.gui.GuiManager;
 import so.alaz.provouchers.hook.EconomyHook;
@@ -255,9 +255,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
         );
         scheduler.repeatingAsync(redeemHandler::purgeLimits, Duration.ofMinutes(1), Duration.ofMinutes(1));
 
-        Duration stashExpiry = Durations.parseOrNull(getConfig().getString("stash.expire-after", ""));
         stashService = new StashService(storage, registry, redeemHandler, scheduler, text,
-            messages, getLogger(), counters, stashExpiry != null ? stashExpiry.toMillis() : 0L);
+            messages, getLogger(), counters, StashExpiry.millis(getConfig(), getLogger()::warning));
         boolean stashEnabled = getConfig().getBoolean("stash.enabled", true);
         if (stashEnabled) {
             StashGui stashGui = new StashGui(stashService, registry, factory, guiManager, scheduler, text,
@@ -536,7 +535,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
     }
 
     /**
-     * Re-reads config.yml into the copy {@link #getConfig()} returns and applies the settings that need no restart.
+     * Re-reads config.yml into the copy {@link #getConfig()} returns and applies the settings that need no restart,
+     * logging their problems and a {@code stash.expire-after} that is not a lifetime.
      * Returns false and keeps the loaded copy when the file is missing or does not parse, which
      * {@link #reloadConfig()} alone would hide by loading an empty configuration. Runs on the server main thread.
      */
@@ -548,6 +548,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
         }
         reloadConfig();
         applyLiveSettings(LiveSettings.from(getConfig(), getLogger()::warning));
+        // stash.expire-after needs a restart, so the value read here only reports a problem with it.
+        StashExpiry.millis(getConfig(), getLogger()::warning);
         return true;
     }
 
@@ -606,7 +608,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             return StorageConfig.sqlite(new File(getDataFolder(), SQLITE_FILE).getAbsolutePath());
         }
         String host = getConfig().getString("storage.host", "localhost");
-        int port = getConfig().getInt("storage.port", defaultPort(backend));
+        int port = StorageConfig.port(backend, getConfig().getInt("storage.port", 0));
         String database = getConfig().getString("storage.database", "provouchers");
         String username = getConfig().getString("storage.username", "provouchers");
         String password = getConfig().getString("storage.password", "");
@@ -620,10 +622,6 @@ public final class ProVouchersPlugin extends JavaPlugin {
                 "provouchers-postgres");
             default -> StorageConfig.sqlite(new File(getDataFolder(), SQLITE_FILE).getAbsolutePath());
         };
-    }
-
-    private static int defaultPort(Backend backend) {
-        return backend == Backend.POSTGRES ? 5432 : 3306;
     }
 
     /**
