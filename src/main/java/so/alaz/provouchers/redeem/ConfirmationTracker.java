@@ -11,7 +11,7 @@ import java.util.function.LongSupplier;
  * Tracks pending two-step confirmations. A voucher flagged {@code two-step-authentication} redeems only
  * on a second click on the same voucher within the window, or on the Redeem button of the confirm menu
  * that asked for it. A player has at most one pending confirmation, identified by a token, and each one
- * confirms at most one redeem.
+ * confirms at most one redeem. Voucher ids match ignoring case, as in the voucher registry.
  */
 public final class ConfirmationTracker {
 
@@ -41,7 +41,7 @@ public final class ConfirmationTracker {
     public OptionalLong click(UUID player, String voucherId) {
         long now = clock.getAsLong();
         Pending current = pending.get(player);
-        if (current != null && current.voucherId().equals(voucherId) && now <= current.expiresAt()
+        if (current != null && current.voucherId().equalsIgnoreCase(voucherId) && now <= current.expiresAt()
                 && pending.remove(player, current)) {
             return OptionalLong.empty();
         }
@@ -70,7 +70,7 @@ public final class ConfirmationTracker {
     public boolean confirm(UUID player, String voucherId, long token) {
         Pending current = pending.get(player);
         return current != null && current.token() == token && pending.remove(player, current)
-            && current.voucherId().equals(voucherId);
+            && current.voucherId().equalsIgnoreCase(voucherId);
     }
 
     /** Clears the pending confirmation {@code token}, leaving a newer one in place. */

@@ -48,7 +48,8 @@ All notable changes to ProVouchers are documented here. This project follows
 - The Stash page arrows and the two-step confirm menu are translated, with the new
   `stash.previous` and `stash.next` messages and the new `redeem.confirm-menu` section
   (`title`, `redeem`, `redeem-lore`, `cancel` and `cancel-lore`) in every bundled language.
-  They were always in English.
+  They were always in English. Language files already in the plugin's `lang` folder show
+  these texts in English until the keys are added there.
 - A click, drag or close in a chest, barrel or other block container no longer makes
   ProVouchers copy the container with all its items to check whether it is a menu.
 - A menu that another plugin stops from opening, such as a combat-tag plugin, is no longer

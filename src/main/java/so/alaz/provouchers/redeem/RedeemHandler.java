@@ -226,7 +226,7 @@ public final class RedeemHandler {
      * {@link ConfirmationTracker} token of the prompt that opened the menu. That re-entry uses the confirmation
      * up and passes the confirmation gate only when the held item is still the menu's voucher and the
      * confirmation is still pending, however long the menu stayed open; otherwise it does nothing and sends no
-     * message.
+     * message. A held voucher that is no longer loaded gets the usual reply either way.
      */
     private void redeemHeldVoucher(Player player, EquipmentSlot hand, boolean sneaking, OptionalLong confirmation) {
         ItemStack inHand = player.getInventory().getItem(hand);
@@ -237,14 +237,13 @@ public final class RedeemHandler {
         if (meta == null || !stamp.isVoucher(meta)) {
             return;
         }
-        String voucherId = stamp.voucherId(meta);
-        if (confirmation.isPresent() && (voucherId == null
-                || !confirmations.confirm(player.getUniqueId(), voucherId, confirmation.getAsLong()))) {
-            return;
-        }
-        Voucher voucher = registry.getVoucher(voucherId).orElse(null);
+        Voucher voucher = registry.getVoucher(stamp.voucherId(meta)).orElse(null);
         if (voucher == null) {
             send(player, messages.get(player, "redeem.not-configured"));
+            return;
+        }
+        if (confirmation.isPresent()
+                && !confirmations.confirm(player.getUniqueId(), voucher.id(), confirmation.getAsLong())) {
             return;
         }
         if (voucher.unredeemable()) {

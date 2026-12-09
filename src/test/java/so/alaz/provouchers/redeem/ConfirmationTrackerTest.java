@@ -70,6 +70,15 @@ class ConfirmationTrackerTest {
     }
 
     @Test
+    void voucherIdsMatchIgnoringCaseAsTheRegistryDoes() {
+        long token = token(tracker.click(player, "VIP"));
+        assertThat(tracker.confirm(player, "vip", token)).isTrue();
+
+        assertThat(tracker.click(player, "Daily")).isPresent();
+        assertThat(tracker.click(player, "daily")).isEmpty();
+    }
+
+    @Test
     void theMenuConfirmsItsPromptAfterTheWindowPassed() {
         long token = token(tracker.click(player, "vip"));
         now.set(60_000);
