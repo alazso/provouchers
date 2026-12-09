@@ -548,8 +548,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         }
         reloadConfig();
         applyLiveSettings(LiveSettings.from(getConfig(), getLogger()::warning));
-        // stash.expire-after needs a restart, so the value read here only reports a problem with it.
-        StashExpiry.millis(getConfig(), getLogger()::warning);
+        StashExpiry.checkReloaded(getConfig(), getLogger()::warning);
         return true;
     }
 

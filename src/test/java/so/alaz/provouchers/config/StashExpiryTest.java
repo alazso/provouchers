@@ -17,6 +17,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StashExpiryTest {
 
+    private static final String NOT_IN_FORM =
+        " is not a number followed by s, m, h or d, such as 30d; new Stash entries will not expire.";
+    private static final String OUT_OF_RANGE = " is not between 1s and 999999999d; new Stash entries will not expire.";
+
     private final List<String> problems = new ArrayList<>();
 
     private long read(String expireAfter) {
@@ -64,7 +68,7 @@ class StashExpiryTest {
         assertThat(read(expireAfter)).isZero();
         assertThat(problems).singleElement().asString()
             .startsWith("config.yml stash.expire-after: \"")
-            .endsWith("\" is not a number followed by s, m, h or d, such as 30d; Stash entries will not expire.");
+            .endsWith("\" is not a number followed by s, m, h or d, such as 30d; new Stash entries will not expire.");
     }
 
     @Test
@@ -73,12 +77,9 @@ class StashExpiryTest {
         read("true");
         read("[30d]");
         assertThat(problems).containsExactly(
-            "config.yml stash.expire-after: 30 is not a number followed by s, m, h or d, such as 30d; Stash "
-                + "entries will not expire.",
-            "config.yml stash.expire-after: true is not a number followed by s, m, h or d, such as 30d; Stash "
-                + "entries will not expire.",
-            "config.yml stash.expire-after: a list is not a number followed by s, m, h or d, such as 30d; Stash "
-                + "entries will not expire.");
+            "config.yml stash.expire-after: 30" + NOT_IN_FORM,
+            "config.yml stash.expire-after: true" + NOT_IN_FORM,
+            "config.yml stash.expire-after: a list" + NOT_IN_FORM);
     }
 
     @Test
@@ -88,12 +89,21 @@ class StashExpiryTest {
         assertThat(read("1000000000d")).isZero();
         assertThat(read("9999999999999999d")).isZero();
         assertThat(problems).containsExactly(
-            "config.yml stash.expire-after: \"0d\" is not between 1s and 999999999d; Stash entries will not expire.",
-            "config.yml stash.expire-after: \"-5d\" is not between 1s and 999999999d; Stash entries will not expire.",
-            "config.yml stash.expire-after: \"1000000000d\" is not between 1s and 999999999d; Stash entries will "
-                + "not expire.",
-            "config.yml stash.expire-after: \"9999999999999999d\" is not between 1s and 999999999d; Stash entries "
-                + "will not expire.");
+            "config.yml stash.expire-after: \"0d\"" + OUT_OF_RANGE,
+            "config.yml stash.expire-after: \"-5d\"" + OUT_OF_RANGE,
+            "config.yml stash.expire-after: \"1000000000d\"" + OUT_OF_RANGE,
+            "config.yml stash.expire-after: \"9999999999999999d\"" + OUT_OF_RANGE);
+    }
+
+    @Test
+    void aReloadSaysTheValueTakesEffectAfterARestart() {
+        YamlConfiguration reloaded = new YamlConfiguration();
+        reloaded.set(StashExpiry.PATH, "0d");
+        StashExpiry.checkReloaded(reloaded, problems::add);
+        StashExpiry.checkReloaded(new YamlConfiguration(), problems::add);
+
+        assertThat(problems).containsExactly("config.yml stash.expire-after: \"0d\" is not between 1s and 999999999d; "
+            + "after a restart, new Stash entries will not expire.");
     }
 
     @Test
