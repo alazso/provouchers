@@ -13,6 +13,9 @@ import org.bukkit.event.inventory.InventoryDragEvent;
  * a menu are blocked; closing a menu untracks its session. Clicks and drags are cancelled again at
  * {@link EventPriority#HIGHEST}, so a listener of another plugin that un-cancels them at a lower priority
  * cannot move items in or out of a menu.
+ *
+ * <p>The holder is read with {@code getHolder(false)}: these handlers run for every inventory on the server,
+ * and the plain lookup copies a block container with all its items on each call.
  */
 public final class GuiListener implements Listener {
 
@@ -24,7 +27,7 @@ public final class GuiListener implements Listener {
 
     @EventHandler
     public void onClick(InventoryClickEvent event) {
-        if (!(event.getInventory().getHolder() instanceof GuiHolder holder)) {
+        if (!(event.getInventory().getHolder(false) instanceof GuiHolder holder)) {
             return;
         }
         event.setCancelled(true);
@@ -36,7 +39,7 @@ public final class GuiListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onClickLate(InventoryClickEvent event) {
-        if (event.getInventory().getHolder() instanceof GuiHolder) {
+        if (event.getInventory().getHolder(false) instanceof GuiHolder) {
             event.setCancelled(true);
         }
     }
@@ -57,14 +60,14 @@ public final class GuiListener implements Listener {
 
     @EventHandler
     public void onClose(InventoryCloseEvent event) {
-        if (event.getInventory().getHolder() instanceof GuiHolder holder) {
+        if (event.getInventory().getHolder(false) instanceof GuiHolder holder) {
             manager.untrack(holder.session);
         }
     }
 
     /** Whether the drag places items in a slot of a menu's top inventory. */
     private static boolean dragsIntoMenu(InventoryDragEvent event) {
-        if (!(event.getInventory().getHolder() instanceof GuiHolder)) {
+        if (!(event.getInventory().getHolder(false) instanceof GuiHolder)) {
             return false;
         }
         int topSize = event.getView().getTopInventory().getSize();

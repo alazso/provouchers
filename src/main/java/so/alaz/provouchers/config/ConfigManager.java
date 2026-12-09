@@ -1,5 +1,6 @@
 package so.alaz.provouchers.config;
 
+import org.bukkit.Material;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.Nullable;
@@ -12,10 +13,13 @@ import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.reward.WebhookPayload;
 import so.alaz.provouchers.util.Placeholders;
 import so.alaz.provouchers.voucher.CustomItemRef;
+import so.alaz.provouchers.voucher.DefinedItem;
 import so.alaz.provouchers.voucher.ItemResolver;
+import so.alaz.provouchers.voucher.Materials;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherBundle;
 import so.alaz.provouchers.voucher.VoucherCode;
+import so.alaz.provouchers.voucher.VoucherItem;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.io.File;
@@ -53,20 +57,24 @@ public final class ConfigManager {
     private final ConditionRegistry conditions;
     private final ItemResolver items;
     private final Predicate<String> knownEffect;
+    private final Predicate<Material> obtainable;
     /** Held by {@link #reload()} and {@link #reloadOne(String)}, so one never overwrites what the other loaded. */
     private final Object loading = new Object();
 
     /**
      * @param knownEffect whether a potion effect key names an effect; an {@code effect} reward whose key it
      *     rejects fails its file at load
+     * @param obtainable whether a material is an item, such as {@link Material#isItem()}; a voucher file whose
+     *     item, or an entry of whose {@code items:} map, has a material it rejects fails at load
      */
     public ConfigManager(File dataFolder, VoucherRegistry registry, ConditionRegistry conditions,
-                         ItemResolver items, Predicate<String> knownEffect) {
+                         ItemResolver items, Predicate<String> knownEffect, Predicate<Material> obtainable) {
         this.dataFolder = dataFolder;
         this.registry = registry;
         this.conditions = conditions;
         this.items = items;
         this.knownEffect = knownEffect;
+        this.obtainable = obtainable;
     }
 
     /**
@@ -197,6 +205,10 @@ public final class ConfigManager {
             Voucher voucher = VoucherParser.parseVoucher(yaml, id);
             requireKnownConditions(voucher.conditionMaps());
             requireKnownEffects(voucher.rewards(), voucher.randomRewards());
+            requireObtainable(voucher.item(), "item.material");
+            for (Map.Entry<String, DefinedItem> defined : voucher.definedItems().entrySet()) {
+                requireObtainable(defined.getValue().item(), "items." + defined.getKey() + ".material");
+            }
             into.register(voucher);
             warnUnavailableProvider(file.getName(), voucher.item().customItem(), errors);
             warnVoucherPlaceholders(file.getName(), voucher, errors);
@@ -479,6 +491,17 @@ public final class ConfigManager {
                 throw new VoucherParseException("unknown potion effect '" + key + "' in effect reward '"
                     + reward.payload() + "'" + PotionEffectHints.didYouMean(key, knownEffect));
             }
+        }
+    }
+
+    /**
+     * Throws {@link VoucherParseException} when {@code item} is built from a material that is not an item, such
+     * as a crop block, which can never be given or shown. A skull does not use its material, so it is not checked.
+     */
+    private void requireObtainable(VoucherItem item, String key) {
+        if (item.skull() == null && item.customItem() == null
+                && !obtainable.test(Materials.resolve(item.material()))) {
+            throw new VoucherParseException(key + " '" + item.material() + "' is not an obtainable item");
         }
     }
 

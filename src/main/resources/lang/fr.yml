@@ -125,6 +125,12 @@ redeem:
   opened: "<green>{count}x {voucher} ouvert(s)."   # {count} {voucher} (batch-open)
   confirm: "{prefix}<yellow>Cliquez à nouveau dans les {seconds}s pour confirmer l'utilisation de <gold>{voucher}</gold>."   # {seconds} {voucher}
   too-fast: "<red>Vous utilisez des bons trop rapidement. Patientez un instant."   # rate limit: action bar on a click, chat on /voucher redeem
+  confirm-menu:   # the menu of redeem.confirm-style: gui
+    title: "<gradient:#FFD700:#FF8A00>Confirmer : {voucher}</gradient>"   # {voucher}
+    redeem: "<green><b>Utiliser</b>"
+    redeem-lore: "<gray>Utiliser ce bon maintenant."
+    cancel: "<red><b>Annuler</b>"
+    cancel-lore: "<gray>Garder le bon sans l'utiliser."
 
 # ---- Utilisation d'un code ------------------------------------------------------
 code:
@@ -152,6 +158,8 @@ stash:
   notify: "{prefix}<gold>Vous avez <yellow>{count}</yellow> récompense(s) en attente dans votre Stash. <gray>Ouvrez-le avec <yellow>/stash</yellow>."  # {count}
   claim-all: "<green>Tout récupérer"
   close: "<red>Fermer"
+  previous: "<yellow>Précédent"
+  next: "<yellow>Suivant"
   claimed-all: "<green><yellow>{count}</yellow> récompense(s) récupérée(s)."  # {count}
   lore:
     amount: "<gray>Quantité : <yellow>{amount}"  # {amount}

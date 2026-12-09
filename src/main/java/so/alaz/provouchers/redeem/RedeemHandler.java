@@ -64,6 +64,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
@@ -209,7 +210,7 @@ public final class RedeemHandler {
             player.sendActionBar(text.render(messages.get(player, "redeem.too-fast"), player));
             return;
         }
-        redeemHeldVoucher(player, hand, sneaking, false);
+        redeemHeldVoucher(player, hand, sneaking, OptionalLong.empty());
     }
 
     /**
@@ -221,10 +222,13 @@ public final class RedeemHandler {
     }
 
     /**
-     * {@code confirmed} is {@code true} on the re-entry from the two-step confirm GUI and bypasses the
-     * confirmation gate, even after the window has lapsed.
+     * {@code confirmation} holds, on the re-entry from the Redeem button of a two-step confirm menu, the
+     * {@link ConfirmationTracker} token of the prompt that opened the menu. That re-entry uses the confirmation
+     * up and passes the confirmation gate only when the held item is still the menu's voucher and the
+     * confirmation is still pending, however long the menu stayed open; otherwise it does nothing and sends no
+     * message. A held voucher that is no longer loaded gets the usual reply either way.
      */
-    private void redeemHeldVoucher(Player player, EquipmentSlot hand, boolean sneaking, boolean confirmed) {
+    private void redeemHeldVoucher(Player player, EquipmentSlot hand, boolean sneaking, OptionalLong confirmation) {
         ItemStack inHand = player.getInventory().getItem(hand);
         if (inHand == null || inHand.getType().isAir()) {
             return;
@@ -236,6 +240,10 @@ public final class RedeemHandler {
         Voucher voucher = registry.getVoucher(stamp.voucherId(meta)).orElse(null);
         if (voucher == null) {
             send(player, messages.get(player, "redeem.not-configured"));
+            return;
+        }
+        if (confirmation.isPresent()
+                && !confirmations.confirm(player.getUniqueId(), voucher.id(), confirmation.getAsLong())) {
             return;
         }
         if (voucher.unredeemable()) {
@@ -262,7 +270,7 @@ public final class RedeemHandler {
             send(player, messages.get(player, "redeem.not-yet-active"));
             return;
         }
-        if (!voucherPreChecks(player, voucher, hand, sneaking, confirmed)) {
+        if (!voucherPreChecks(player, voucher, hand, sneaking, confirmation.isPresent())) {
             return;
         }
 
@@ -615,7 +623,8 @@ public final class RedeemHandler {
 
     /**
      * The synchronous gates a held voucher must pass: game mode, cooldown, conditions, two-step
-     * confirmation, and the cancellable pre-redeem event. Replies to the player on failure.
+     * confirmation (skipped when {@code confirmed}), and the cancellable pre-redeem event. Replies to the
+     * player on failure.
      */
     private boolean voucherPreChecks(Player player, Voucher voucher, EquipmentSlot hand, boolean sneaking,
                                      boolean confirmed) {
@@ -641,15 +650,11 @@ public final class RedeemHandler {
             replyFailure(player, conditionResult);
             return false;
         }
-        if (voucher.twoStep()) {
-            if (confirmed) {
-                // The GUI collected the second click; clearing the entry makes a later redeem ask again.
-                confirmations.clear(player.getUniqueId());
-            } else if (confirmations.needsConfirm(player.getUniqueId(), voucher.id())) {
+        if (voucher.twoStep() && !confirmed) {
+            OptionalLong prompt = confirmations.click(player.getUniqueId(), voucher.id());
+            if (prompt.isPresent()) {
                 if (settings.get().guiConfirm()) {
-                    confirmGui.open(player, voucher,
-                        () -> scheduler.entity(player, () -> redeemHeldVoucher(player, hand, sneaking, true)),
-                        () -> confirmations.clear(player.getUniqueId()));
+                    openConfirmMenu(player, voucher, hand, sneaking, prompt.getAsLong());
                 } else {
                     send(player, confirmMessage(player, voucher));
                 }
@@ -657,6 +662,20 @@ public final class RedeemHandler {
             }
         }
         return new VoucherPreRedeemEvent(player, voucher).callEvent();
+    }
+
+    /**
+     * Opens the two-step confirm menu for the prompt {@code token}, unless a click used the prompt up or a newer
+     * one replaced it while the menu was being built. The prompt's window starts again as the menu opens, Redeem
+     * redeems the held voucher under that prompt, and Cancel clears it.
+     */
+    private void openConfirmMenu(Player player, Voucher voucher, EquipmentSlot hand, boolean sneaking, long token) {
+        UUID playerId = player.getUniqueId();
+        confirmGui.open(player, voucher,
+            () -> confirmations.restart(playerId, token),
+            () -> scheduler.entity(player,
+                () -> redeemHeldVoucher(player, hand, sneaking, OptionalLong.of(token))),
+            () -> confirmations.cancel(playerId, token));
     }
 
     /** The two-step confirmation prompt: the voucher's own message if set, else the locale default. */

@@ -72,7 +72,8 @@ redeem:
   # feedback (messages, titles, sounds) and show one summary line instead of many.
   batch-open-quiet: true
   # Vouchers with "two-step-authentication: true" need a confirmation click; this is
-  # how many seconds that confirmation stays valid.
+  # how many seconds that confirmation stays valid. In the "gui" style the menu's Redeem
+  # works while the menu is open, and the window counts from when the menu opens.
   confirm-window-seconds: 5
   # How the confirmation is asked: "chat" (click again after a chat prompt) or
   # "gui" (a confirm/cancel menu showing the voucher).

@@ -56,6 +56,30 @@ All notable changes to ProVouchers are documented here. This project follows
   full inventory, used to drop as one item the game cannot save, so it was deleted when its
   chunk unloaded or the server restarted. One drop spawns at most 2304 stacks; items beyond
   that are not dropped and the console logs how many.
+- With `redeem.confirm-style: gui`, one confirmation redeems at most one voucher. A second
+  right-click made before the confirm menu showed redeemed the voucher, and the menu's
+  Redeem button could then redeem another one; the menu now stays closed in that case.
+  Redeem acts only on the voucher the menu shows, still held in the same hand.
+- A voucher whose icon cannot be built no longer keeps the Stash or `/voucher preview` from
+  opening. It shows as paper named after the voucher, its Stash card can still be claimed,
+  and the error is logged with the voucher's id.
+- A voucher file whose `item.material`, or the `material` of an entry under `items:`, is a
+  block that is not an item, such as `carrots`, fails to load with an error saying so,
+  unless that item sets `custom`. It used to load, but its item could never be given or
+  shown.
+- A voucher with `item.hide-tooltip: true` shows its tooltip in the shop and in the Stash,
+  so a listing shows its price, amount and buy hint, and a Stash card its amount, expiry
+  and claim hint. The vouchers players get still hide their tooltip.
+- The Stash page arrows and the two-step confirm menu are translated, with the new
+  `stash.previous` and `stash.next` messages and the new `redeem.confirm-menu` section
+  (`title`, `redeem`, `redeem-lore`, `cancel` and `cancel-lore`) in every bundled language.
+  They were always in English. Language files already in the plugin's `lang` folder show
+  these texts in English until the keys are added there.
+- A click, drag or close in a chest, barrel or other block container no longer makes
+  ProVouchers copy the container with all its items to check whether it is a menu.
+- A menu that another plugin stops from opening, such as a combat-tag plugin, is no longer
+  kept until the player opens another ProVouchers menu, so disabling ProVouchers no longer
+  closes an unrelated inventory that player has open.
 
 ## [1.8.0] - 2026-12-07
 

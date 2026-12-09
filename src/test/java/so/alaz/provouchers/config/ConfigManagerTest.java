@@ -1,5 +1,6 @@
 package so.alaz.provouchers.config;
 
+import org.bukkit.Material;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +40,8 @@ class ConfigManagerTest {
           - "message: hi
         """;
     private static final Set<String> EFFECTS = Set.of("speed", "strength", "jump_boost");
+    /** Stands in for {@link Material#isItem()}, which needs a running server. */
+    private static final Set<Material> NOT_ITEMS = Set.of(Material.CARROTS, Material.POTATOES, Material.REDSTONE_WIRE);
     private static final String TAB_PROBLEM =
         "found character '\\t(TAB)' that cannot start any token. (Do not use \\t(TAB) for indentation)";
 
@@ -57,7 +60,7 @@ class ConfigManagerTest {
         registry = new VoucherRegistry();
         HookRegistry hooks = new HookRegistry();
         manager = new ConfigManager(data.toFile(), registry, new ConditionRegistry(new Text(), hooks),
-            new ItemResolver(hooks), ConfigManagerTest::knownEffect);
+            new ItemResolver(hooks), ConfigManagerTest::knownEffect, material -> !NOT_ITEMS.contains(material));
     }
 
     private static boolean knownEffect(String key) {
@@ -77,6 +80,71 @@ class ConfigManagerTest {
         assertThat(manager.reload()).containsExactly("buff.yml: unknown potion effect 'sped' in effect "
             + "reward 'sped 30s'");
         assertThat(registry.getVoucher("buff")).isEmpty();
+    }
+
+    @Test
+    void failsAVoucherWhoseMaterialIsNotAnItem() throws Exception {
+        Files.writeString(vouchers.resolve("crop.yml"), """
+            item:
+              material: carrots
+            """);
+
+        assertThat(manager.reload()).containsExactly("crop.yml: item.material 'carrots' is not an obtainable item");
+        assertThat(registry.getVoucher("crop")).isEmpty();
+    }
+
+    @Test
+    void failsAVoucherWhoseDefinedItemMaterialIsNotAnItem() throws Exception {
+        Files.writeString(vouchers.resolve("farm.yml"), """
+            item:
+              material: PAPER
+            items:
+              seeds:
+                material: minecraft:potatoes
+            rewards:
+              - "item: @seeds 4"
+            """);
+
+        assertThat(manager.reload())
+            .containsExactly("farm.yml: items.seeds.material 'minecraft:potatoes' is not an obtainable item");
+        assertThat(registry.getVoucher("farm")).isEmpty();
+    }
+
+    @Test
+    void loadsAVoucherWithAnItemMaterialAndASkullWhoseMaterialGoesUnused() throws Exception {
+        Files.writeString(vouchers.resolve("key.yml"), """
+            item:
+              material: TRIPWIRE_HOOK
+            """);
+        Files.writeString(vouchers.resolve("head.yml"), """
+            item:
+              material: REDSTONE_WIRE
+              skull:
+                source: texture
+                value: "eyJ0ZXh0dXJlcyI6..."
+            """);
+
+        assertThat(manager.reload()).isEmpty();
+        assertThat(registry.getVoucher("key")).isPresent();
+        assertThat(registry.getVoucher("head")).isPresent();
+    }
+
+    @Test
+    void loadsCustomItemsWhoseMaterialIsNotAnItem() throws Exception {
+        Files.writeString(vouchers.resolve("ruby.yml"), """
+            item:
+              material: TRIPWIRE
+              custom: "itemsadder:pack:ruby_block"
+            items:
+              gem:
+                material: REDSTONE_WIRE
+                custom: "itemsadder:pack:ruby"
+            rewards:
+              - "item: @gem 1"
+            """);
+
+        assertThat(manager.reload()).noneMatch(error -> error.contains("is not an obtainable item"));
+        assertThat(registry.getVoucher("ruby")).isPresent();
     }
 
     @Test

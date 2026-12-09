@@ -185,24 +185,20 @@ public final class ShopGui {
 
     /** The display copy of {@code voucher}, or {@code null} when it cannot be built; the listing is then left out. */
     private CompletableFuture<ItemStack> display(ShopListing listing, Voucher voucher, Player viewer) {
-        CompletableFuture<ItemStack> display;
-        try {
-            display = factory.buildDisplay(voucher, viewer);
-        } catch (RuntimeException ex) {
-            display = CompletableFuture.failedFuture(ex);
-        }
-        return display.exceptionally(error -> {
-            logger.warn("Shop: the icon of listing '{}' could not be built, so the menu leaves it out", listing.key(),
-                error);
-            return null;
-        });
+        return MenuIcons.orNull(() -> factory.buildDisplay(voucher, viewer), error -> logger.warn(
+            "Shop: the icon of listing '{}' could not be built, so the menu leaves it out", listing.key(), error));
     }
 
+    /**
+     * The listing's icon: its voucher with the price, amount and buy hint added to the lore. It shows its tooltip
+     * even for a voucher with {@code item.hide-tooltip}.
+     */
     private Button listingButton(Player viewer, Offer offer, ItemStack display) {
         ItemStack icon = display.clone();
         int amount = offer.listing().amount();
         icon.setAmount(Math.min(64, Math.max(1, amount)));
         icon.editMeta(meta -> {
+            meta.setHideTooltip(false);
             List<Component> lore = meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
             lore.add(Component.empty());
             lore.add(line(messages.get(viewer, "shop.lore.price", "price", offer.price())));
@@ -222,10 +218,14 @@ public final class ShopGui {
         });
     }
 
-    /** Opens the confirm menu of {@code offer}; Cancel and a purchase lead back to {@code page}. */
+    /**
+     * Opens the confirm menu of {@code offer}, whose voucher shows its tooltip even with {@code item.hide-tooltip};
+     * Cancel and a purchase lead back to {@code page}.
+     */
     private void confirm(Player player, Offer offer, ItemStack display, int page) {
         ItemStack shown = display.clone();
         shown.setAmount(Math.min(64, Math.max(1, offer.listing().amount())));
+        shown.editMeta(meta -> meta.setHideTooltip(false));
         long openedAt = System.nanoTime();
         Gui gui = ChestGui.builder(3)
             .title(messages.get(player, "shop.confirm.title"))
