@@ -6,9 +6,10 @@
 command-aliases: [ vouchers ]
 
 locale:
-  # Language for plugin messages. ProVouchers ships English (lang/en.yml). To translate,
-  # copy it to lang/<code>.yml (e.g. lang/de.yml), translate the values, and either set
-  # "default" to that code or leave per-player on. Missing keys fall back to English.
+  # Language for plugin messages. Seven languages ship in lang/ and can be edited there:
+  # en, de, fr, es, pl, da and nl. For another language, copy en.yml to lang/<code>.yml
+  # (for example lang/it.yml), translate the values, and either set "default" to that code
+  # or leave per-player on. Missing keys fall back to English.
   # Editing a lang file is picked up by /voucher reload; changing the settings below
   # needs a server restart.
   default: en
@@ -22,7 +23,8 @@ storage:
   backend: sqlite
   # The settings below are used only by the networked backends.
   host: localhost
-  port: 5432
+  # 0 uses the backend's default port: 3306 for MySQL and MariaDB, 5432 for PostgreSQL.
+  port: 0
   database: provouchers
   username: provouchers
   password: ""

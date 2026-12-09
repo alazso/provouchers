@@ -5,9 +5,11 @@
 #    {prefix}      the branded prefix below
 #    {...}         message-specific values, noted per line
 #
-#  To translate: copy this file to lang/<code>.yml (e.g. lang/de.yml), translate
-#  the values, and set locale.default (or use locale.per-player) in config.yml.
-#  Any key you leave out falls back to this English file.
+#  ProVouchers ships en, de, fr, es, pl, da and nl in lang/; edit those files in
+#  place. For another language, copy this file to lang/<code>.yml (for example
+#  lang/it.yml), translate the values, and set locale.default (or use
+#  locale.per-player) in config.yml. Any key you leave out falls back to this
+#  English file.
 # =============================================================================
 
 # Leads branded replies. Use {prefix} in a message to include it.

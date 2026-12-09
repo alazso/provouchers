@@ -5,6 +5,7 @@ import com.comficonf.api.schema.ConfigField;
 import com.comficonf.api.schema.ConfigSchema;
 import com.comficonf.api.schema.VisibilityCondition;
 import so.alaz.provouchers.config.RedeemLimits;
+import so.alaz.provouchers.config.StashExpiry;
 
 /**
  * Editable fields of config.yml. Undeclared keys ({@code cooldown.tiers}, whose keys are tier names) are never sent
@@ -67,8 +68,9 @@ final class ConfigYmlSchema {
                     .choice("postgres", "PostgreSQL").restartRequired(),
                 ConfigField.string("host").placeholder("localhost").visibleWhen(NETWORKED_BACKEND)
                     .restartRequired(),
-                ConfigField.integer("port").range(1, 65535)
-                    .description("MySQL and MariaDB usually listen on 3306, PostgreSQL on 5432.")
+                ConfigField.integer("port").range(0, 65535)
+                    .description("0 uses the backend's default port: 3306 for MySQL and MariaDB, 5432 for "
+                        + "PostgreSQL.")
                     .visibleWhen(NETWORKED_BACKEND).restartRequired(),
                 ConfigField.string("database").visibleWhen(NETWORKED_BACKEND).restartRequired(),
                 ConfigField.string("username").visibleWhen(NETWORKED_BACKEND).restartRequired(),
@@ -189,7 +191,7 @@ final class ConfigYmlSchema {
                 ConfigField.string("expire-after")
                     .description("Stash entries lapse after this time: a number followed by s, m, h or d, for "
                         + "example 30d. Empty keeps them until claimed.")
-                    .optional().pattern("[0-9]{1,9}[smhdSMHD]",
+                    .optional().pattern(StashExpiry.PATTERN,
                         "Use a number followed by s, m, h or d, for example 30d, or leave it empty.")
                     .placeholder("30d").restartRequired(),
                 ConfigField.enumeration("overflow")

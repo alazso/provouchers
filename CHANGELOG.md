@@ -7,6 +7,20 @@ All notable changes to ProVouchers are documented here. This project follows
 ## [Unreleased]
 
 ### Fixed
+- `storage.port` is `0` in a new `config.yml`, and `0` or no `port` at all connects to the
+  backend's default port: 3306 for MySQL and MariaDB, 5432 for PostgreSQL. The shipped
+  `5432` also applied to MySQL and MariaDB, so a new server switched to either of them could
+  not connect until the port was changed. An existing `config.yml` keeps its port.
+- A `stash.expire-after` that is not blank and not a time above zero, such as `1w`, `30`,
+  `0d` or `"30 days"`, logs a warning at startup saying that new Stash entries will not
+  expire, and `/voucher reload` warns that they will not expire after a restart, since the
+  setting needs one. Entries already in the Stash keep their expiry. The value used to be
+  ignored without a word. It is a number followed by `s`, `m`, `h` or `d`, at most
+  `999999999d`, and a number too large to count no longer keeps ProVouchers from enabling.
+- The `locale` comment in a new `config.yml` and the header of `lang/en.yml` say that seven
+  languages ship in `lang/` and are edited there, and that another language starts as a copy
+  of `en.yml`, such as `lang/it.yml`. They said only English ships and suggested copying
+  `en.yml` to `lang/de.yml`, which replaced the bundled German translation.
 - A Stash claim no longer closes or replaces an inventory the player opened while it ran,
   such as a chest, and no longer reopens a Stash the player closed. The Stash refreshes
   after a claim only while the menu the claim started from is still open.

@@ -214,7 +214,8 @@ public record RedeemLimits(boolean rateLimit, int burst, int perSecond,
         };
     }
 
-    private static String shown(Object value) {
+    /** {@code value} as a config.yml problem line shows it: a string in double quotes, a section or list by kind. */
+    static String shown(Object value) {
         return switch (value) {
             case String text -> "\"" + text + "\"";
             case ConfigurationSection ignored -> "a section";
@@ -223,7 +224,8 @@ public record RedeemLimits(boolean rateLimit, int burst, int perSecond,
         };
     }
 
-    private static String problem(String path, String detail) {
+    /** One config.yml problem line: the file, {@code path}, and {@code detail} ended with a period. */
+    static String problem(String path, String detail) {
         return "config.yml " + path + ": " + detail + ".";
     }
 }
