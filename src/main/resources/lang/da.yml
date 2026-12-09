@@ -147,7 +147,7 @@ code:
 stash:
   claimed: "<green>Indløste <gold>{voucher}</gold>."                # {voucher}
   already-claimed: "<red>Den belønning er ikke længere tilgængelig."
-  not-configured: "<red>Belønningens voucher findes ikke længere."
+  not-configured: "<red>Den belønning kan ikke indløses lige nu. Den bliver gemt og vises igen, når den er tilgængelig."
   empty: "<gray>Dit Stash er tomt."
   notify: "{prefix}<gold>Du har <yellow>{count}</yellow> belønning(er) i dit Stash. <gray>Åbn det med <yellow>/stash</yellow>."  # {count}
   claim-all: "<green>Indløs alt"

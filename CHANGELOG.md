@@ -16,6 +16,17 @@ All notable changes to ProVouchers are documented here. This project follows
   menu with its full amount. It could be missing, or show a smaller amount, until the
   Stash was opened again. Claim all goes on to the next card once a refused card is back
   in the Stash.
+- Clicking a Stash card whose voucher is not loaded no longer deletes the card's rewards.
+  This happened in a Stash left open across a `/voucher reload` that failed to load the
+  voucher's file. The claim is refused and the rewards are kept, hidden until the voucher
+  loads again, as Claim all and a newly opened Stash already treated them. The
+  `stash.not-configured` message now says the reward is kept and shows again once it is
+  available; language files already in the plugin's `lang` folder keep the old text until it
+  is changed there.
+- A Stash claim refused, or cut short by the player leaving, just before the server stops
+  or the plugin disables no longer loses its rewards. Shutdown waits for them to be written
+  back, within the 3 seconds it already waits for claims still running, before it closes
+  storage.
 - `/voucher fromhand` refuses an item with a ProVouchers voucher anywhere in its data, such
   as a shulker box, bundle or jukebox that holds vouchers, or an item frame, armor stand or
   spawner picked with its data, with the new `command.fromhand.holds-voucher` message. The

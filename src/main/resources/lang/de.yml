@@ -147,7 +147,7 @@ code:
 stash:
   claimed: "<green><gold>{voucher}</gold> eingelöst."                # {voucher}
   already-claimed: "<red>Diese Belohnung ist nicht mehr verfügbar."
-  not-configured: "<red>Der Gutschein dieser Belohnung existiert nicht mehr."
+  not-configured: "<red>Diese Belohnung kann gerade nicht eingelöst werden. Sie bleibt erhalten und erscheint wieder, sobald sie verfügbar ist."
   empty: "<gray>Dein Stash ist leer."
   notify: "{prefix}<gold>Du hast <yellow>{count}</yellow> Belohnung(en) im Stash. <gray>Öffne ihn mit <yellow>/stash</yellow>."  # {count}
   claim-all: "<green>Alle einlösen"

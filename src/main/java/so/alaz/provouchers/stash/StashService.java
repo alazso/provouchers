@@ -6,6 +6,7 @@ import so.alaz.provouchers.locale.Messages;
 import so.alaz.provouchers.metrics.ErrorReports;
 import so.alaz.provouchers.metrics.MetricCounters;
 import so.alaz.provouchers.platform.PendingSettlements;
+import so.alaz.provouchers.platform.RunningTasks;
 import so.alaz.provouchers.platform.Scheduler;
 import so.alaz.provouchers.platform.TaskGate;
 import so.alaz.provouchers.platform.Text;
@@ -37,7 +38,11 @@ import java.util.logging.Logger;
  * exactly as they were when the claim is refused, or when the player leaves or the plugin disables
  * before the grant. Paper runs neither callback of a hop still scheduled when the plugin disables, so a
  * claim's hop to the player is tracked until it starts, and {@link #settleForShutdown} restores the rows
- * of every hop that never ran.
+ * of every hop that never ran. Restores already writing are tracked too, and {@link #settleForShutdown}
+ * waits for them, for a bounded time, before storage closes.
+ *
+ * <p>A claim never removes the rows of a card whose voucher is not loaded: the menu leaves the card out,
+ * and a claim of it is refused, so the card shows again once the voucher loads.
  */
 public final class StashService {
 
@@ -55,6 +60,8 @@ public final class StashService {
     private final TaskGate removals = new TaskGate();
     /** Removed rows handed to the player's thread that have neither been granted nor restored yet. */
     private final PendingSettlements handOffs = new PendingSettlements();
+    /** Restores sent to the async scheduler that have not finished writing. */
+    private final RunningTasks restores = new RunningTasks();
 
     public StashService(VoucherStorage storage, VoucherRegistry registry, RedeemHandler redeemHandler,
                         Scheduler scheduler, Text text, Messages messages, Logger logger,
@@ -145,12 +152,13 @@ public final class StashService {
      * first, off-thread, so the voucher's conditions and the pre-redeem event run only when this call
      * removed at least one row, and only those rows are granted, on the player's thread. A row queued
      * after the card was built is not touched. Once shutdown settlement begins, a claim removes no rows.
-     * {@code onDone} runs on the player's thread, after a refused card's rows are back in storage.
+     * A card whose voucher is not loaded, for example after a reload that failed to load its file, is
+     * refused at once and keeps its rows. {@code onDone} runs on the player's thread, after a refused card's
+     * rows are back in storage.
      */
     public void claim(Player player, StashCard card, Runnable onDone) {
         Voucher voucher = registry.getVoucher(card.voucherId()).orElse(null);
         if (voucher == null) {
-            discard(card);
             text.send(player, messages.get(player, "stash.not-configured"));
             onDone.run();
             return;
@@ -267,10 +275,11 @@ public final class StashService {
      * Re-inserts removed rows exactly as they were read; the primary key makes a second restore of a row a
      * no-op. Runs on the async scheduler, or on the calling thread while the plugin disables, so it is safe
      * from any thread, including a retired callback running off the region thread. The returned future
-     * completes once every row was written or failed.
+     * completes once every row was written or failed, and is tracked until then for
+     * {@link #settleForShutdown}.
      */
     private CompletableFuture<Void> restore(StashCard taken) {
-        CompletableFuture<Void> restored = new CompletableFuture<>();
+        CompletableFuture<Void> restored = restores.track(new CompletableFuture<>());
         scheduler.asyncOrRun(() -> {
             try {
                 for (StashEntry entry : taken.entries()) {
@@ -286,20 +295,6 @@ public final class StashService {
             }
         });
         return restored;
-    }
-
-    /** Deletes the rows of a card whose voucher is not loaded, stopping at the first storage failure. */
-    private void discard(StashCard card) {
-        scheduler.async(() -> {
-            for (StashEntry entry : card.entries()) {
-                try {
-                    storage.claimStash(entry);
-                } catch (SQLException | RuntimeException ex) {
-                    logger.log(Level.WARNING, "Failed to discard stale stash entry " + entry.id(), ex);
-                    return;
-                }
-            }
-        });
     }
 
     /**
@@ -371,25 +366,33 @@ public final class StashService {
 
     /**
      * Restores the rows of every claim the plugin would otherwise lose by disabling. Call it from
-     * {@code onDisable}, before storage closes. Stops claims from removing further rows and waits up to
-     * {@code wait} for the removals already running, which restore their own rows because their hop to the
-     * player cannot be scheduled. Then restores, on the calling thread, the rows of every claim whose hop
-     * was scheduled but never ran. Logs only when rows were restored, a removal was still running, or a
-     * row failed to restore.
+     * {@code onDisable}, once the plugin is no longer enabled and before storage closes. Stops claims from
+     * removing further rows and waits up to {@code wait} for the removals already running, which restore
+     * their own rows because their hop to the player cannot be scheduled. Then restores, on the calling
+     * thread, the rows of every claim whose hop was scheduled but never ran, and waits until {@code wait}
+     * after this call began for the restores sent to the async scheduler before the plugin disabled. Logs
+     * only when rows were restored, a removal or a restore was still running, or a row failed to restore.
      */
     public void settleForShutdown(Duration wait) {
+        long deadline = System.nanoTime() + Math.max(0, wait.toNanos());
         int running = removals.close(wait);
         int restored = handOffs.settleAll(failure -> {
             logger.log(Level.WARNING, "Failed to restore the rows of an unfinished stash claim during shutdown",
                 failure);
             ErrorReports.report("shutdown.stash-restore", failure);
         });
+        int writing = restores.await(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())));
         if (running > 0) {
             logger.warning("Restored the rows of " + restored + " unfinished stash claim(s) during shutdown, but "
                 + running + " claim(s) were still removing rows after " + wait.toMillis() + " ms. Each restores "
                 + "its rows when it finishes, which fails once storage has closed.");
         } else if (restored > 0) {
             logger.info("Restored the rows of " + restored + " unfinished stash claim(s) during shutdown.");
+        }
+        if (writing > 0) {
+            logger.warning(writing + " refused or interrupted stash claim(s) were still restoring their rows when "
+                + "the shutdown wait of " + wait.toMillis() + " ms ended. A row not restored before storage closes "
+                + "is lost, and each such row is logged with its voucher, amount and player.");
         }
     }
 }
