@@ -59,6 +59,7 @@ command:
   fromhand:
     players-only: "{prefix}<red>Kun spillere kan indfange en genstand."
     empty-hand: "{prefix}<red>Hold den genstand, du vil indfange."
+    holds-voucher: "{prefix}<red>Den genstand indeholder en voucher. Tag først voucherne ud; en voucher:-belønning giver vouchers."
     bad-id: "{prefix}<red><gold>{id}</gold> er ikke et gyldigt filnavn (bogstaver, tal, - og _)."  # {id}
     exists: "{prefix}<red>En voucher ved navn <gold>{id}</gold> findes allerede."     # {id}
     created: "{prefix}<green>Oprettede og indlæste <gold>{id}</gold> (<yellow>{file}</yellow>)."  # {id} {file}

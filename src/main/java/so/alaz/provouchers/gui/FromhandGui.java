@@ -7,6 +7,7 @@ import so.alaz.provouchers.antidupe.VoucherStamp;
 import so.alaz.provouchers.config.ConfigManager;
 import so.alaz.provouchers.locale.Messages;
 import so.alaz.provouchers.platform.ItemBuilder;
+import so.alaz.provouchers.platform.ItemBytes;
 import so.alaz.provouchers.platform.Text;
 
 import java.io.File;
@@ -45,9 +46,22 @@ public final class FromhandGui {
      * time, owner and warning marker) removed, so items built from it carry none of the held item's stamp.
      */
     public String capture(ItemStack held) {
+        return ItemBuilder.serialize(stripped(held));
+    }
+
+    /**
+     * Whether the item {@link #capture} would store for {@code held} still carries a ProVouchers voucher id or
+     * anti-dupe id anywhere in its data: an item inside it at any depth, such as a voucher in a shulker box, a
+     * bundle, an item frame's entity data or a spawner's block data. Throws what serializing the item throws.
+     */
+    public boolean holdsVoucher(ItemStack held) {
+        return ItemBytes.contains(stripped(held).serializeAsBytes(), stamp.markerKeys());
+    }
+
+    private ItemStack stripped(ItemStack held) {
         ItemStack captured = held.asOne();
         captured.editMeta(stamp::clear);
-        return ItemBuilder.serialize(captured);
+        return captured;
     }
 
     /** Whether a voucher or code file with this id already exists on disk. */

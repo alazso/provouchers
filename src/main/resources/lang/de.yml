@@ -59,6 +59,7 @@ command:
   fromhand:
     players-only: "{prefix}<red>Nur Spieler können ein Item erfassen."
     empty-hand: "{prefix}<red>Halte das Item, das du erfassen möchtest."
+    holds-voucher: "{prefix}<red>In diesem Item steckt ein Gutschein. Nimm die Gutscheine zuerst heraus; eine voucher:-Belohnung vergibt Gutscheine."
     bad-id: "{prefix}<red><gold>{id}</gold> ist kein gültiger Dateiname (Buchstaben, Zahlen, - und _)."  # {id}
     exists: "{prefix}<red>Ein Gutschein namens <gold>{id}</gold> existiert bereits."     # {id}
     created: "{prefix}<green><gold>{id}</gold> erstellt und geladen (<yellow>{file}</yellow>)."  # {id} {file}

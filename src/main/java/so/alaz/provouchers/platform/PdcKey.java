@@ -23,6 +23,10 @@ public final class PdcKey<P, C> {
         this.type = type;
     }
 
+    public NamespacedKey key() {
+        return key;
+    }
+
     /** Reads the value from the holder's container, or {@code null} if absent. */
     @Nullable
     public C get(PersistentDataHolder holder) {

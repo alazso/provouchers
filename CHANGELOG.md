@@ -16,6 +16,15 @@ All notable changes to ProVouchers are documented here. This project follows
   menu with its full amount. It could be missing, or show a smaller amount, until the
   Stash was opened again. Claim all goes on to the next card once a refused card is back
   in the Stash.
+- `/voucher fromhand` refuses an item with a ProVouchers voucher anywhere in its data, such
+  as a shulker box, bundle or jukebox that holds vouchers, or an item frame, armor stand or
+  spawner picked with its data, with the new `command.fromhand.holds-voucher` message. The
+  vouchers inside kept their voucher data, so every item the new voucher gave held copies of
+  them, and copies of an anti-dupe voucher shared one anti-dupe id. Give vouchers with a
+  `voucher:` reward. A voucher file captured this way before 1.8.1 still gives the vouchers
+  inside: capture the emptied item under a new id and copy its `item.custom` value into the
+  old file, and into any `item:` reward that uses the old value. Language files already in
+  the plugin's `lang` folder show the new message in English.
 
 ## [1.8.0] - 2026-12-07
 

@@ -59,6 +59,7 @@ command:
   fromhand:
     players-only: "{prefix}<red>Tylko gracze mogą przechwycić przedmiot."
     empty-hand: "{prefix}<red>Trzymaj przedmiot, który chcesz przechwycić."
+    holds-voucher: "{prefix}<red>W tym przedmiocie jest voucher. Najpierw wyjmij vouchery; vouchery daje nagroda voucher:."
     bad-id: "{prefix}<red><gold>{id}</gold> nie jest poprawną nazwą pliku (litery, cyfry, - i _)."  # {id}
     exists: "{prefix}<red>Voucher o nazwie <gold>{id}</gold> już istnieje."     # {id}
     created: "{prefix}<green>Utworzono i wczytano <gold>{id}</gold> (<yellow>{file}</yellow>)."  # {id} {file}

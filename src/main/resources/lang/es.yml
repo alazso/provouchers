@@ -59,6 +59,7 @@ command:
   fromhand:
     players-only: "{prefix}<red>Solo los jugadores pueden capturar un objeto."
     empty-hand: "{prefix}<red>Sostén el objeto que quieres capturar."
+    holds-voucher: "{prefix}<red>Ese objeto contiene un vale. Saca primero los vales; una recompensa voucher: entrega vales."
     bad-id: "{prefix}<red><gold>{id}</gold> no es un nombre de archivo válido (letras, números, - y _)."  # {id}
     exists: "{prefix}<red>Ya existe un vale llamado <gold>{id}</gold>."     # {id}
     created: "{prefix}<green><gold>{id}</gold> creado y cargado (<yellow>{file}</yellow>)."  # {id} {file}
