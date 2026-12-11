@@ -7,6 +7,9 @@ All notable changes to ProVouchers are documented here. This project follows
 ## [Unreleased]
 
 ### Fixed
+- The `stash_expired` metric counts the vouchers in the Stash entries that expired, the same
+  unit `stashed` and `stash_claims` use. It counted entries, so an expired entry holding
+  several vouchers added one.
 - `storage.port` is `0` in a new `config.yml`, and `0` or no `port` at all connects to the
   backend's default port: 3306 for MySQL and MariaDB, 5432 for PostgreSQL. The shipped
   `5432` also applied to MySQL and MariaDB, so a new server switched to either of them could
