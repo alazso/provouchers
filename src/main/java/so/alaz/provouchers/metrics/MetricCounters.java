@@ -76,9 +76,9 @@ public final class MetricCounters {
         stashClaims.add(amount);
     }
 
-    /** Records {@code count} Stash entries swept by the expiry pruner. */
-    public void recordStashExpired(int count) {
-        stashExpired.add(count);
+    /** Records {@code amount} virtual vouchers removed from Stashes by the expiry pruner. */
+    public void recordStashExpired(long amount) {
+        stashExpired.add(amount);
     }
 
     /** Records {@code count} codes written by {@code /voucher gencodes}. */

@@ -13,6 +13,7 @@ import java.sql.Types;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -839,13 +840,35 @@ public final class VoucherStorage {
         }
     }
 
-    /** Removes every entry that has expired at or before {@code now}. Returns the count pruned. */
-    public int pruneExpiredStash(long now) throws SQLException {
-        try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement(
-                 "DELETE FROM provouchers_stash WHERE expires_at IS NOT NULL AND expires_at <= ?")) {
-            statement.setLong(1, now);
-            return statement.executeUpdate();
+    /**
+     * Removes every entry that has expired at or before {@code now}. Returns the number of vouchers the
+     * removed entries held, counting only the entries this call removed.
+     */
+    public long pruneExpiredStash(long now) throws SQLException {
+        try (Connection connection = connection()) {
+            Map<String, Integer> expired = new LinkedHashMap<>();
+            try (PreparedStatement select = connection.prepareStatement(
+                "SELECT id, amount FROM provouchers_stash WHERE expires_at IS NOT NULL AND expires_at <= ?")) {
+                select.setLong(1, now);
+                try (ResultSet rows = select.executeQuery()) {
+                    while (rows.next()) {
+                        expired.put(rows.getString(1), rows.getInt(2));
+                    }
+                }
+            }
+            long vouchers = 0;
+            try (PreparedStatement delete = connection.prepareStatement(
+                "DELETE FROM provouchers_stash WHERE id = ? AND amount = ? AND expires_at <= ?")) {
+                for (Map.Entry<String, Integer> entry : expired.entrySet()) {
+                    delete.setString(1, entry.getKey());
+                    delete.setInt(2, entry.getValue());
+                    delete.setLong(3, now);
+                    if (delete.executeUpdate() > 0) {
+                        vouchers += entry.getValue();
+                    }
+                }
+            }
+            return vouchers;
         }
     }
 }

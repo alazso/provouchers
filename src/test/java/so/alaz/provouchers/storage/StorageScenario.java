@@ -61,7 +61,7 @@ final class StorageScenario {
         assertThat(storage.activeCooldowns(player, now + 200_000)).isEmpty();
 
         StashEntry kept = new StashEntry(UUID.randomUUID(), player, "crate", 2, "vip", StashSource.ADMIN, now, null);
-        StashEntry expiring = new StashEntry(UUID.randomUUID(), player, "gift", 1, null, StashSource.OFFLINE_GIVE,
+        StashEntry expiring = new StashEntry(UUID.randomUUID(), player, "gift", 3, null, StashSource.OFFLINE_GIVE,
             now, now + 60_000);
         storage.addStash(kept);
         storage.addStash(expiring);
@@ -70,7 +70,8 @@ final class StorageScenario {
         assertThat(storage.claimStash(kept)).isFalse();
         assertThat(storage.listStash(player, now)).hasSize(1);
         assertThat(storage.listStash(player, now + 120_000)).isEmpty();
-        assertThat(storage.pruneExpiredStash(now + 120_000)).isEqualTo(1);
+        assertThat(storage.pruneExpiredStash(now + 120_000)).isEqualTo(3);
+        assertThat(storage.pruneExpiredStash(now + 120_000)).isZero();
         assertThat(storage.claimStash(expiring)).isFalse();
     }
 }
