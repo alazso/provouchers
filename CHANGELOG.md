@@ -4,80 +4,76 @@ All notable changes to ProVouchers are documented here. This project follows
 [Semantic Versioning](https://semver.org). Releases before 0.5.0 are listed on the
 [GitHub releases](https://github.com/alazso/provouchers/releases) page.
 
-## [Unreleased]
+## [1.8.1] - 2026-12-11
+
+### Changed
+- With `redeem.confirm-style: gui`, the menu's Redeem works for as long as the menu is open,
+  and the `redeem.confirm-window-seconds` window counts from when the menu opens, not from
+  the first right-click.
+- Language files already in the plugin's `lang` folder show the new messages of this
+  release in English until the keys are added there, and keep the old `stash.not-configured`
+  text until it is changed there.
 
 ### Fixed
-- The `stash_expired` metric counts the vouchers in the Stash entries that expired, the same
-  unit `stashed` and `stash_claims` use. It counted entries, so an expired entry holding
-  several vouchers added one.
+- `/voucher fromhand` refuses an item with a ProVouchers voucher anywhere in its data, such
+  as a shulker box, bundle or jukebox that holds vouchers, or an item frame, armor stand or
+  spawner picked with its data, with the new `command.fromhand.holds-voucher` message. Every
+  item the new voucher gave held copies of those vouchers, and copies of an anti-dupe
+  voucher shared one anti-dupe id. Give vouchers with a `voucher:` reward. A voucher file
+  captured this way before 1.8.1 still gives the vouchers inside: capture the emptied item
+  under a new id and copy its `item.custom` value into the old file, and into any `item:`
+  reward that uses the old value.
+- Vouchers and reward items that do not fit a player's inventory drop in stacks no larger
+  than the item's stack size. An overflow of more than 99, such as `/voucher give` with an
+  amount of 200 or an `item: diamond 128` reward redeemed with a full inventory, dropped as
+  one item the game cannot save and was deleted when its chunk unloaded or the server
+  restarted. One drop spawns at most 2304 stacks; items beyond that are not dropped and the
+  console logs how many.
+- With `redeem.confirm-style: gui`, one confirmation redeems at most one voucher. A second
+  right-click made before the confirm menu showed redeemed the voucher, and the menu's
+  Redeem button could then redeem another one. Redeem acts only on the voucher the menu
+  shows, still held in the same hand.
+- Clicking a Stash card whose voucher is not loaded no longer deletes the card's rewards,
+  which happened in a Stash left open across a `/voucher reload` that failed to load the
+  voucher's file. The claim is refused and the rewards are kept, hidden until the voucher
+  loads again. The `stash.not-configured` message now says so.
+- A Stash claim refused, or cut short by the player leaving, just before the server stops
+  or the plugin disables no longer loses its rewards. Shutdown waits for them to be written
+  back, within the 3 seconds it already waits for running claims.
+- A Stash claim no longer closes or replaces an inventory the player opened while it ran,
+  no longer reopens a Stash the player closed, and keeps the page the player is on. A card
+  whose claim is refused, for example by a condition, stays in the refreshed menu with its
+  full amount, and Claim all goes on to the next card.
 - `storage.port` is `0` in a new `config.yml`, and `0` or no `port` at all connects to the
   backend's default port: 3306 for MySQL and MariaDB, 5432 for PostgreSQL. The shipped
   `5432` also applied to MySQL and MariaDB, so a new server switched to either of them could
   not connect until the port was changed. An existing `config.yml` keeps its port.
-- A `stash.expire-after` that is not blank and not a time above zero, such as `1w`, `30`,
-  `0d` or `"30 days"`, logs a warning at startup saying that new Stash entries will not
-  expire, and `/voucher reload` warns that they will not expire after a restart, since the
-  setting needs one. Entries already in the Stash keep their expiry. The value used to be
-  ignored without a word. It is a number followed by `s`, `m`, `h` or `d`, at most
-  `999999999d`, and a number too large to count no longer keeps ProVouchers from enabling.
-- The `locale` comment in a new `config.yml` and the header of `lang/en.yml` say that seven
-  languages ship in `lang/` and are edited there, and that another language starts as a copy
-  of `en.yml`, such as `lang/it.yml`. They said only English ships and suggested copying
-  `en.yml` to `lang/de.yml`, which replaced the bundled German translation.
-- A Stash claim no longer closes or replaces an inventory the player opened while it ran,
-  such as a chest, and no longer reopens a Stash the player closed. The Stash refreshes
-  after a claim only while the menu the claim started from is still open.
-- The Stash menu refreshed after a claim shows the page the player is on. Turning pages
-  while the claim ran used to send the player back to the page the claim started from.
-- A Stash card whose claim is refused, for example by a condition, stays in the refreshed
-  menu with its full amount. It could be missing, or show a smaller amount, until the
-  Stash was opened again. Claim all goes on to the next card once a refused card is back
-  in the Stash.
-- Clicking a Stash card whose voucher is not loaded no longer deletes the card's rewards.
-  This happened in a Stash left open across a `/voucher reload` that failed to load the
-  voucher's file. The claim is refused and the rewards are kept, hidden until the voucher
-  loads again, as Claim all and a newly opened Stash already treated them. The
-  `stash.not-configured` message now says the reward is kept and shows again once it is
-  available; language files already in the plugin's `lang` folder keep the old text until it
-  is changed there.
-- A Stash claim refused, or cut short by the player leaving, just before the server stops
-  or the plugin disables no longer loses its rewards. Shutdown waits for them to be written
-  back, within the 3 seconds it already waits for claims still running, before it closes
-  storage.
-- `/voucher fromhand` refuses an item with a ProVouchers voucher anywhere in its data, such
-  as a shulker box, bundle or jukebox that holds vouchers, or an item frame, armor stand or
-  spawner picked with its data, with the new `command.fromhand.holds-voucher` message. The
-  vouchers inside kept their voucher data, so every item the new voucher gave held copies of
-  them, and copies of an anti-dupe voucher shared one anti-dupe id. Give vouchers with a
-  `voucher:` reward. A voucher file captured this way before 1.8.1 still gives the vouchers
-  inside: capture the emptied item under a new id and copy its `item.custom` value into the
-  old file, and into any `item:` reward that uses the old value. Language files already in
-  the plugin's `lang` folder show the new message in English.
-- Vouchers and reward items that do not fit a player's inventory drop at their feet in
-  stacks no larger than the item's stack size. An overflow of more than 99, such as from
-  `/voucher give` with an amount of 200 or an `item: diamond 128` reward redeemed with a
-  full inventory, used to drop as one item the game cannot save, so it was deleted when its
-  chunk unloaded or the server restarted. One drop spawns at most 2304 stacks; items beyond
-  that are not dropped and the console logs how many.
-- With `redeem.confirm-style: gui`, one confirmation redeems at most one voucher. A second
-  right-click made before the confirm menu showed redeemed the voucher, and the menu's
-  Redeem button could then redeem another one; the menu now stays closed in that case.
-  Redeem acts only on the voucher the menu shows, still held in the same hand.
+- A `stash.expire-after` that is not blank and not a time above zero, such as `1w`, `30` or
+  `"30 days"`, logs a warning at startup saying that new Stash entries will not expire, and
+  `/voucher reload` warns that they will not expire after a restart, since the setting needs
+  one. Entries already in the Stash keep their expiry. The value used to be ignored without
+  a word. It is a number followed by `s`, `m`, `h` or `d`, at most `999999999d`, and a
+  number too large to count no longer keeps ProVouchers from enabling.
 - A voucher whose icon cannot be built no longer keeps the Stash or `/voucher preview` from
   opening. It shows as paper named after the voucher, its Stash card can still be claimed,
   and the error is logged with the voucher's id.
 - A voucher file whose `item.material`, or the `material` of an entry under `items:`, is a
   block that is not an item, such as `carrots`, fails to load with an error saying so,
-  unless that item sets `custom`. It used to load, but its item could never be given or
-  shown.
+  unless that item sets `custom` or `skull`. It used to load, but its item could never be
+  given or shown.
 - A voucher with `item.hide-tooltip: true` shows its tooltip in the shop and in the Stash,
-  so a listing shows its price, amount and buy hint, and a Stash card its amount, expiry
-  and claim hint. The vouchers players get still hide their tooltip.
-- The Stash page arrows and the two-step confirm menu are translated, with the new
-  `stash.previous` and `stash.next` messages and the new `redeem.confirm-menu` section
-  (`title`, `redeem`, `redeem-lore`, `cancel` and `cancel-lore`) in every bundled language.
-  They were always in English. Language files already in the plugin's `lang` folder show
-  these texts in English until the keys are added there.
+  so a listing shows its price and a Stash card its amount and expiry. The vouchers players
+  get still hide their tooltip.
+- The Stash page arrows and the two-step confirm menu are translated in every bundled
+  language, with the new `stash.previous` and `stash.next` messages and the new
+  `redeem.confirm-menu` section (`title`, `redeem`, `redeem-lore`, `cancel` and
+  `cancel-lore`). They were always in English.
+- The `locale` comment in a new `config.yml` and the header of `lang/en.yml` say that seven
+  languages ship in `lang/` and are edited there, and that another language starts as a copy
+  of `en.yml`, such as `lang/it.yml`. They suggested copying `en.yml` to `lang/de.yml`,
+  which replaced the bundled German translation.
+- The `stash_expired` metric counts the vouchers in the Stash entries that expired, the same
+  unit `stashed` and `stash_claims` use. It counted entries.
 - A click, drag or close in a chest, barrel or other block container no longer makes
   ProVouchers copy the container with all its items to check whether it is a menu.
 - A menu that another plugin stops from opening, such as a combat-tag plugin, is no longer
