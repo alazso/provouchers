@@ -3,6 +3,7 @@ package so.alaz.provouchers.config;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import so.alaz.provouchers.reward.LocationSpec;
+import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherBundle;
@@ -67,6 +68,35 @@ class VoucherParserTest {
         assertThat(voucher.rewards().get(0).type()).isEqualTo(RewardType.CONSOLE_COMMAND);
         assertThat(voucher.randomRewards()).hasSize(2);
         assertThat(voucher.randomRewards().get(0).weight()).isEqualTo(80.0);
+    }
+
+    @Test
+    void readsAChanceOnRewardLinesAndRandomSetLines() throws Exception {
+        Voucher voucher = VoucherParser.parseVoucher(yaml("""
+            item:
+              material: PAPER
+            rewards:
+              - "message: hi"
+              - "50% item: DIAMOND 3"
+            random-rewards:
+              - weight: 1
+                rewards:
+                  - "0.5% teleport: spawn"
+            """), "lucky");
+
+        assertThat(voucher.rewards()).containsExactly(new RewardLine(RewardType.MESSAGE, "hi"),
+            new RewardLine(RewardType.ITEM, "DIAMOND 3", 50));
+        assertThat(voucher.randomRewards().get(0).rewards())
+            .containsExactly(new RewardLine(RewardType.TELEPORT, "spawn", 0.5));
+    }
+
+    @Test
+    void failsAFileWithAChanceOutsideItsRange() throws Exception {
+        YamlConfiguration config = yaml("item:\n  material: PAPER\nrewards:\n  - \"0% item: DIAMOND\"\n");
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(config, "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("voucher 'bad': Reward chance 0% in '0% item: DIAMOND' must be above 0% and at most"
+                + " 100%");
     }
 
     @Test

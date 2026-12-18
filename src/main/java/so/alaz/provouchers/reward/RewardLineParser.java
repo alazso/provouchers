@@ -5,6 +5,9 @@ import so.alaz.provouchers.platform.ItemBuilder;
 import so.alaz.provouchers.voucher.CustomItemRef;
 import so.alaz.provouchers.voucher.Materials;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /**
  * Parses reward strings of the form {@code "<type>: <payload>"} into
  * {@link RewardLine}s. The keyword is everything before the first colon; the
@@ -15,9 +18,13 @@ import so.alaz.provouchers.voucher.Materials;
  * resolved when the reward runs. A type with a
  * {@link RewardType#defaultValue()}, such as {@code heal}, can also be written as
  * its keyword alone or with nothing after the colon, and the line then holds that
- * value.
+ * value. A line may start with a chance, a number and a percent sign followed by a space, such as
+ * {@code 50% item: diamond}; it then runs on that share of redeems.
  */
 public final class RewardLineParser {
+
+    private static final Pattern CHANCE = Pattern.compile("\\s*(\\d+(?:\\.\\d+)?)%\\s+(\\S.*)", Pattern.DOTALL);
+    private static final Pattern CHANCE_LIKE = Pattern.compile("[\\d.,]+\\s*%.*", Pattern.DOTALL);
 
     private RewardLineParser() {
     }
@@ -26,12 +33,27 @@ public final class RewardLineParser {
      * Parses a single reward line.
      *
      * @throws IllegalArgumentException if the keyword is unknown, if the line has no colon and is not the
-     *     keyword of a type with a {@link RewardType#defaultValue()}, or if the payload is not valid
+     *     keyword of a type with a {@link RewardType#defaultValue()}, if the payload is not valid, or if a chance is
+     *     not above 0% and at most 100%
      */
     public static RewardLine parse(String line) {
         if (line == null) {
             throw new IllegalArgumentException("Reward line must not be null");
         }
+        Matcher chance = CHANCE.matcher(line);
+        if (!chance.matches()) {
+            return parseLine(line);
+        }
+        double percent = Double.parseDouble(chance.group(1));
+        if (!(percent > 0 && percent <= RewardLine.ALWAYS)) {
+            throw new IllegalArgumentException("Reward chance " + chance.group(1) + "% in '" + line
+                + "' must be above 0% and at most 100%");
+        }
+        RewardLine parsed = parseLine(chance.group(2));
+        return new RewardLine(parsed.type(), parsed.payload(), percent);
+    }
+
+    private static RewardLine parseLine(String line) {
         int colon = line.indexOf(':');
         if (colon < 0) {
             RewardType bare = RewardType.fromKeyword(line);
@@ -46,7 +68,10 @@ public final class RewardLineParser {
         RewardType type = RewardType.fromKeyword(keyword);
         if (type == null) {
             String hint = keyword.trim().equalsIgnoreCase("warp")
-                ? "; run the warp plugin's command instead, such as command: warp <name> %player%" : "";
+                ? "; run the warp plugin's command instead, such as command: warp <name> %player%"
+                : CHANCE_LIKE.matcher(keyword.trim()).matches()
+                ? "; write a chance as a number, a percent sign and a space before the type, such as 50% item: diamond"
+                : "";
             throw new IllegalArgumentException("Unknown reward type '" + keyword.trim() + "' in '" + line
                 + "'" + hint);
         }

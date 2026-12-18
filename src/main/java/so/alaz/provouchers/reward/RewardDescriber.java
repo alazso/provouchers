@@ -2,6 +2,7 @@ package so.alaz.provouchers.reward;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -62,16 +63,24 @@ public final class RewardDescriber {
         };
     }
 
-    /** Describes every loot reward in order; non-loot and malformed lines are dropped. */
+    /**
+     * Describes every loot reward in order, a line with a chance followed by it, such as
+     * {@code 3x Diamond (50% chance)}; non-loot and malformed lines are dropped.
+     */
     public static List<String> describeAll(List<RewardLine> rewards) {
         List<String> out = new ArrayList<>();
         for (RewardLine reward : rewards) {
             String line = safeDescribe(reward);
             if (line != null) {
-                out.add(line);
+                out.add(reward.hasChance() ? line + " (" + percent(reward.chance()) + "% chance)" : line);
             }
         }
         return out;
+    }
+
+    /** A chance without trailing zeros, such as {@code 50} or {@code 0.5}. */
+    private static String percent(double chance) {
+        return BigDecimal.valueOf(chance).stripTrailingZeros().toPlainString();
     }
 
     /**
