@@ -22,6 +22,11 @@ class RewardDescriberTest {
             new RewardSet(1, List.of(new RewardLine(RewardType.ITEM, "DIAMOND"),
                 new RewardLine(RewardType.ITEM, "EMERALD", 25))))))
             .containsExactly("100%: 1x Diamond + 1x Emerald (25% chance)");
+        assertThat(RewardDescriber.describeRandom(List.of(
+            new RewardSet(1, List.of(new RewardLine(RewardType.CONSOLE_COMMAND, "say a", 50))),
+            new RewardSet(1, List.of(new RewardLine(RewardType.CONSOLE_COMMAND, "say b", 50),
+                new RewardLine(RewardType.MESSAGE, "hi"))))))
+            .containsExactly("50%: a possible reward", "50%: a reward");
     }
 
     @Test

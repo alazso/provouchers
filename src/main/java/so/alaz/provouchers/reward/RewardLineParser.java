@@ -62,16 +62,14 @@ public final class RewardLineParser {
                 return new RewardLine(bare, value);
             }
             throw new IllegalArgumentException("Reward '" + line + "' is missing a '<type>: <value>' "
-                + "separator");
+                + "separator" + chanceHint(line));
         }
         String keyword = line.substring(0, colon);
         RewardType type = RewardType.fromKeyword(keyword);
         if (type == null) {
             String hint = keyword.trim().equalsIgnoreCase("warp")
                 ? "; run the warp plugin's command instead, such as command: warp <name> %player%"
-                : CHANCE_LIKE.matcher(keyword.trim()).matches()
-                ? "; write a chance as a number, a percent sign and a space before the type, such as 50% item: diamond"
-                : "";
+                : chanceHint(keyword);
             throw new IllegalArgumentException("Unknown reward type '" + keyword.trim() + "' in '" + line
                 + "'" + hint);
         }
@@ -104,6 +102,13 @@ public final class RewardLineParser {
             default -> { /* other reward types have free-form payloads */ }
         }
         return new RewardLine(type, payload);
+    }
+
+    /** The advice for a chance written in another form, or an empty string when {@code text} has none. */
+    private static String chanceHint(String text) {
+        return CHANCE_LIKE.matcher(text.trim()).matches()
+            ? "; write a chance as a number, a percent sign and a space before the type, such as 50% item: diamond"
+            : "";
     }
 
     private static void validateItemPayload(String payload) {

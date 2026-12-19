@@ -45,7 +45,7 @@ class RewardLineParserTest {
     @Test
     void namesTheChanceFormForAMisplacedChance() {
         for (String line : List.of("50%: item: DIAMOND", "50 % item: DIAMOND", "0,5% item: DIAMOND",
-                "50%item: DIAMOND")) {
+                "50%item: DIAMOND", "50%heal", "50 % heal")) {
             assertThatThrownBy(() -> RewardLineParser.parse(line))
                 .as(line)
                 .isInstanceOf(IllegalArgumentException.class)

@@ -86,14 +86,15 @@ public final class RewardDescriber {
     /**
      * Describes weighted random sets, each prefixed with its chance percentage. A set's
      * loot lines are joined with {@code " + "}; a set with no previewable loot shows a
-     * generic {@code "a reward"}.
+     * generic {@code "a reward"}, or {@code "a possible reward"} when every line of the set has a chance.
      */
     public static List<String> describeRandom(List<RewardSet> sets) {
         double total = sets.stream().mapToDouble(RewardSet::weight).sum();
         List<String> out = new ArrayList<>();
         for (RewardSet set : sets) {
             List<String> parts = describeAll(set.rewards());
-            String body = parts.isEmpty() ? "a reward" : String.join(" + ", parts);
+            String body = !parts.isEmpty() ? String.join(" + ", parts)
+                : set.rewards().stream().allMatch(RewardLine::hasChance) ? "a possible reward" : "a reward";
             int percent = total > 0 ? (int) Math.round(set.weight() / total * 100.0) : 0;
             out.add(percent + "%: " + body);
         }

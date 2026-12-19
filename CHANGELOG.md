@@ -14,8 +14,9 @@ All notable changes to ProVouchers are documented here. This project follows
   `rewards:` and in the sets of `random-rewards:`, where it is rolled after its set is
   picked, for vouchers and codes. The chance is above `0%` and at most `100%`, and a file
   with any other value fails to load. The reward preview, opened by left-clicking a held
-  voucher when `redeem.left-click-preview` is on, shows the chance after the reward, such as
-  `3x Diamond (50% chance)`.
+  voucher when `redeem.left-click-preview` is on, shows the chance after each reward it
+  lists, such as `3x Diamond (50% chance)`, and shows a random set that lists none and may
+  give nothing as `a possible reward`.
 
 ## [1.8.1] - 2026-12-11
 
