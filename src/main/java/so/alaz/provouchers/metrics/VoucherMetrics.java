@@ -101,6 +101,7 @@ public final class VoucherMetrics {
             MetricChart.stringList("condition_types_used", () -> conditionTypes(registry)),
             MetricChart.stringList("item_providers_used", () -> itemProviders(registry)),
             MetricChart.bool("uses_random_rewards", () -> anyRandomRewards(registry)),
+            MetricChart.bool("uses_reward_chance", () -> anyRewardChance(registry)),
             MetricChart.bool("uses_cooldowns", () -> anyCooldowns(registry)),
             MetricChart.bool("uses_expiry", () -> anyExpiry(registry)),
             MetricChart.bool("uses_conditions", () -> anyConditions(registry)),
@@ -118,6 +119,7 @@ public final class VoucherMetrics {
             MetricChart.counter("dupes_blocked", counters::duplicatesBlocked),
             MetricChart.counter("condition_denials", counters::conditionDenials),
             MetricChart.string("top_reward_granted", counters::topRewardGranted),
+            MetricChart.counter("chance_rolls", counters::chanceRolls),
             MetricChart.counter("stashed", counters::stashed),
             MetricChart.counter("stash_claims", counters::stashClaims),
             MetricChart.counter("stash_expired", counters::stashExpired),
@@ -303,6 +305,25 @@ public final class VoucherMetrics {
             }
         }
         return false;
+    }
+
+    private static boolean anyRewardChance(VoucherRegistry registry) {
+        for (Voucher voucher : registry.vouchers()) {
+            if (hasChance(voucher.rewards(), voucher.randomRewards())) {
+                return true;
+            }
+        }
+        for (VoucherCode code : registry.codeDefinitions()) {
+            if (hasChance(code.rewards(), code.randomRewards())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasChance(List<RewardLine> always, List<RewardSet> random) {
+        return always.stream().anyMatch(RewardLine::hasChance)
+            || random.stream().anyMatch(set -> set.rewards().stream().anyMatch(RewardLine::hasChance));
     }
 
     private static boolean anyTwoStep(VoucherRegistry registry) {

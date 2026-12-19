@@ -167,6 +167,7 @@ rewards:
   # - "discord: @announce %player% hit the rare reward!"   # webhook named above (content)
   # - "discord: @rare-drop"                                # named webhook with a payload template
   # - "discord: https://discord.com/api/webhooks/.. %player% redeemed!"  # or an inline webhook URL
+  # - "10% item: diamond 5"                            # a leading percent runs the line on that share of redeems, rolled on its own
 
 # ---- Random rewards: one weighted set is rolled, on top of rewards ----------
 random-rewards:

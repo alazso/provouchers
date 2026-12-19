@@ -9,6 +9,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RewardDescriberTest {
 
     @Test
+    void followsALineWithAChanceWithIt() {
+        assertThat(RewardDescriber.describeAll(List.of(
+            new RewardLine(RewardType.ITEM, "DIAMOND 3", 50),
+            new RewardLine(RewardType.ITEM, "EMERALD", 0.5),
+            new RewardLine(RewardType.ITEM, "GOLD_INGOT", 12.25),
+            new RewardLine(RewardType.CONSOLE_COMMAND, "say hi", 10),
+            new RewardLine(RewardType.ITEM, "IRON_INGOT"))))
+            .containsExactly("3x Diamond (50% chance)", "1x Emerald (0.5% chance)", "1x Gold Ingot (12.25% chance)",
+                "1x Iron Ingot");
+        assertThat(RewardDescriber.describeRandom(List.of(
+            new RewardSet(1, List.of(new RewardLine(RewardType.ITEM, "DIAMOND"),
+                new RewardLine(RewardType.ITEM, "EMERALD", 25))))))
+            .containsExactly("100%: 1x Diamond + 1x Emerald (25% chance)");
+        assertThat(RewardDescriber.describeRandom(List.of(
+            new RewardSet(1, List.of(new RewardLine(RewardType.CONSOLE_COMMAND, "say a", 50))),
+            new RewardSet(1, List.of(new RewardLine(RewardType.CONSOLE_COMMAND, "say b", 50),
+                new RewardLine(RewardType.MESSAGE, "hi"))))))
+            .containsExactly("50%: a possible reward", "50%: a reward");
+    }
+
+    @Test
     void describesItemWithLiteralAmount() {
         assertThat(RewardDescriber.describe(new RewardLine(RewardType.ITEM, "DIAMOND 5"))).isEqualTo("5x Diamond");
     }

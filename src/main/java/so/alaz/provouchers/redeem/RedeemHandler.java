@@ -991,7 +991,13 @@ public final class RedeemHandler {
 
     private void grant(Player player, String source, List<RewardLine> always, List<RewardSet> random,
                        @Nullable String argument, boolean quiet, RewardRefs refs) {
-        List<RewardLine> granted = RewardSelection.gather(always, random, ThreadLocalRandom.current());
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        List<RewardLine> gathered = RewardSelection.gather(always, random, rng);
+        int chanced = (int) gathered.stream().filter(RewardLine::hasChance).count();
+        if (chanced > 0) {
+            counters.recordChanceRolls(chanced);
+        }
+        List<RewardLine> granted = RewardSelection.roll(gathered, rng);
         for (RewardLine line : granted) {
             counters.recordRewardGranted(line.type());
         }

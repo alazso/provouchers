@@ -10,6 +10,58 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RewardLineParserTest {
 
     @Test
+    void readsALeadingChance() {
+        RewardLine reward = RewardLineParser.parse("50% item: DIAMOND 3");
+        assertThat(reward).isEqualTo(new RewardLine(RewardType.ITEM, "DIAMOND 3", 50));
+        assertThat(reward.hasChance()).isTrue();
+
+        assertThat(RewardLineParser.parse("  0.5%   command: say hi"))
+            .isEqualTo(new RewardLine(RewardType.CONSOLE_COMMAND, "say hi", 0.5));
+        assertThat(RewardLineParser.parse("25% heal")).isEqualTo(new RewardLine(RewardType.HEAL, "full", 25));
+        assertThat(RewardLineParser.parse("10% ia: wings 2").payload()).isEqualTo("itemsadder:wings 2");
+        assertThat(RewardLineParser.parse("10% message: line one\nline two").payload())
+            .isEqualTo("line one\nline two");
+    }
+
+    @Test
+    void aLineWithoutAChanceOrAtOneHundredPercentAlwaysRuns() {
+        assertThat(RewardLineParser.parse("item: DIAMOND").chance()).isEqualTo(RewardLine.ALWAYS);
+        assertThat(RewardLineParser.parse("item: DIAMOND").hasChance()).isFalse();
+        assertThat(RewardLineParser.parse("100% item: DIAMOND").hasChance()).isFalse();
+        assertThat(RewardLineParser.parse("heal: 50%")).isEqualTo(new RewardLine(RewardType.HEAL, "50%"));
+    }
+
+    @Test
+    void rejectsAChanceOutsideItsRange() {
+        assertThatThrownBy(() -> RewardLineParser.parse("0% item: DIAMOND"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Reward chance 0% in '0% item: DIAMOND' must be above 0% and at most 100%");
+        assertThatThrownBy(() -> RewardLineParser.parse("100.5% item: DIAMOND"))
+            .hasMessageContaining("must be above 0% and at most 100%");
+        assertThatThrownBy(() -> RewardLineParser.parse("150% item: DIAMOND"))
+            .hasMessageContaining("must be above 0% and at most 100%");
+    }
+
+    @Test
+    void namesTheChanceFormForAMisplacedChance() {
+        for (String line : List.of("50%: item: DIAMOND", "50 % item: DIAMOND", "0,5% item: DIAMOND",
+                "50%item: DIAMOND", "50%heal", "50 % heal")) {
+            assertThatThrownBy(() -> RewardLineParser.parse(line))
+                .as(line)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("such as 50% item: diamond");
+        }
+    }
+
+    @Test
+    void stillValidatesThePayloadAfterAChance() {
+        assertThatThrownBy(() -> RewardLineParser.parse("50% item: NOT_A_MATERIAL"))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RewardLineParser.parse("50% warp: spawn"))
+            .hasMessageContaining("Unknown reward type 'warp'");
+    }
+
+    @Test
     void parsesKnownTypesAndTrimsOneLeadingSpace() {
         RewardLine reward = RewardLineParser.parse("command: give %player% diamond 1");
         assertThat(reward.type()).isEqualTo(RewardType.CONSOLE_COMMAND);

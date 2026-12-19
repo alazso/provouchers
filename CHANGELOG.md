@@ -6,6 +6,18 @@ All notable changes to ProVouchers are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+- A reward line can start with a chance: a number, a percent sign and a space, such as
+  `- "50% item: diamond 3"` or `- "0.5% broadcast: <gold>%player% got lucky!"`. The line
+  then runs on that share of redeems, rolled on its own for each redeem and apart from every
+  other line, so two `50%` lines can both run, one of them, or neither. It works in
+  `rewards:` and in the sets of `random-rewards:`, where it is rolled after its set is
+  picked, for vouchers and codes. The chance is above `0%` and at most `100%`, and a file
+  with any other value fails to load. The reward preview, opened by left-clicking a held
+  voucher when `redeem.left-click-preview` is on, shows the chance after each reward it
+  lists, such as `3x Diamond (50% chance)`, and shows a random set that lists none and may
+  give nothing as `a possible reward`.
+
 ## [1.8.1] - 2026-12-11
 
 ### Changed

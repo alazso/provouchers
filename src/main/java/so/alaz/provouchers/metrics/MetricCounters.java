@@ -32,6 +32,7 @@ public final class MetricCounters {
     private final LongAdder rateLimited = new LongAdder();
     private final LongAdder codeLimitsReached = new LongAdder();
     private final LongAdder shopPurchases = new LongAdder();
+    private final LongAdder chanceRolls = new LongAdder();
     private final Map<RewardType, LongAdder> rewardsGranted = new EnumMap<>(RewardType.class);
     private final LongAdder placeholderRequests = new LongAdder();
     private final Set<String> placeholdersRequested = ConcurrentHashMap.newKeySet();
@@ -106,6 +107,11 @@ public final class MetricCounters {
         shopPurchases.increment();
     }
 
+    /** Records {@code count} reward lines with a chance rolled by one redeem, won or lost. */
+    public void recordChanceRolls(int count) {
+        chanceRolls.add(count);
+    }
+
     /** Records a request for one of ProVouchers' own placeholders, by its name or prefix. */
     public void recordPlaceholderRequest(String name) {
         placeholderRequests.increment();
@@ -167,6 +173,10 @@ public final class MetricCounters {
 
     public long shopPurchases() {
         return shopPurchases.sum();
+    }
+
+    public long chanceRolls() {
+        return chanceRolls.sum();
     }
 
     public long placeholderRequests() {

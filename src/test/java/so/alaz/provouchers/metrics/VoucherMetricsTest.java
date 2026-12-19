@@ -2,6 +2,9 @@ package so.alaz.provouchers.metrics;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.reward.RewardLine;
+import so.alaz.provouchers.reward.RewardSet;
+import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
@@ -40,6 +43,7 @@ class VoucherMetricsTest {
             "condition_types_used:STRING_LIST",
             "item_providers_used:STRING_LIST",
             "uses_random_rewards:BOOL",
+            "uses_reward_chance:BOOL",
             "uses_cooldowns:BOOL",
             "uses_expiry:BOOL",
             "uses_conditions:BOOL",
@@ -55,6 +59,7 @@ class VoucherMetricsTest {
             "dupes_blocked:COUNTER",
             "condition_denials:COUNTER",
             "top_reward_granted:STRING",
+            "chance_rolls:COUNTER",
             "stashed:COUNTER",
             "stash_claims:COUNTER",
             "stash_expired:COUNTER",
@@ -209,6 +214,25 @@ class VoucherMetricsTest {
 
         assertThat(chart(configured, "shop_purchases").counterSupplier.getAsLong()).isEqualTo(2);
         assertThat(chart(configured, "shop_listings").intSupplier.get()).isZero();
+    }
+
+    @Test
+    void chartsRewardChanceAdoptionAndRolls() {
+        MetricCounters counters = new MetricCounters();
+        VoucherRegistry registry = new VoucherRegistry();
+        List<MetricChart> configured = VoucherMetrics.charts(registry, counters, () -> "sqlite", () -> "none",
+            YamlConfiguration::new, false);
+        registry.register(code("PLAIN"));
+        assertThat(chart(configured, "uses_reward_chance").boolSupplier.get()).isFalse();
+
+        registry.register(new VoucherCode("LUCKY", false, -1, 1, null, null, List.<Map<String, Object>>of(),
+            List.of(), List.of(new RewardSet(1, List.of(new RewardLine(RewardType.ITEM, "DIAMOND", 5)))),
+            Map.of(), false, true, null, Map.of(), Map.of()));
+        counters.recordChanceRolls(2);
+        counters.recordChanceRolls(1);
+
+        assertThat(chart(configured, "uses_reward_chance").boolSupplier.get()).isTrue();
+        assertThat(chart(configured, "chance_rolls").counterSupplier.getAsLong()).isEqualTo(3);
     }
 
     private static VoucherCode code(String value) {

@@ -22,4 +22,18 @@ public final class RewardSelection {
         }
         return granted;
     }
+
+    /**
+     * The lines of {@code lines} that run, in order: every line without a chance, and each line with one that wins
+     * its own roll with {@code rng}.
+     */
+    public static List<RewardLine> roll(List<RewardLine> lines, Random rng) {
+        List<RewardLine> kept = new ArrayList<>(lines.size());
+        for (RewardLine line : lines) {
+            if (!line.hasChance() || rng.nextDouble() * RewardLine.ALWAYS < line.chance()) {
+                kept.add(line);
+            }
+        }
+        return kept;
+    }
 }

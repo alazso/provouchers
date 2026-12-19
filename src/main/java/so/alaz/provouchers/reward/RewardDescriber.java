@@ -2,6 +2,7 @@ package so.alaz.provouchers.reward;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -62,29 +63,38 @@ public final class RewardDescriber {
         };
     }
 
-    /** Describes every loot reward in order; non-loot and malformed lines are dropped. */
+    /**
+     * Describes every loot reward in order, a line with a chance followed by it, such as
+     * {@code 3x Diamond (50% chance)}; non-loot and malformed lines are dropped.
+     */
     public static List<String> describeAll(List<RewardLine> rewards) {
         List<String> out = new ArrayList<>();
         for (RewardLine reward : rewards) {
             String line = safeDescribe(reward);
             if (line != null) {
-                out.add(line);
+                out.add(reward.hasChance() ? line + " (" + percent(reward.chance()) + "% chance)" : line);
             }
         }
         return out;
     }
 
+    /** A chance without trailing zeros, such as {@code 50} or {@code 0.5}. */
+    private static String percent(double chance) {
+        return BigDecimal.valueOf(chance).stripTrailingZeros().toPlainString();
+    }
+
     /**
      * Describes weighted random sets, each prefixed with its chance percentage. A set's
      * loot lines are joined with {@code " + "}; a set with no previewable loot shows a
-     * generic {@code "a reward"}.
+     * generic {@code "a reward"}, or {@code "a possible reward"} when every line of the set has a chance.
      */
     public static List<String> describeRandom(List<RewardSet> sets) {
         double total = sets.stream().mapToDouble(RewardSet::weight).sum();
         List<String> out = new ArrayList<>();
         for (RewardSet set : sets) {
             List<String> parts = describeAll(set.rewards());
-            String body = parts.isEmpty() ? "a reward" : String.join(" + ", parts);
+            String body = !parts.isEmpty() ? String.join(" + ", parts)
+                : set.rewards().stream().allMatch(RewardLine::hasChance) ? "a possible reward" : "a reward";
             int percent = total > 0 ? (int) Math.round(set.weight() / total * 100.0) : 0;
             out.add(percent + "%: " + body);
         }
