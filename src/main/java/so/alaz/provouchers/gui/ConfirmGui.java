@@ -38,7 +38,8 @@ public final class ConfirmGui {
 
     /**
      * Waits for the voucher's display item, then, on the player's thread, opens the menu if {@code show}
-     * returns {@code true} at that moment. {@code onConfirm} runs when Redeem is clicked and {@code onCancel}
+     * returns {@code true} at that moment. The voucher shows its tooltip even with
+     * {@code item.hide-tooltip}. {@code onConfirm} runs when Redeem is clicked and {@code onCancel}
      * when Cancel is clicked, each on the player's thread after the menu closes.
      */
     public void open(Player player, Voucher voucher, BooleanSupplier show, Runnable onConfirm, Runnable onCancel) {
@@ -53,7 +54,7 @@ public final class ConfirmGui {
                     onConfirm.run();
                     return GuiAction.none();
                 }))
-                .button(13, Button.display(display))
+                .button(13, Button.display(MenuIcons.withTooltip(display)))
                 .button(15, Button.of(button(player, Material.RED_CONCRETE, "cancel"), click -> {
                     click.getPlayer().closeInventory();
                     onCancel.run();

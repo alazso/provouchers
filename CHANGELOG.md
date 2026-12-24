@@ -34,8 +34,7 @@ All notable changes to ProVouchers are documented here. This project follows
   still gives the current rewards when redeemed. Once its list differs from the current one,
   it does not stack with copies given afterwards, nor with copies worded in another
   language. Stash cards, shop listings and the confirm and preview menus always show the
-  current list, except that the confirm menu and `/voucher preview` hide it for a voucher
-  with `item.hide-tooltip: true`.
+  current list.
 - The `uses_reward_lore` metric reports whether any voucher lists its rewards in its lore.
 
 ### Changed
@@ -46,8 +45,9 @@ All notable changes to ProVouchers are documented here. This project follows
   messages in English until the keys are added there.
 
 ### Fixed
-- The left-click reward preview shows the tooltip of a voucher with
-  `item.hide-tooltip: true`.
+- The left-click reward preview, the two-step confirm menu (`redeem.confirm-style: gui`) and
+  the `/voucher preview` menus show the tooltip of a voucher with `item.hide-tooltip: true`,
+  as the shop and the Stash already did, so its lore and reward list stay visible there.
 - ProVouchers no longer logs `Cannot update ticket level while unloading chunks or updating
   entity manager` when a player is removed from a world, such as by teleporting to another
   world, with a chest or another block container open.
