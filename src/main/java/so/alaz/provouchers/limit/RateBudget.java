@@ -15,9 +15,10 @@ import java.util.function.LongSupplier;
  * budget is empty while the instant lies more than (b - 1) * i ahead. Instants are compared by difference only, so
  * a clock that passes {@link Long#MAX_VALUE} keeps working.
  *
- * <p>An entry keeps the interval it was last charged with. A call with another interval first scales the time left
- * on the entry by the new interval over the old one, so the player keeps the number of attempts they had used when
- * a reload changes the limits; the cap then applies to the scaled instant.
+ * <p>An entry keeps the interval its instant is expressed in. {@link #rescale} and every call with another interval
+ * first scale the time left on the entry by the new interval over the old one, so the player keeps the number of
+ * attempts they had used when a reload changes the limits; the cap then applies to the scaled instant, and the call
+ * stores the scaled entry.
  *
  * <p>A run starts with a player's first charge, and again with the first charge after their instant has passed.
  * {@link Charge#firstInRun()} marks the first charge of a run that empties the budget.
@@ -30,7 +31,7 @@ final class RateBudget {
     /**
      * @param until the instant the player's next attempt is charged from
      * @param reported whether a charge in the current run already emptied the budget
-     * @param intervalNanos the interval {@code until} was charged with
+     * @param intervalNanos the interval {@code until} is expressed in
      */
     private record Entry(long until, boolean reported, long intervalNanos) {
     }
@@ -54,7 +55,7 @@ final class RateBudget {
 
     /**
      * Charges one attempt to {@code player} and returns {@code true} when the budget holds one, or returns
-     * {@code false} when it is empty. A refused take changes nothing but the cap.
+     * {@code false} when it is empty. A refused take stores only the scaled and capped instant.
      *
      * @param burst the attempts a player can make at once, at least 1
      * @param intervalNanos the time after which one more attempt is allowed, at least 1
@@ -66,8 +67,8 @@ final class RateBudget {
             Entry entry = scaled(stored, now, intervalNanos);
             long from = chargeFrom(entry, now, burst, intervalNanos);
             if (from - now > (burst - 1) * intervalNanos) {
-                // Stores the instant only when the cap lowered it, so a wait shortened by lowered values runs from
-                // this call.
+                // Stores the scaled entry, lowered only when the cap lowered it, so a wait shortened by lowered values
+                // runs from this call.
                 return capped(entry, from);
             }
             admitted[0] = true;
@@ -78,7 +79,7 @@ final class RateBudget {
 
     /**
      * How long until {@code player}'s budget holds an attempt, or 0 while it holds one. Charges nothing and creates
-     * no entry; it only stores the cap.
+     * no entry; it stores only the scaled and capped instant.
      *
      * @param burst the attempts a player can make at once, at least 1
      * @param intervalNanos the time after which one more attempt is allowed, at least 1
@@ -122,6 +123,17 @@ final class RateBudget {
             return new Entry(until, reported || first, intervalNanos);
         });
         return charged[0];
+    }
+
+    /**
+     * Scales every entry that has not passed to {@code intervalNanos}, so the attempts each player has used count
+     * against it from now on. A later call with that interval then scales nothing.
+     *
+     * @param intervalNanos the time after which one more attempt is allowed, at least 1
+     */
+    void rescale(long intervalNanos) {
+        long now = nanoClock.getAsLong();
+        entries.replaceAll((key, entry) -> scaled(entry, now, intervalNanos));
     }
 
     /**

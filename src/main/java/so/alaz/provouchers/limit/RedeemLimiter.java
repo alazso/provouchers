@@ -11,8 +11,9 @@ import java.util.function.LongSupplier;
  * {@code /voucher redeem} share one budget per player: {@link RedeemLimits#burst()} redeems at once, then
  * {@link RedeemLimits#perSecond()} more each second. A second budget counts the unknown codes a player tries:
  * {@link RedeemLimits#unknownCodes()} at once, then one more each time {@link RedeemLimits#per()} divided by that
- * number passes, and {@code /voucher redeem} waits while it is empty. The limits are passed on every call, so a
- * reload applies at the next attempt.
+ * number passes, and {@code /voucher redeem} waits while it is empty. The limits are passed on every call, and
+ * {@link #rescale} counts what each player has used against new limits from the moment a reload puts them in
+ * effect.
  *
  * <p>State is kept in memory per player UUID until {@link #purge()} drops the entries that hold a full budget again.
  * A call with a limit off or bypassed admits and creates no state for that limit. Thread-safe.
@@ -106,6 +107,15 @@ public final class RedeemLimiter {
         }
         RateBudget.Charge charge = unknown.charge(player, limits.unknownCodes(), codeInterval(limits));
         return new UnknownCode(Duration.ofNanos(charge.waitNanos()), charge.firstInRun());
+    }
+
+    /**
+     * Scales each player's state to the intervals of {@code limits}, keeping the redeems and unknown codes they have
+     * used, so the time from now on counts at the new rate. Call it when new limits take effect.
+     */
+    public void rescale(RedeemLimits limits) {
+        rate.rescale(SECOND_NANOS / limits.perSecond());
+        unknown.rescale(codeInterval(limits));
     }
 
     /** Drops the players whose budgets are full again and returns how many entries it dropped. */

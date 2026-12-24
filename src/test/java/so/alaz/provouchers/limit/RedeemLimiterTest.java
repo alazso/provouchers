@@ -234,6 +234,22 @@ class RedeemLimiterTest {
     }
 
     @Test
+    void countsTheUnknownCodesUsedAtTheReloadAgainstTheNewPerFromThen() {
+        for (int i = 0; i < 5; i++) {
+            limiter.unknownCode(player, RedeemLimits.DEFAULTS);
+        }
+        clock.addAndGet(Duration.ofSeconds(30).toNanos());
+
+        RedeemLimits perDay = guessing(true, 5, Duration.ofDays(1));
+        limiter.rescale(perDay);
+        clock.addAndGet(Duration.ofSeconds(90).toNanos());
+
+        // 4.75 of 5 codes were used at the reload, and each takes 288 minutes to come back.
+        assertThat(limiter.beforeCode(player, perDay, false, false)).isEqualTo(
+            new RedeemLimiter.CodeCheck(RedeemLimiter.Gate.WAIT, Duration.ofMinutes(216).minusSeconds(90)));
+    }
+
+    @Test
     void keepsTheUnknownCodesUsedWhenAReloadRaisesTheCount() {
         for (int i = 0; i < 5; i++) {
             limiter.unknownCode(player, RedeemLimits.DEFAULTS);
