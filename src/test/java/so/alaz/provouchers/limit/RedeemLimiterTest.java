@@ -250,6 +250,20 @@ class RedeemLimiterTest {
     }
 
     @Test
+    void holdsAPlayerNoLongerThanTheNewLimitAllowsAfterAReloadLowersTheCount() {
+        for (int i = 0; i < 5; i++) {
+            limiter.unknownCode(player, RedeemLimits.DEFAULTS);
+        }
+        clock.addAndGet(Duration.ofMinutes(1).toNanos());
+
+        RedeemLimits one = guessing(true, 1, Duration.ofMinutes(10));
+        limiter.rescale(one);
+        clock.addAndGet(Duration.ofMinutes(10).toNanos());
+
+        assertThat(gate(one)).isEqualTo(RedeemLimiter.Gate.OPEN);
+    }
+
+    @Test
     void keepsTheUnknownCodesUsedWhenAReloadRaisesTheCount() {
         for (int i = 0; i < 5; i++) {
             limiter.unknownCode(player, RedeemLimits.DEFAULTS);

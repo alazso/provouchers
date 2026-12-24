@@ -111,11 +111,12 @@ public final class RedeemLimiter {
 
     /**
      * Scales each player's state to the intervals of {@code limits}, keeping the redeems and unknown codes they have
-     * used, so the time from now on counts at the new rate. Call it when new limits take effect.
+     * used up to what {@code limits} allow, so the time from now on counts at the new rate. Call it when new limits
+     * take effect.
      */
     public void rescale(RedeemLimits limits) {
-        rate.rescale(SECOND_NANOS / limits.perSecond());
-        unknown.rescale(codeInterval(limits));
+        rate.rescale(limits.burst(), SECOND_NANOS / limits.perSecond());
+        unknown.rescale(limits.unknownCodes(), codeInterval(limits));
     }
 
     /** Drops the players whose budgets are full again and returns how many entries it dropped. */

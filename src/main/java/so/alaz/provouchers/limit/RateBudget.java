@@ -18,7 +18,7 @@ import java.util.function.LongSupplier;
  * <p>An entry keeps the interval its instant is expressed in. {@link #rescale} and every call with another interval
  * first scale the time left on the entry by the new interval over the old one, so the player keeps the number of
  * attempts they had used when a reload changes the limits; the cap then applies to the scaled instant, and the call
- * stores the scaled entry.
+ * stores the scaled and capped entry.
  *
  * <p>A run starts with a player's first charge, and again with the first charge after their instant has passed.
  * {@link Charge#firstInRun()} marks the first charge of a run that empties the budget.
@@ -126,14 +126,22 @@ final class RateBudget {
     }
 
     /**
-     * Scales every entry that has not passed to {@code intervalNanos}, so the attempts each player has used count
-     * against it from now on. A later call with that interval then scales nothing.
+     * Scales every entry that has not passed to {@code intervalNanos} and caps it at now + {@code burst} times that
+     * interval, so the attempts each player has used count against the new limits from now on, and no player waits
+     * longer than they allow. A later call with the same burst and interval then changes nothing.
      *
+     * @param burst the attempts a player can make at once, at least 1
      * @param intervalNanos the time after which one more attempt is allowed, at least 1
      */
-    void rescale(long intervalNanos) {
+    void rescale(int burst, long intervalNanos) {
         long now = nanoClock.getAsLong();
-        entries.replaceAll((key, entry) -> scaled(entry, now, intervalNanos));
+        long cap = burst * intervalNanos;
+        entries.replaceAll((key, stored) -> {
+            Entry entry = scaled(stored, now, intervalNanos);
+            return inRun(entry, now) && entry.until() - now > cap
+                ? new Entry(now + cap, entry.reported(), intervalNanos)
+                : entry;
+        });
     }
 
     /**

@@ -3,6 +3,8 @@ package so.alaz.provouchers.reward;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import so.alaz.provouchers.locale.Messages;
 
 import java.nio.file.Path;
@@ -163,6 +165,22 @@ class RewardDescriberTest {
                 new RewardLine(RewardType.ITEM, "EMERALD 1"),
                 new RewardLine(RewardType.BROADCAST, "x"))));
         assertThat(RewardDescriber.describeRandom(sets, EN)).containsExactly("70%: 1x Gold Ingot", "30%: 1x Emerald");
+    }
+
+    @Test
+    void describeRandomShowsARareSetAndTheSetItLeavesWithTwoDigits() {
+        List<RewardSet> sets = List.of(
+            new RewardSet(1, List.of(new RewardLine(RewardType.ITEM, "DRAGON_EGG 1"))),
+            new RewardSet(300, List.of(new RewardLine(RewardType.ITEM, "DIAMOND 1"))));
+        assertThat(RewardDescriber.describeRandom(sets, EN))
+            .containsExactly("0.33%: 1x Dragon Egg", "99.67%: 1x Diamond");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"100, 100", "0, 0", "70, 70", "33.333, 33", "0.5, 1", "0.49, 0.49", "0.0012345, 0.0012",
+        "99.49, 99", "99.5, 99.5", "99.9991, 99.9991", "99.99999, 99.99999"})
+    void showsAShareAsAWholePercentUnlessThatWouldShowZeroOrAHundred(double percent, String shown) {
+        assertThat(RewardDescriber.share(percent)).isEqualTo(shown);
     }
 
     @Test

@@ -159,7 +159,7 @@ class RateBudgetTest {
         budget.tryTake(player, 4, INTERVAL);
         clock.addAndGet(INTERVAL / 2);
 
-        budget.rescale(longInterval);
+        budget.rescale(4, longInterval);
         clock.addAndGet(longInterval / 2);
 
         // 1.5 attempts were used at the rescale, and half a long interval gave back 0.5.
@@ -177,9 +177,28 @@ class RateBudgetTest {
         budget.tryTake(player, 2, INTERVAL);
         clock.addAndGet(INTERVAL);
 
-        budget.rescale(1_000 * MS);
+        budget.rescale(2, 1_000 * MS);
 
         assertThat(budget.purge()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void rescaleCapsTheScaledInstantAtTheNewBurstTimesTheNewInterval(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        long longInterval = 1_000 * MS;
+        for (int i = 0; i < 4; i++) {
+            budget.tryTake(player, 4, INTERVAL);
+        }
+
+        budget.rescale(1, longInterval);
+        clock.addAndGet(longInterval);
+
+        // Scaled alone, the 4 attempts used would hold the player for 4 long intervals.
+        assertThat(budget.waitNanos(player, 1, longInterval)).isZero();
+        assertThat(budget.tryTake(player, 1, longInterval)).isTrue();
+        assertThat(budget.tryTake(player, 1, longInterval)).isFalse();
     }
 
     @ParameterizedTest
