@@ -15,6 +15,10 @@ import java.util.function.LongSupplier;
  * budget is empty while the instant lies more than (b - 1) * i ahead. Instants are compared by difference only, so
  * a clock that passes {@link Long#MAX_VALUE} keeps working.
  *
+ * <p>An entry keeps the interval it was last charged with. A call with another interval first scales the time left
+ * on the entry by the new interval over the old one, so the player keeps the number of attempts they had used when
+ * a reload changes the limits; the cap then applies to the scaled instant.
+ *
  * <p>A run starts with a player's first charge, and again with the first charge after their instant has passed.
  * {@link Charge#firstInRun()} marks the first charge of a run that empties the budget.
  *
@@ -26,8 +30,9 @@ final class RateBudget {
     /**
      * @param until the instant the player's next attempt is charged from
      * @param reported whether a charge in the current run already emptied the budget
+     * @param intervalNanos the interval {@code until} was charged with
      */
-    private record Entry(long until, boolean reported) {
+    private record Entry(long until, boolean reported, long intervalNanos) {
     }
 
     /**
@@ -57,7 +62,8 @@ final class RateBudget {
     boolean tryTake(UUID player, int burst, long intervalNanos) {
         long now = nanoClock.getAsLong();
         boolean[] admitted = {false};
-        entries.compute(player, (key, entry) -> {
+        entries.compute(player, (key, stored) -> {
+            Entry entry = scaled(stored, now, intervalNanos);
             long from = chargeFrom(entry, now, burst, intervalNanos);
             if (from - now > (burst - 1) * intervalNanos) {
                 // Stores the instant only when the cap lowered it, so a wait shortened by lowered values runs from
@@ -65,7 +71,7 @@ final class RateBudget {
                 return capped(entry, from);
             }
             admitted[0] = true;
-            return new Entry(from + intervalNanos, inRun(entry, now) && entry.reported());
+            return new Entry(from + intervalNanos, inRun(entry, now) && entry.reported(), intervalNanos);
         });
         return admitted[0];
     }
@@ -80,7 +86,8 @@ final class RateBudget {
     long waitNanos(UUID player, int burst, long intervalNanos) {
         long now = nanoClock.getAsLong();
         long[] wait = {0L};
-        entries.computeIfPresent(player, (key, entry) -> {
+        entries.computeIfPresent(player, (key, stored) -> {
+            Entry entry = scaled(stored, now, intervalNanos);
             if (!inRun(entry, now)) {
                 return entry;
             }
@@ -101,7 +108,8 @@ final class RateBudget {
     Charge charge(UUID player, int burst, long intervalNanos) {
         long now = nanoClock.getAsLong();
         Charge[] charged = new Charge[1];
-        entries.compute(player, (key, entry) -> {
+        entries.compute(player, (key, stored) -> {
+            Entry entry = scaled(stored, now, intervalNanos);
             long until = chargeFrom(entry, now, burst, intervalNanos) + intervalNanos;
             long cap = burst * intervalNanos;
             if (until - now > cap) {
@@ -111,7 +119,7 @@ final class RateBudget {
             boolean reported = inRun(entry, now) && entry.reported();
             boolean first = wait > 0 && !reported;
             charged[0] = new Charge(wait, first);
-            return new Entry(until, reported || first);
+            return new Entry(until, reported || first, intervalNanos);
         });
         return charged[0];
     }
@@ -150,7 +158,20 @@ final class RateBudget {
      * the cap left it.
      */
     private static Entry capped(Entry entry, long from) {
-        return entry.until() == from ? entry : new Entry(from, entry.reported());
+        return entry.until() == from ? entry : new Entry(from, entry.reported(), entry.intervalNanos());
+    }
+
+    /**
+     * {@code entry} with the time left on it scaled from the interval it was charged with to {@code intervalNanos},
+     * or {@code entry} itself when there is none, it has passed, or the interval is the same.
+     */
+    private static @Nullable Entry scaled(@Nullable Entry entry, long now, long intervalNanos) {
+        if (!inRun(entry, now) || entry.intervalNanos() == intervalNanos) {
+            return entry;
+        }
+        // In double: the product of two spans in nanoseconds can overflow a long.
+        long left = Math.round((double) (entry.until() - now) * intervalNanos / entry.intervalNanos());
+        return new Entry(now + left, entry.reported(), intervalNanos);
     }
 
     /** How long until an instant at {@code until} leaves an attempt in the budget, 0 when it leaves one now. */

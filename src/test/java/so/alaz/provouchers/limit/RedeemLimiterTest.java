@@ -221,6 +221,35 @@ class RedeemLimiterTest {
     }
 
     @Test
+    void keepsTheUnknownCodesUsedWhenAReloadTightensPer() {
+        for (int i = 0; i < 5; i++) {
+            limiter.unknownCode(player, RedeemLimits.DEFAULTS);
+        }
+        assertThat(limiter.beforeCode(player, RedeemLimits.DEFAULTS, false, false))
+            .isEqualTo(new RedeemLimiter.CodeCheck(RedeemLimiter.Gate.WAIT, Duration.ofMinutes(2)));
+
+        RedeemLimits perDay = guessing(true, 5, Duration.ofDays(1));
+        assertThat(limiter.beforeCode(player, perDay, false, false))
+            .isEqualTo(new RedeemLimiter.CodeCheck(RedeemLimiter.Gate.WAIT, Duration.ofMinutes(288)));
+    }
+
+    @Test
+    void keepsTheUnknownCodesUsedWhenAReloadRaisesTheCount() {
+        for (int i = 0; i < 5; i++) {
+            limiter.unknownCode(player, RedeemLimits.DEFAULTS);
+        }
+        assertThat(gate(RedeemLimits.DEFAULTS)).isEqualTo(RedeemLimiter.Gate.WAIT);
+
+        RedeemLimits ten = guessing(true, 10, Duration.ofMinutes(10));
+        for (int i = 0; i < 5; i++) {
+            assertThat(gate(ten)).as("code %d of the 5 left", i).isEqualTo(RedeemLimiter.Gate.OPEN);
+            limiter.unknownCode(player, ten);
+        }
+        assertThat(limiter.beforeCode(player, ten, false, false))
+            .isEqualTo(new RedeemLimiter.CodeCheck(RedeemLimiter.Gate.WAIT, Duration.ofMinutes(1)));
+    }
+
+    @Test
     void purgesTheUnknownCodesOnceTheBudgetIsFullAgain() {
         RedeemLimits limits = RedeemLimits.DEFAULTS;
         limiter.unknownCode(player, limits);
