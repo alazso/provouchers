@@ -52,8 +52,8 @@ class RewardLoreTest {
 
     @Test
     void theRewardsPlaceholderIsNotFoundInsideTheRandomRewardsPlaceholder() {
-        assertThat(RewardLore.mentions(List.of("%random-rewards%"), RewardLore.REWARDS)).isFalse();
-        assertThat(RewardLore.mentions(List.of("%random-rewards%"), RewardLore.RANDOM_REWARDS)).isTrue();
+        assertThat(RewardLore.lists(List.of("%random-rewards%"), RewardLore.REWARDS)).isFalse();
+        assertThat(RewardLore.lists(List.of("%random-rewards%"), RewardLore.RANDOM_REWARDS)).isTrue();
         assertThat(RewardLore.expand(List.of("%random-rewards%"), LISTING))
             .extracting(RewardLore.Line::entry).containsExactly("70%: 1-3x Gold Ingot", "30%: 1x Emerald");
     }
@@ -65,6 +65,32 @@ class RewardLoreTest {
             new RewardLore.Line("<gray><pv_reward> and ", "30%: 1x Emerald"));
         assertThat(RewardLore.expand(List.of("%rewards%%random-rewards%"), LISTING))
             .extracting(RewardLore.Line::template).containsOnly(BARE);
+        List<String> both = List.of("<gray>%random-rewards% and %rewards%");
+        assertThat(RewardLore.lists(both, RewardLore.RANDOM_REWARDS)).isTrue();
+        assertThat(RewardLore.lists(both, RewardLore.REWARDS)).isFalse();
+        assertThat(RewardLore.holdsBoth(both)).isTrue();
+        assertThat(RewardLore.holdsBoth(List.of("%rewards%", "%random-rewards%"))).isFalse();
+    }
+
+    @Test
+    void aMenuListsOnlyWhatNoLoreLineLists() {
+        assertThat(RewardLore.notListedIn(List.of("<gray>Plain"), LISTING)).isEqualTo(LISTING);
+        assertThat(RewardLore.notListedIn(List.of("%rewards%"), LISTING)).isEqualTo(
+            new RewardLore.Listing(List.of(), LISTING.randomRewards(), FORMAT));
+        assertThat(RewardLore.notListedIn(List.of("<white>» %random-rewards%"), LISTING)).isEqualTo(
+            new RewardLore.Listing(LISTING.rewards(), List.of(), FORMAT));
+        assertThat(RewardLore.notListedIn(List.of("%rewards% %random-rewards%"), LISTING)).isEqualTo(
+            new RewardLore.Listing(List.of(), LISTING.randomRewards(), FORMAT));
+        assertThat(RewardLore.notListedIn(List.of("%rewards%", "%random-rewards%"), LISTING)).isEqualTo(
+            new RewardLore.Listing(List.of(), List.of(), FORMAT));
+    }
+
+    @Test
+    void aMenuHasNothingToListForAVoucherWithoutLoot() {
+        RewardLore.Listing nothing = new RewardLore.Listing(List.of(), List.of(), FORMAT);
+
+        assertThat(RewardLore.notListedIn(List.of("<gray>Plain"), nothing)).isNull();
+        assertThat(RewardLore.notListedIn(List.of("%rewards%"), nothing)).isNull();
     }
 
     @Test

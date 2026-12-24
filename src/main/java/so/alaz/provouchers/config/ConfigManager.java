@@ -532,8 +532,8 @@ public final class ConfigManager {
     }
 
     /**
-     * Notes, without blocking the load, a reward list placeholder outside the lore, where it shows as written, and
-     * one in the lore with nothing to list, whose line is left out.
+     * Notes, without blocking the load, a reward list placeholder outside the lore, where it shows as written, a lore
+     * line that lists nothing and is left out, and a lore line holding both placeholders, which lists only the first.
      */
     private static void warnRewardLore(String fileName, Voucher voucher, List<String> errors) {
         List<String> elsewhere = new ArrayList<>();
@@ -546,14 +546,18 @@ public final class ConfigManager {
             errors.add(fileName + ": %rewards% and %random-rewards% work only in a voucher's lore; the display name"
                 + " and the items: map show them as written");
         }
-        if (RewardLore.mentions(voucher.lore(), RewardLore.REWARDS)
+        if (RewardLore.lists(voucher.lore(), RewardLore.REWARDS)
                 && voucher.rewards().stream().noneMatch(RewardDescriber::describes)) {
             errors.add(fileName + ": the lore uses %rewards%, but no line of rewards: is an item, currency given, XP,"
                 + " a rank added, an effect, a voucher or a bundle, so that lore line is left out");
         }
-        if (RewardLore.mentions(voucher.lore(), RewardLore.RANDOM_REWARDS) && voucher.randomRewards().isEmpty()) {
+        if (RewardLore.lists(voucher.lore(), RewardLore.RANDOM_REWARDS) && voucher.randomRewards().isEmpty()) {
             errors.add(fileName + ": the lore uses %random-rewards%, but the voucher has no random-rewards, so that"
                 + " lore line is left out");
+        }
+        if (RewardLore.holdsBoth(voucher.lore())) {
+            errors.add(fileName + ": a lore line holds both %rewards% and %random-rewards%; it lists only the one"
+                + " written first and leaves the other out, so put them on separate lines");
         }
     }
 
