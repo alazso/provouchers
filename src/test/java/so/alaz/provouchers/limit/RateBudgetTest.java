@@ -120,12 +120,33 @@ class RateBudgetTest {
         assertThat(budget.tryTake(player, 5, INTERVAL)).isTrue();
         assertThat(budget.tryTake(player, 5, INTERVAL)).isFalse();
 
-        // With one every 10 ms, the instant 500 ms ahead counts as 50 ms ahead.
+        // Scaled to one every 10 ms, the 5 attempts used leave the instant 50 ms ahead.
         assertThat(budget.tryTake(player, 5, 10 * MS)).as("a shorter interval").isFalse();
         clock.addAndGet(10 * MS - 1);
         assertThat(budget.tryTake(player, 5, 10 * MS)).isFalse();
         clock.addAndGet(1);
         assertThat(budget.tryTake(player, 5, 10 * MS)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void keepsTheAttemptsUsedWhenTheIntervalChanges(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        long longInterval = 1_000 * MS;
+        budget.tryTake(player, 4, INTERVAL);
+        budget.tryTake(player, 4, INTERVAL);
+
+        assertThat(budget.tryTake(player, 4, longInterval)).as("a longer interval").isTrue();
+        assertThat(budget.tryTake(player, 4, longInterval)).isTrue();
+        assertThat(budget.tryTake(player, 4, longInterval)).isFalse();
+        assertThat(budget.waitNanos(player, 4, longInterval)).isEqualTo(longInterval);
+
+        assertThat(budget.waitNanos(player, 4, INTERVAL)).as("back to the shorter interval").isEqualTo(INTERVAL);
+        assertThat(budget.tryTake(player, 4, INTERVAL)).isFalse();
+        clock.addAndGet(INTERVAL);
+        assertThat(budget.tryTake(player, 4, INTERVAL)).isTrue();
+        assertThat(budget.tryTake(player, 4, INTERVAL)).isFalse();
     }
 
     @ParameterizedTest
@@ -138,7 +159,7 @@ class RateBudgetTest {
         }
         assertThat(budget.tryTake(player, 100, 1_000 * MS)).isFalse();
 
-        // Lowered to 2 at once and one every 100 ms: the instant 100 s ahead counts as 200 ms ahead.
+        // Lowered to 2 at once and one every 100 ms: the instant 100 s ahead scales to 10 s, capped at 200 ms.
         assertThat(budget.tryTake(player, 2, INTERVAL)).isFalse();
         clock.addAndGet(INTERVAL - 1);
         assertThat(budget.tryTake(player, 2, INTERVAL)).isFalse();

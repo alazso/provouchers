@@ -741,12 +741,16 @@ public final class RedeemHandler {
         return new VoucherPreRedeemEvent(player, voucher).callEvent();
     }
 
-    /** Grants {@code amount} virtual copies of {@code voucher}, with effects and messages on the first only. */
+    /**
+     * Grants {@code amount} virtual copies of {@code voucher}, with effects and messages on the first only. The
+     * copies are recorded as claimed before granting starts, because their Stash rows are consumed once it does,
+     * so a grant that throws partway still counts all of them.
+     */
     public void grantClaim(Player player, Voucher voucher, int amount, @Nullable String arg) {
+        counters.recordStashClaim(amount);
         for (int i = 0; i < amount; i++) {
             grantRewards(player, voucher, null, arg, i > 0);
         }
-        counters.recordStashClaim(amount);
     }
 
     /**
