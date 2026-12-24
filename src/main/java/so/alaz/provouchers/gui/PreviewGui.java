@@ -80,10 +80,14 @@ public final class PreviewGui {
             () -> guiManager.open(infoMenu(voucher, orFallback(icon, voucher)), viewer)));
     }
 
-    /** The voucher's display icon, or {@code null} when it cannot be built, which is logged. */
+    /**
+     * The voucher's display icon, showing its tooltip even with {@code item.hide-tooltip}, or {@code null} when it
+     * cannot be built, which is logged.
+     */
     private CompletableFuture<ItemStack> icon(Voucher voucher, Player viewer) {
-        return MenuIcons.orNull(() -> factory.buildDisplay(voucher, viewer), error -> logger.warn(
-            "Preview: the icon of voucher '{}' could not be built, so it shows a fallback icon", voucher.id(), error));
+        return MenuIcons.orNull(() -> factory.buildDisplay(voucher, viewer).thenApply(MenuIcons::withTooltip),
+            error -> logger.warn("Preview: the icon of voucher '{}' could not be built, so it shows a fallback icon",
+                voucher.id(), error));
     }
 
     private static ItemStack orFallback(@Nullable ItemStack icon, Voucher voucher) {

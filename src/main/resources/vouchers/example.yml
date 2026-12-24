@@ -46,7 +46,7 @@ item:
   #   material: quartz
   #   pattern: sentry
   # item-model: "minecraft:diamond_sword"   # modern model selector (1.21.4+), replaces custom-model-data
-  # hide-tooltip: false            # hide the item's entire tooltip
+  # hide-tooltip: false            # hide the tooltip of held vouchers; menus still show it
   # color: "255,100,0"             # dye color for leather armor, potions, maps (name, #hex, or r,g,b)
 
   # custom: "itemsadder:pack:id"  # provider item (ItemsAdder / Oraxen / Nexo)

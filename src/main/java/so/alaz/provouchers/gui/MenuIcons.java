@@ -24,6 +24,16 @@ final class MenuIcons {
     }
 
     /**
+     * A copy of {@code icon} that shows its tooltip, and with it the voucher's lore, even for a voucher with
+     * {@code item.hide-tooltip}. {@code icon} is left as it is.
+     */
+    static ItemStack withTooltip(ItemStack icon) {
+        ItemStack shown = icon.clone();
+        shown.editMeta(meta -> meta.setHideTooltip(false));
+        return shown;
+    }
+
+    /**
      * The future of the icon {@code build} makes. When {@code build} throws, or its future completes
      * exceptionally, the returned future completes with {@code null} instead, after {@code onFailure} has
      * received the error. {@code onFailure} runs on the calling thread or on the thread that failed the future.
