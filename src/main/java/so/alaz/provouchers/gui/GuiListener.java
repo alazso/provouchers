@@ -14,8 +14,9 @@ import org.bukkit.event.inventory.InventoryDragEvent;
  * {@link EventPriority#HIGHEST}, so a listener of another plugin that un-cancels them at a lower priority
  * cannot move items in or out of a menu.
  *
- * <p>The holder is read with {@code getHolder(false)}: these handlers run for every inventory on the server,
- * and the plain lookup copies a block container with all its items on each call.
+ * <p>These handlers run for every inventory on the server, including a block container closed while its
+ * viewer is removed from the world, so a menu is recognised through {@link GuiHolder#of}, which never reads
+ * the world.
  */
 public final class GuiListener implements Listener {
 
@@ -27,7 +28,8 @@ public final class GuiListener implements Listener {
 
     @EventHandler
     public void onClick(InventoryClickEvent event) {
-        if (!(event.getInventory().getHolder(false) instanceof GuiHolder holder)) {
+        GuiHolder holder = GuiHolder.of(event.getInventory());
+        if (holder == null) {
             return;
         }
         event.setCancelled(true);
@@ -39,7 +41,7 @@ public final class GuiListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onClickLate(InventoryClickEvent event) {
-        if (event.getInventory().getHolder(false) instanceof GuiHolder) {
+        if (GuiHolder.of(event.getInventory()) != null) {
             event.setCancelled(true);
         }
     }
@@ -60,14 +62,15 @@ public final class GuiListener implements Listener {
 
     @EventHandler
     public void onClose(InventoryCloseEvent event) {
-        if (event.getInventory().getHolder(false) instanceof GuiHolder holder) {
+        GuiHolder holder = GuiHolder.of(event.getInventory());
+        if (holder != null) {
             manager.untrack(holder.session);
         }
     }
 
     /** Whether the drag places items in a slot of a menu's top inventory. */
     private static boolean dragsIntoMenu(InventoryDragEvent event) {
-        if (!(event.getInventory().getHolder(false) instanceof GuiHolder)) {
+        if (GuiHolder.of(event.getInventory()) == null) {
             return false;
         }
         int topSize = event.getView().getTopInventory().getSize();

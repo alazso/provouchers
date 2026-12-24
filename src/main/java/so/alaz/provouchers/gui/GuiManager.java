@@ -59,8 +59,8 @@ public final class GuiManager {
      * still change it. Call it on the viewer's thread.
      */
     public boolean isOpen(GuiSession session) {
-        return session.viewer().getOpenInventory().getTopInventory().getHolder(false) instanceof GuiHolder holder
-            && holder.session == session;
+        GuiHolder holder = GuiHolder.of(session.viewer().getOpenInventory().getTopInventory());
+        return holder != null && holder.session == session;
     }
 
     public void closeAll() {

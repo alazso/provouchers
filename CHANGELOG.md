@@ -18,6 +18,11 @@ All notable changes to ProVouchers are documented here. This project follows
   lists, such as `3x Diamond (50% chance)`, and shows a random set that lists none and may
   give nothing as `a possible reward`.
 
+### Fixed
+- ProVouchers no longer logs `Cannot update ticket level while unloading chunks or updating
+  entity manager` when a player is removed from the world, such as by leaving the server,
+  with a chest or another block container open.
+
 ## [1.8.1] - 2026-12-11
 
 ### Changed
