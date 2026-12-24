@@ -1,5 +1,6 @@
 package so.alaz.provouchers.gui;
 
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -25,8 +26,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The cancelling of clicks and drags in menu views by {@link GuiListener}, at both of its priorities. Every
- * inventory here fails a holder lookup that would take a block snapshot.
+ * The cancelling of clicks and drags in menu views by {@link GuiListener}, at both of its priorities. An inventory
+ * without a location fails a holder lookup that would take a block snapshot, and a block inventory fails any
+ * holder lookup, since Paper reads that holder from the world.
  */
 class GuiListenerTest {
 
@@ -39,7 +41,8 @@ class GuiListenerTest {
     private final GuiListener listener = new GuiListener(new GuiManager(null));
     private final Inventory own = inventory(null, 36);
     private final InventoryView menu = view(inventory(new GuiHolder(), TOP_SIZE));
-    private final InventoryView chest = view(inventory(null, TOP_SIZE));
+    private final InventoryView chest = view(block(TOP_SIZE));
+    private final InventoryView custom = view(inventory(null, TOP_SIZE));
 
     @Test
     void cancelsAClickInAMenuViewAgainAfterAnotherPluginUncancelledIt() {
@@ -55,12 +58,14 @@ class GuiListenerTest {
 
     @Test
     void leavesAClickOutsideMenusAsItIs() {
-        InventoryClickEvent click = click(chest, 3);
+        for (InventoryView view : List.of(chest, custom)) {
+            InventoryClickEvent click = click(view, 3);
 
-        listener.onClick(click);
-        listener.onClickLate(click);
+            listener.onClick(click);
+            listener.onClickLate(click);
 
-        assertThat(click.isCancelled()).isFalse();
+            assertThat(click.isCancelled()).isFalse();
+        }
     }
 
     @Test
@@ -90,7 +95,7 @@ class GuiListenerTest {
     }
 
     @Test
-    void closingAMenuReadsItsHolderWithoutASnapshot() {
+    void closingAMenuReadsItsHolderWithoutASnapshotAndClosingABlockInventoryLeavesItsHolderUnread() {
         Player player = proxy(Player.class, (method, args) -> switch (method) {
             case "getUniqueId" -> UUID.randomUUID();
             default -> throw new UnsupportedOperationException(method);
@@ -101,6 +106,7 @@ class GuiListenerTest {
 
         listener.onClose(new InventoryCloseEvent(view(inventory(holder, TOP_SIZE))));
         listener.onClose(new InventoryCloseEvent(chest));
+        listener.onClose(new InventoryCloseEvent(custom));
     }
 
     @Test
@@ -140,12 +146,24 @@ class GuiListenerTest {
 
     private static Inventory inventory(@Nullable InventoryHolder holder, int size) {
         return proxy(Inventory.class, (method, args) -> switch (method) {
+            case "getLocation" -> null;
             case "getHolder" -> {
                 if (args.length != 1 || (boolean) args[0]) {
                     throw new AssertionError("the holder was read with a block snapshot");
                 }
                 yield holder;
             }
+            case "getSize" -> size;
+            default -> throw new UnsupportedOperationException(method);
+        });
+    }
+
+    /** A container placed in the world, such as a chest. */
+    private static Inventory block(int size) {
+        Location location = new Location(null, 0, 64, 0);
+        return proxy(Inventory.class, (method, args) -> switch (method) {
+            case "getLocation" -> location;
+            case "getHolder" -> throw new AssertionError("the holder of a block inventory was read");
             case "getSize" -> size;
             default -> throw new UnsupportedOperationException(method);
         });
