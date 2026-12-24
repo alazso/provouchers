@@ -62,17 +62,57 @@ public final class RewardLore {
 
     /** Whether any of {@code lines} holds either placeholder. */
     public static boolean uses(List<String> lines) {
-        return mentions(lines, REWARDS) || mentions(lines, RANDOM_REWARDS);
-    }
-
-    /** Whether any of {@code lines} holds {@code token}. */
-    public static boolean mentions(List<String> lines, String token) {
         for (String line : lines) {
-            if (line.contains(token)) {
+            if (listedOn(line) != null) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a line of {@code lore} lists {@code token}'s rewards: the line holds {@code token}, and no other
+     * placeholder before it.
+     */
+    public static boolean lists(List<String> lore, String token) {
+        for (String line : lore) {
+            if (token.equals(listedOn(line))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The lists of {@code full} that no line of {@code lore} lists, for a menu that shows the rewards under the item,
+     * or {@code null} when {@code full} has nothing to list at all.
+     */
+    public static @Nullable Listing notListedIn(List<String> lore, Listing full) {
+        if (full.isEmpty()) {
+            return null;
+        }
+        return new Listing(lists(lore, REWARDS) ? List.of() : full.rewards(),
+            lists(lore, RANDOM_REWARDS) ? List.of() : full.randomRewards(), full.lineFormat());
+    }
+
+    /** Whether a line of {@code lore} holds both placeholders, so it lists only the first. */
+    public static boolean holdsBoth(List<String> lore) {
+        for (String line : lore) {
+            if (line.contains(REWARDS) && line.contains(RANDOM_REWARDS)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The placeholder that decides what {@code line} lists, the one found first, or {@code null} for neither. */
+    private static @Nullable String listedOn(String line) {
+        int rewards = line.indexOf(REWARDS);
+        int random = line.indexOf(RANDOM_REWARDS);
+        if (rewards < 0 && random < 0) {
+            return null;
+        }
+        return random < 0 || (rewards >= 0 && rewards < random) ? REWARDS : RANDOM_REWARDS;
     }
 
     /**
@@ -82,14 +122,12 @@ public final class RewardLore {
     static List<Line> expand(List<String> resolved, Listing listing) {
         List<Line> out = new ArrayList<>();
         for (String line : resolved) {
-            int rewards = line.indexOf(REWARDS);
-            int random = line.indexOf(RANDOM_REWARDS);
-            if (rewards < 0 && random < 0) {
+            String token = listedOn(line);
+            if (token == null) {
                 out.add(new Line(line, null));
                 continue;
             }
-            boolean listsRewards = random < 0 || (rewards >= 0 && rewards < random);
-            String token = listsRewards ? REWARDS : RANDOM_REWARDS;
+            boolean listsRewards = token.equals(REWARDS);
             String kept = line.replace(listsRewards ? RANDOM_REWARDS : REWARDS, "");
             String template = kept.strip().equals(token)
                 ? listing.lineFormat().replace("{reward}", TAG_TEXT)

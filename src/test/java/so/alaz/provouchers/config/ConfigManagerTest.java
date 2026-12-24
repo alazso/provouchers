@@ -205,6 +205,41 @@ class ConfigManagerTest {
     }
 
     @Test
+    void notesARewardListPlaceholderInTheItemsMapAlone() throws Exception {
+        Files.writeString(vouchers.resolve("crate.yml"), """
+            item:
+              material: PAPER
+            items:
+              key:
+                name: "<gold>Key %rewards%"
+                item:
+                  material: TRIPWIRE_HOOK
+            rewards:
+              - "item: DIAMOND"
+            """);
+
+        assertThat(manager.reload()).containsExactly(
+            "crate.yml: %rewards% and %random-rewards% work only in a voucher's lore; the display name and the"
+                + " items: map show them as written");
+    }
+
+    @Test
+    void judgesALineWithBothPlaceholdersByTheOneWrittenFirst() throws Exception {
+        Files.writeString(vouchers.resolve("crate.yml"), """
+            lore:
+              - "<gray>Contents: %rewards% %random-rewards%"
+            item:
+              material: PAPER
+            rewards:
+              - "item: DIAMOND 3"
+            """);
+
+        assertThat(manager.reload()).containsExactly("crate.yml: a lore line holds both %rewards% and"
+            + " %random-rewards%; it lists only the one written first and leaves the other out, so put them on"
+            + " separate lines");
+    }
+
+    @Test
     void doesNotNoteRewardListPlaceholdersWithSomethingToList() throws Exception {
         Files.writeString(vouchers.resolve("crate.yml"), """
             lore:

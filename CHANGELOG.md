@@ -30,14 +30,15 @@ All notable changes to ProVouchers are documented here. This project follows
   such as `currency` and `chance`, are the other `reward-preview` messages, shown in the
   language of the player the voucher is given to. The list is written onto the item when it
   is given: a copy given before you change the rewards keeps its old list, still gives the
-  current rewards when redeemed, and does not stack with copies given after the change.
+  current rewards when redeemed, and does not stack with copies given after the change, nor
+  with copies worded in another language.
   Stash cards, shop listings and the confirm and preview menus always show the current list.
 - The `uses_reward_lore` metric reports whether any voucher lists its rewards in its lore.
 
 ### Changed
 - The left-click reward preview (`redeem.left-click-preview`) takes its heading, lines and
-  empty text from the `reward-preview` messages, and adds no second list to a voucher whose
-  lore already lists its rewards.
+  empty text from the `reward-preview` messages, and lists only the rewards that the
+  voucher's lore does not already list.
 - Language files already in the plugin's `lang` folder show the new `reward-preview`
   messages in English until the keys are added there.
 

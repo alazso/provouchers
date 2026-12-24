@@ -143,7 +143,7 @@ redeem:
     cancel-lore: "<gray>Keep the voucher unredeemed."
 
 # ---- Reward lists: %rewards% and %random-rewards% in a voucher's lore, and the reward preview ----
-# A value taken from a reward line, such as an item, a rank or an amount, shows as written.
+# Tags such as <red> in a value taken from a reward line, such as a rank name, show as text.
 # Items keep the wording they were given with. To hide the odds, set chance to "{reward}"
 # and random-set to "{rewards}".
 reward-preview:

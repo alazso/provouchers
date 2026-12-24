@@ -17,8 +17,8 @@ import java.util.List;
 
 /**
  * A read-only reward preview for a single voucher, opened when a player left-clicks a
- * held voucher. Shows the voucher's icon with its tooltip, followed by its guaranteed and random rewards in the
- * {@code reward-preview} wording. A voucher whose lore already lists its rewards is shown as it is.
+ * held voucher. Shows the voucher's icon with its tooltip, followed by the guaranteed and random rewards its lore
+ * does not already list, in the {@code reward-preview} wording.
  */
 public final class RewardPreviewGui {
 
@@ -39,31 +39,34 @@ public final class RewardPreviewGui {
 
     /** Waits for the icon, then adds the reward list and opens the preview on the viewer's thread. */
     public void open(Player viewer, Voucher voucher) {
-        RewardLore.Listing listing = RewardLore.uses(voucher.lore()) ? null : factory.listing(voucher, viewer);
+        RewardLore.Listing rest = RewardLore.notListedIn(voucher.lore(), factory.listing(voucher, viewer));
         factory.buildDisplay(voucher, viewer).thenAccept(icon -> scheduler.entity(viewer, () -> {
             Gui gui = ChestGui.builder(3)
                 .title("<gradient:#FFD700:#FF8A00>" + voucher.id() + "</gradient>")
-                .button(13, Button.display(withRewardLore(icon, listing, viewer)))
+                .button(13, Button.display(withRewardLore(icon, rest, viewer)))
                 .build();
             guiManager.open(gui, viewer);
         }));
     }
 
-    /** The icon with its tooltip shown and, when {@code listing} is non-null, a reward section after its lore. */
-    private ItemStack withRewardLore(ItemStack icon, RewardLore.@Nullable Listing listing, Player viewer) {
+    /**
+     * The icon with its tooltip shown, followed by {@code rest}: a heading and its entries, nothing when it is empty,
+     * or the {@code reward-preview.none} text when it is {@code null} because the voucher has nothing to list.
+     */
+    private ItemStack withRewardLore(ItemStack icon, RewardLore.@Nullable Listing rest, Player viewer) {
         ItemStack item = icon.clone();
         item.editMeta(meta -> {
             meta.setHideTooltip(false);
-            if (listing == null) {
+            if (rest != null && rest.isEmpty()) {
                 return;
             }
             List<Component> lore = meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
-            if (listing.isEmpty()) {
+            if (rest == null) {
                 lore.add(line("reward-preview.none", viewer));
             } else {
                 lore.add(Component.empty());
                 lore.add(line("reward-preview.heading", viewer));
-                lore.addAll(RewardLore.renderEntries(text, listing, viewer));
+                lore.addAll(RewardLore.renderEntries(text, rest, viewer));
             }
             meta.lore(lore);
         });
