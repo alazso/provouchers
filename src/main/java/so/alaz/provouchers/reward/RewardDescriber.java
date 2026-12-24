@@ -1,5 +1,6 @@
 package so.alaz.provouchers.reward;
 
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
@@ -13,8 +14,10 @@ import java.util.regex.Pattern;
 /**
  * Renders rewards as short, player-facing preview text. Only loot rewards (items, currency given, XP,
  * ranks added, potion effects, vouchers and bundles) are described; every other reward returns {@code null} and is
- * skipped. Pure and server-independent: amounts are formatted from the raw payload, so a {@code %random:1-3%} amount
- * shows as the range {@code 1-3}.
+ * skipped. Every phrase comes from a {@link Wording}, the {@code reward-preview} messages of a language file. The
+ * output is MiniMessage: each value taken from a reward line is escaped, so it shows as written. Pure and
+ * server-independent: amounts are formatted from the raw payload, so a {@code %random:1-3%} amount shows as the
+ * range {@code 1-3}.
  */
 public final class RewardDescriber {
 
@@ -24,55 +27,80 @@ public final class RewardDescriber {
     private static final Set<String> INSTANT_EFFECTS = Set.of("instant_health", "instant_damage", "saturation");
     private static final String[] NUMERALS = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
 
+    /** Answers every phrase with its key, for telling loot from the other rewards. */
+    private static final Wording KEYS = (key, placeholders) -> key;
+
+    /**
+     * The phrases of a description. {@code key} names a message under {@code reward-preview}, such as
+     * {@code item}, and {@code placeholders} alternate name and value, filled in order.
+     */
+    @FunctionalInterface
+    public interface Wording {
+        String text(String key, Object... placeholders);
+    }
+
     private RewardDescriber() {
     }
 
     /** A short description of a single reward, or {@code null} when it is not player-facing loot. */
     @Nullable
-    public static String describe(RewardLine reward) {
+    public static String describe(RewardLine reward, Wording wording) {
         return switch (reward.type()) {
             case ITEM -> {
                 RewardItemPayload item = RewardItemPayload.parse(reward.payload());
                 String reference = item.isDefinedRef() ? item.definedName() : item.reference();
-                yield amount(item.amount()) + "x " + humanize(reference);
+                String name = reference.startsWith("serialized:")
+                    ? wording.text("custom-item")
+                    : escape(humanize(reference));
+                yield wording.text("item", "amount", escape(amount(item.amount())), "item", name);
             }
             case CURRENCY -> {
                 CurrencyRewardPayload currency = CurrencyRewardPayload.parse(reward.payload());
                 yield currency.action() == CurrencyRewardPayload.Action.GIVE
-                    ? amount(currency.amount()) + " currency" : null;
+                    ? wording.text("currency", "amount", escape(amount(currency.amount()))) : null;
             }
             case XP -> {
                 XpRewardPayload xp = XpRewardPayload.parse(reward.payload());
-                yield amount(xp.amount()) + (xp.levels() ? " levels" : " XP");
+                yield wording.text(xp.levels() ? "xp-levels" : "xp-points", "amount", escape(amount(xp.amount())));
             }
             case GROUP -> {
                 GroupRewardPayload group = GroupRewardPayload.parse(reward.payload());
                 yield group.action() == GroupRewardPayload.Action.ADD
-                    ? group.group() + " rank" + (group.isTemporary() ? " (temporary)" : "") : null;
+                    ? wording.text(group.isTemporary() ? "rank-temporary" : "rank", "group", escape(group.group()))
+                    : null;
             }
-            case POTION_EFFECT -> describeEffect(PotionEffectRewardPayload.parse(reward.payload()));
+            case POTION_EFFECT -> describeEffect(PotionEffectRewardPayload.parse(reward.payload()), wording);
             case VOUCHER -> {
                 GiveRewardPayload voucher = GiveRewardPayload.parse(reward.payload(), "voucher");
-                yield amount(voucher.amount()) + "x " + humanize(voucher.id()) + " voucher";
+                yield wording.text("voucher", "amount", escape(amount(voucher.amount())),
+                    "voucher", escape(humanize(voucher.id())));
             }
             case BUNDLE -> {
                 GiveRewardPayload bundle = GiveRewardPayload.parse(reward.payload(), "bundle");
-                yield amount(bundle.amount()) + "x " + humanize(bundle.id()) + " bundle";
+                yield wording.text("bundle", "amount", escape(amount(bundle.amount())),
+                    "bundle", escape(humanize(bundle.id())));
             }
             default -> null;
         };
     }
 
+    /** Whether {@code reward} is loot that {@link #describe} lists. */
+    public static boolean describes(RewardLine reward) {
+        return safeDescribe(reward, KEYS) != null;
+    }
+
     /**
-     * Describes every loot reward in order, a line with a chance followed by it, such as
+     * Describes every loot reward in order, a line with a chance wrapped in the {@code chance} phrase, such as
      * {@code 3x Diamond (50% chance)}; non-loot and malformed lines are dropped.
      */
-    public static List<String> describeAll(List<RewardLine> rewards) {
+    public static List<String> describeAll(List<RewardLine> rewards, Wording wording) {
         List<String> out = new ArrayList<>();
         for (RewardLine reward : rewards) {
-            String line = safeDescribe(reward);
+            String line = safeDescribe(reward, wording);
             if (line != null) {
-                out.add(reward.hasChance() ? line + " (" + percent(reward.chance()) + "% chance)" : line);
+                out.add(reward.hasChance()
+                    ? wording.text("chance", "chance", percent(reward.chance()), "reward", line)
+                    : line);
             }
         }
         return out;
@@ -84,27 +112,29 @@ public final class RewardDescriber {
     }
 
     /**
-     * Describes weighted random sets, each prefixed with its chance percentage. A set's
-     * loot lines are joined with {@code " + "}; a set with no previewable loot shows a
-     * generic {@code "a reward"}, or {@code "a possible reward"} when every line of the set has a chance.
+     * Describes weighted random sets, each in the {@code random-set} phrase with its share of the total weight as a
+     * whole percent. A set's loot lines are joined with the {@code random-separator} phrase; a set with no
+     * previewable loot shows the {@code any-reward} phrase, or {@code possible-reward} when every line of the set has
+     * a chance.
      */
-    public static List<String> describeRandom(List<RewardSet> sets) {
+    public static List<String> describeRandom(List<RewardSet> sets, Wording wording) {
         double total = sets.stream().mapToDouble(RewardSet::weight).sum();
         List<String> out = new ArrayList<>();
         for (RewardSet set : sets) {
-            List<String> parts = describeAll(set.rewards());
-            String body = !parts.isEmpty() ? String.join(" + ", parts)
-                : set.rewards().stream().allMatch(RewardLine::hasChance) ? "a possible reward" : "a reward";
+            List<String> parts = describeAll(set.rewards(), wording);
+            String body = !parts.isEmpty() ? String.join(wording.text("random-separator"), parts)
+                : wording.text(set.rewards().stream().allMatch(RewardLine::hasChance)
+                    ? "possible-reward" : "any-reward");
             int percent = total > 0 ? (int) Math.round(set.weight() / total * 100.0) : 0;
-            out.add(percent + "%: " + body);
+            out.add(wording.text("random-set", "percent", percent, "rewards", body));
         }
         return out;
     }
 
     @Nullable
-    private static String safeDescribe(RewardLine reward) {
+    private static String safeDescribe(RewardLine reward, Wording wording) {
         try {
-            return describe(reward);
+            return describe(reward, wording);
         } catch (IllegalArgumentException ex) {
             return null;
         }
@@ -112,9 +142,9 @@ public final class RewardDescriber {
 
     /**
      * The effect name, then its level (none for level 1, a Roman numeral from II to X, the plain number above
-     * X), then the duration in brackets. A vanilla instant effect has no duration.
+     * X), in the {@code effect} phrase with its duration. A vanilla instant effect shows only its name.
      */
-    private static String describeEffect(PotionEffectRewardPayload effect) {
+    private static String describeEffect(PotionEffectRewardPayload effect, Wording wording) {
         String key = effect.key();
         String name = key.substring(key.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT);
         StringBuilder out = new StringBuilder(PotionEffectRewardPayload.isDeferred(key) ? key : humanize(name));
@@ -122,17 +152,16 @@ public final class RewardDescriber {
         if (!level.equals("1")) {
             out.append(' ').append(level.matches("[1-9]|10") ? NUMERALS[Integer.parseInt(level) - 1] : level);
         }
-        if (!INSTANT_EFFECTS.contains(name)) {
-            out.append(" (").append(effectDuration(effect)).append(')');
+        String described = escape(out.toString());
+        if (INSTANT_EFFECTS.contains(name)) {
+            return described;
         }
-        return out.toString();
+        String duration = effect.isInfinite() ? wording.text("effect-infinite") : escape(effectDuration(effect));
+        return wording.text("effect", "duration", duration, "effect", described);
     }
 
-    /** {@code infinite}, the duration in lower case, or a {@code %random:10-30%s} duration as {@code 10-30s}. */
+    /** The duration in lower case, or a {@code %random:10-30%s} duration as {@code 10-30s}. */
     private static String effectDuration(PotionEffectRewardPayload effect) {
-        if (effect.isInfinite()) {
-            return "infinite";
-        }
         String duration = effect.duration().trim();
         Matcher matcher = RANDOM_WITH_UNIT.matcher(duration);
         return matcher.matches()
@@ -146,11 +175,12 @@ public final class RewardDescriber {
         return matcher.matches() ? matcher.group(1) + "-" + matcher.group(2) : raw.trim();
     }
 
+    private static String escape(String value) {
+        return MiniMessage.miniMessage().escapeTags(value);
+    }
+
     /** Title-cases a vanilla material ({@code DIAMOND_SWORD} to {@code Diamond Sword}); other refs pass through. */
     private static String humanize(String reference) {
-        if (reference.startsWith("serialized:")) {
-            return "a custom item";
-        }
         if (reference.indexOf(':') >= 0) {
             return reference; // a provider:id custom item
         }

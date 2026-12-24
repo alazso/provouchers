@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.condition.ConditionRegistry;
 import so.alaz.provouchers.reward.PotionEffectHints;
 import so.alaz.provouchers.reward.PotionEffectRewardPayload;
+import so.alaz.provouchers.reward.RewardDescriber;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
@@ -16,6 +17,7 @@ import so.alaz.provouchers.voucher.CustomItemRef;
 import so.alaz.provouchers.voucher.DefinedItem;
 import so.alaz.provouchers.voucher.ItemResolver;
 import so.alaz.provouchers.voucher.Materials;
+import so.alaz.provouchers.voucher.RewardLore;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherBundle;
 import so.alaz.provouchers.voucher.VoucherCode;
@@ -212,6 +214,7 @@ public final class ConfigManager {
             into.register(voucher);
             warnUnavailableProvider(file.getName(), voucher.item().customItem(), errors);
             warnVoucherPlaceholders(file.getName(), voucher, errors);
+            warnRewardLore(file.getName(), voucher, errors);
         } catch (VoucherParseException ex) {
             errors.add(file.getName() + ": " + ex.getMessage());
         } catch (RuntimeException ex) {
@@ -525,6 +528,32 @@ public final class ConfigManager {
         addRewardAndConditionText(texts, voucher.rewards(), voucher.randomRewards(), voucher.conditionMaps());
         if (texts.stream().anyMatch(ConfigManager::usesDeprecatedPlaceholder)) {
             errors.add(deprecationNotice(fileName));
+        }
+    }
+
+    /**
+     * Notes, without blocking the load, a reward list placeholder outside the lore, where it shows as written, and
+     * one in the lore with nothing to list, whose line is left out.
+     */
+    private static void warnRewardLore(String fileName, Voucher voucher, List<String> errors) {
+        List<String> elsewhere = new ArrayList<>();
+        addIfPresent(elsewhere, voucher.displayName());
+        for (DefinedItem defined : voucher.definedItems().values()) {
+            addIfPresent(elsewhere, defined.displayName());
+            elsewhere.addAll(defined.lore());
+        }
+        if (RewardLore.uses(elsewhere)) {
+            errors.add(fileName + ": %rewards% and %random-rewards% work only in a voucher's lore; the display name"
+                + " and the items: map show them as written");
+        }
+        if (RewardLore.mentions(voucher.lore(), RewardLore.REWARDS)
+                && voucher.rewards().stream().noneMatch(RewardDescriber::describes)) {
+            errors.add(fileName + ": the lore uses %rewards%, but no line of rewards: is an item, currency given, XP,"
+                + " a rank added, an effect, a voucher or a bundle, so that lore line is left out");
+        }
+        if (RewardLore.mentions(voucher.lore(), RewardLore.RANDOM_REWARDS) && voucher.randomRewards().isEmpty()) {
+            errors.add(fileName + ": the lore uses %random-rewards%, but the voucher has no random-rewards, so that"
+                + " lore line is left out");
         }
     }
 

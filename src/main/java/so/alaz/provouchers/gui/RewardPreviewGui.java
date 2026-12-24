@@ -4,9 +4,11 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.locale.Messages;
 import so.alaz.provouchers.platform.Scheduler;
 import so.alaz.provouchers.platform.Text;
-import so.alaz.provouchers.reward.RewardDescriber;
+import so.alaz.provouchers.voucher.RewardLore;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherItemFactory;
 
@@ -15,8 +17,8 @@ import java.util.List;
 
 /**
  * A read-only reward preview for a single voucher, opened when a player left-clicks a
- * held voucher. Shows the voucher's icon with its guaranteed and random rewards listed
- * in the lore.
+ * held voucher. Shows the voucher's icon with its tooltip, followed by its guaranteed and random rewards in the
+ * {@code reward-preview} wording. A voucher whose lore already lists its rewards is shown as it is.
  */
 public final class RewardPreviewGui {
 
@@ -24,51 +26,51 @@ public final class RewardPreviewGui {
     private final GuiManager guiManager;
     private final Scheduler scheduler;
     private final Text text;
+    private final Messages messages;
 
-    public RewardPreviewGui(VoucherItemFactory factory, GuiManager guiManager, Scheduler scheduler, Text text) {
+    public RewardPreviewGui(VoucherItemFactory factory, GuiManager guiManager, Scheduler scheduler, Text text,
+                            Messages messages) {
         this.factory = factory;
         this.guiManager = guiManager;
         this.scheduler = scheduler;
         this.text = text;
+        this.messages = messages;
     }
 
-    /** Waits for the icon, then opens the preview on the viewer's thread. */
+    /** Waits for the icon, then adds the reward list and opens the preview on the viewer's thread. */
     public void open(Player viewer, Voucher voucher) {
-        factory.buildDisplay(voucher, viewer).thenAccept(icon -> {
-            ItemStack display = withRewardLore(voucher, icon);
+        RewardLore.Listing listing = RewardLore.uses(voucher.lore()) ? null : factory.listing(voucher, viewer);
+        factory.buildDisplay(voucher, viewer).thenAccept(icon -> scheduler.entity(viewer, () -> {
             Gui gui = ChestGui.builder(3)
                 .title("<gradient:#FFD700:#FF8A00>" + voucher.id() + "</gradient>")
-                .button(13, Button.display(display))
+                .button(13, Button.display(withRewardLore(icon, listing, viewer)))
                 .build();
-            scheduler.entity(viewer, () -> guiManager.open(gui, viewer));
-        });
+            guiManager.open(gui, viewer);
+        }));
     }
 
-    /** The icon with a reward section appended to its lore. */
-    private ItemStack withRewardLore(Voucher voucher, ItemStack icon) {
+    /** The icon with its tooltip shown and, when {@code listing} is non-null, a reward section after its lore. */
+    private ItemStack withRewardLore(ItemStack icon, RewardLore.@Nullable Listing listing, Player viewer) {
         ItemStack item = icon.clone();
         item.editMeta(meta -> {
+            meta.setHideTooltip(false);
+            if (listing == null) {
+                return;
+            }
             List<Component> lore = meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
-            List<String> guaranteed = RewardDescriber.describeAll(voucher.rewards());
-            List<String> random = RewardDescriber.describeRandom(voucher.randomRewards());
-            if (guaranteed.isEmpty() && random.isEmpty()) {
-                lore.add(line("<dark_gray>No previewable rewards."));
+            if (listing.isEmpty()) {
+                lore.add(line("reward-preview.none", viewer));
             } else {
                 lore.add(Component.empty());
-                lore.add(line("<gray>Rewards:"));
-                for (String reward : guaranteed) {
-                    lore.add(line("<dark_gray>- <gray>" + reward));
-                }
-                for (String reward : random) {
-                    lore.add(line("<dark_gray>- <gray>" + reward));
-                }
+                lore.add(line("reward-preview.heading", viewer));
+                lore.addAll(RewardLore.renderEntries(text, listing, viewer));
             }
             meta.lore(lore);
         });
         return item;
     }
 
-    private Component line(String miniMessage) {
-        return text.render(miniMessage).decoration(TextDecoration.ITALIC, false);
+    private Component line(String key, Player viewer) {
+        return text.render(messages.get(viewer, key), viewer).decoration(TextDecoration.ITALIC, false);
     }
 }

@@ -91,6 +91,26 @@ class BundledLanguagesTest {
         }
     }
 
+    @Test
+    void everyLanguageHasTheRewardPreviewTexts() throws IOException {
+        List<Path> files = new ArrayList<>(translations());
+        files.add(LANG.resolve("en.yml"));
+        for (Path file : files) {
+            YamlConfiguration lang = load(file);
+            String name = file.getFileName().toString();
+            assertThat(placeholders(lang.getString("reward-preview.line"))).as(name).containsExactly("{reward}");
+            assertThat(placeholders(lang.getString("reward-preview.chance"))).as(name)
+                .containsExactlyInAnyOrder("{reward}", "{chance}");
+            assertThat(placeholders(lang.getString("reward-preview.random-set"))).as(name)
+                .containsExactlyInAnyOrder("{percent}", "{rewards}");
+            assertThat(placeholders(lang.getString("reward-preview.item"))).as(name)
+                .containsExactlyInAnyOrder("{amount}", "{item}");
+            for (String key : List.of("reward-preview.heading", "reward-preview.none")) {
+                assertThat(lang.getString(key)).as(name + ": " + key).isNotBlank().doesNotContain("{");
+            }
+        }
+    }
+
     private static List<Path> translations() throws IOException {
         try (Stream<Path> listing = Files.list(LANG)) {
             return listing.filter(path -> path.getFileName().toString().endsWith(".yml"))

@@ -132,6 +132,28 @@ redeem:
     cancel: "<red><b>Annuler</b>"
     cancel-lore: "<gray>Garder le bon sans l'utiliser."
 
+# ---- Listes de récompenses : %rewards% et %random-rewards% dans la description d'un bon, et l'aperçu des récompenses ----
+reward-preview:
+  line: "<dark_gray>- <gray>{reward}"                # {reward}; a lore line that is only the placeholder, and each line of the preview
+  heading: "<gray>Récompenses :"                     # the preview, above its list
+  none: "<dark_gray>Aucune récompense à afficher."   # the preview of a voucher with nothing to list
+  item: "{amount}x {item}"                           # {amount} {item}
+  custom-item: "un objet personnalisé"               # the {item} of a serialized: item
+  currency: "{amount} de monnaie"                    # {amount}; currency: give
+  xp-points: "{amount} XP"                           # {amount}
+  xp-levels: "{amount} niveaux"                      # {amount}
+  rank: "rang {group}"                               # {group}; group: add
+  rank-temporary: "rang {group} (temporaire)"        # {group}; group: add with a duration
+  effect: "{effect} ({duration})"                    # {effect} {duration}; an instant effect shows only its name
+  effect-infinite: "infini"                          # the {duration} of an effect that never ends
+  voucher: "{amount}x bon {voucher}"                 # {amount} {voucher}
+  bundle: "{amount}x lot {bundle}"                   # {amount} {bundle}
+  chance: "{reward} ({chance} % de chance)"          # {reward} {chance}; a line with a chance
+  random-set: "{percent} % : {rewards}"              # {percent} {rewards}; one set of random-rewards
+  random-separator: " + "                            # between the rewards of one set
+  any-reward: "une récompense"                       # a set with nothing to list
+  possible-reward: "une récompense possible"         # a set with nothing to list whose every line has a chance
+
 # ---- Utilisation d'un code ------------------------------------------------------
 code:
   unknown: "<red>Code inconnu."

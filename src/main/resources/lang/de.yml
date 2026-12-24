@@ -132,6 +132,28 @@ redeem:
     cancel: "<red><b>Abbrechen</b>"
     cancel-lore: "<gray>Den Gutschein behalten, ohne ihn einzulösen."
 
+# ---- Belohnungslisten: %rewards% und %random-rewards% in der Lore eines Gutscheins, und die Belohnungsvorschau ----
+reward-preview:
+  line: "<dark_gray>- <gray>{reward}"                  # {reward}; a lore line that is only the placeholder, and each line of the preview
+  heading: "<gray>Belohnungen:"                        # the preview, above its list
+  none: "<dark_gray>Keine Belohnungen zur Vorschau."   # the preview of a voucher with nothing to list
+  item: "{amount}x {item}"                             # {amount} {item}
+  custom-item: "ein besonderer Gegenstand"             # the {item} of a serialized: item
+  currency: "{amount} Währung"                         # {amount}; currency: give
+  xp-points: "{amount} EP"                             # {amount}
+  xp-levels: "{amount} Level"                          # {amount}
+  rank: "Rang {group}"                                 # {group}; group: add
+  rank-temporary: "Rang {group} (befristet)"           # {group}; group: add with a duration
+  effect: "{effect} ({duration})"                      # {effect} {duration}; an instant effect shows only its name
+  effect-infinite: "unbegrenzt"                        # the {duration} of an effect that never ends
+  voucher: "{amount}x Gutschein {voucher}"             # {amount} {voucher}
+  bundle: "{amount}x Paket {bundle}"                   # {amount} {bundle}
+  chance: "{reward} ({chance}% Chance)"                # {reward} {chance}; a line with a chance
+  random-set: "{percent}%: {rewards}"                  # {percent} {rewards}; one set of random-rewards
+  random-separator: " + "                              # between the rewards of one set
+  any-reward: "eine Belohnung"                         # a set with nothing to list
+  possible-reward: "eine mögliche Belohnung"           # a set with nothing to list whose every line has a chance
+
 # ---- Einlösen eines Codes -----------------------------------------------------
 code:
   unknown: "<red>Unbekannter Code."

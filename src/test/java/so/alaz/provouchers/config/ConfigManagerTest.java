@@ -175,6 +175,64 @@ class ConfigManagerTest {
     }
 
     @Test
+    void notesRewardListPlaceholdersThatListNothingOrSitOutsideTheLoreAndStillLoads() throws Exception {
+        Files.writeString(vouchers.resolve("crate.yml"), """
+            display-name: "<gold>Crate %rewards%"
+            lore:
+              - "%rewards%"
+              - "<gray>One of: %random-rewards%"
+            item:
+              material: PAPER
+            items:
+              key:
+                lore:
+                  - "%random-rewards%"
+                item:
+                  material: TRIPWIRE_HOOK
+            rewards:
+              - "command: crates give %player% vote 1"
+              - "50% currency: take 5"
+            """);
+
+        assertThat(manager.reload()).containsExactly(
+            "crate.yml: %rewards% and %random-rewards% work only in a voucher's lore; the display name and the"
+                + " items: map show them as written",
+            "crate.yml: the lore uses %rewards%, but no line of rewards: is an item, currency given, XP, a rank"
+                + " added, an effect, a voucher or a bundle, so that lore line is left out",
+            "crate.yml: the lore uses %random-rewards%, but the voucher has no random-rewards, so that lore line"
+                + " is left out");
+        assertThat(registry.getVoucher("crate")).isPresent();
+    }
+
+    @Test
+    void doesNotNoteRewardListPlaceholdersWithSomethingToList() throws Exception {
+        Files.writeString(vouchers.resolve("crate.yml"), """
+            lore:
+              - "%rewards%"
+              - "<white>» %random-rewards%"
+            item:
+              material: PAPER
+            rewards:
+              - "command: say hi"
+              - "item: DIAMOND 3"
+            random-rewards:
+              - weight: 1
+                rewards:
+                  - "message: hi"
+            """);
+        Files.writeString(vouchers.resolve("plain.yml"), """
+            lore:
+              - "<gray>No list here."
+            item:
+              material: PAPER
+            rewards:
+              - "command: say hi"
+            """);
+
+        assertThat(manager.reload()).isEmpty();
+    }
+
+    @Test
     void notesACodeThatUsesTheArgumentWithoutHasArgumentAndStillLoadsIt() throws Exception {
         Files.writeString(codes.resolve("refer.yml"), """
             rewards:

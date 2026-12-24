@@ -2,9 +2,11 @@ package so.alaz.provouchers.metrics;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.config.VoucherParser;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
+import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
@@ -44,6 +46,7 @@ class VoucherMetricsTest {
             "item_providers_used:STRING_LIST",
             "uses_random_rewards:BOOL",
             "uses_reward_chance:BOOL",
+            "uses_reward_lore:BOOL",
             "uses_cooldowns:BOOL",
             "uses_expiry:BOOL",
             "uses_conditions:BOOL",
@@ -233,6 +236,25 @@ class VoucherMetricsTest {
 
         assertThat(chart(configured, "uses_reward_chance").boolSupplier.get()).isTrue();
         assertThat(chart(configured, "chance_rolls").counterSupplier.getAsLong()).isEqualTo(3);
+    }
+
+    @Test
+    void chartsRewardListsInTheLore() throws Exception {
+        VoucherRegistry registry = new VoucherRegistry();
+        List<MetricChart> configured = VoucherMetrics.charts(registry, new MetricCounters(), () -> "sqlite",
+            () -> "none", YamlConfiguration::new, false);
+        registry.register(voucher("plain", "lore:\n  - \"<gray>Right-click.\"\n"));
+        assertThat(chart(configured, "uses_reward_lore").boolSupplier.get()).isFalse();
+
+        registry.register(voucher("crate", "lore:\n  - \"<white>» %random-rewards%\"\n"));
+
+        assertThat(chart(configured, "uses_reward_lore").boolSupplier.get()).isTrue();
+    }
+
+    private static Voucher voucher(String id, String lore) throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString(lore + "item:\n  material: PAPER\nrewards:\n  - \"item: DIAMOND\"\n");
+        return VoucherParser.parseVoucher(yaml, id);
     }
 
     private static VoucherCode code(String value) {

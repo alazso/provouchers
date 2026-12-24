@@ -221,7 +221,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         guiManager = new GuiManager(this);
 
         VoucherStamp stamp = new VoucherStamp(this);
-        VoucherItemFactory factory = new VoucherItemFactory(text, stamp, itemResolver);
+        VoucherItemFactory factory = new VoucherItemFactory(text, messages, stamp, itemResolver);
         discordWebhook = new DiscordWebhook();
         MetricCounters counters = new MetricCounters();
         giveService = new VoucherGiveService(factory, scheduler, getComponentLogger());
@@ -232,7 +232,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
         PreviewGui previewGui = new PreviewGui(registry, factory, giveService,
             new VoucherAdminMenu(text), guiManager, scheduler,
             text, getComponentLogger());
-        RewardPreviewGui rewardPreviewGui = new RewardPreviewGui(factory, guiManager, scheduler, text);
+        RewardPreviewGui rewardPreviewGui = new RewardPreviewGui(factory, guiManager, scheduler, text, messages);
 
         CooldownService cooldowns = new CooldownService(
             new CooldownManager(), storage, scheduler);
