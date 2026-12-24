@@ -67,7 +67,10 @@ public final class MetricCounters {
         }
     }
 
-    /** Records {@code amount} virtual vouchers queued into a player's Stash (stashgive, overflow, or API). */
+    /**
+     * Records {@code amount} virtual vouchers queued into a player's Stash: by an admin command, a give to an
+     * offline player, a give that did not fit, or the API.
+     */
     public void recordStashed(int amount) {
         stashed.add(amount);
     }
