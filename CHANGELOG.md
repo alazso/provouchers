@@ -26,6 +26,8 @@ All notable changes to ProVouchers are documented here. This project follows
   keeps the number of unknown codes and redeems they had already used. A longer `per` no
   longer lets a player who is waiting try codes again at once, and a higher `unknown-codes`
   no longer holds them longer than the new setting allows.
+- The `stash_claims` metric counts every voucher of a Stash claim whose rewards fail
+  partway through, since those vouchers have already left the Stash.
 
 ## [1.8.1] - 2026-12-11
 
