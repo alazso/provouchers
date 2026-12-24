@@ -553,9 +553,15 @@ public final class ProVouchersPlugin extends JavaPlugin {
         return true;
     }
 
-    /** Puts {@code settings} in effect and logs the problems of its shop listings. */
+    /**
+     * Puts {@code settings} in effect, counts each player's used redeems and unknown codes against its limits, and
+     * logs the problems of its shop listings.
+     */
     private void applyLiveSettings(LiveSettings settings) {
         liveSettings.set(settings);
+        if (redeemHandler != null) {
+            redeemHandler.rescaleLimits(settings.limits());
+        }
         for (String problem : settings.shop().problems()) {
             getLogger().warning(problem);
         }

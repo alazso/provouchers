@@ -151,6 +151,39 @@ class RateBudgetTest {
 
     @ParameterizedTest
     @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void rescaleCountsTheAttemptsUsedAgainstTheNewIntervalFromThen(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        long longInterval = 1_000 * MS;
+        budget.tryTake(player, 4, INTERVAL);
+        budget.tryTake(player, 4, INTERVAL);
+        clock.addAndGet(INTERVAL / 2);
+
+        budget.rescale(longInterval);
+        clock.addAndGet(longInterval / 2);
+
+        // 1.5 attempts were used at the rescale, and half a long interval gave back 0.5.
+        assertThat(budget.tryTake(player, 4, longInterval)).isTrue();
+        assertThat(budget.tryTake(player, 4, longInterval)).isTrue();
+        assertThat(budget.tryTake(player, 4, longInterval)).isTrue();
+        assertThat(budget.tryTake(player, 4, longInterval)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
+    void rescaleLeavesAPassedEntryForThePurge(long start) {
+        AtomicLong clock = new AtomicLong(start);
+        RateBudget budget = new RateBudget(clock::get);
+        budget.tryTake(player, 2, INTERVAL);
+        clock.addAndGet(INTERVAL);
+
+        budget.rescale(1_000 * MS);
+
+        assertThat(budget.purge()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, Long.MAX_VALUE - 50 * MS})
     void capsTheInstantAtTheBurstTimesTheIntervalInEffect(long start) {
         AtomicLong clock = new AtomicLong(start);
         RateBudget budget = new RateBudget(clock::get);

@@ -214,6 +214,14 @@ public final class RedeemHandler {
     }
 
     /**
+     * Counts each player's used redeems and unknown codes against {@code limits} from now on. Call it once new limits
+     * are in effect. Safe to call from any thread.
+     */
+    public void rescaleLimits(RedeemLimits limits) {
+        limiter.rescale(limits);
+    }
+
+    /**
      * Drops the rate-limit and unknown-code state of players whose budgets are full again. Safe to call from any
      * thread.
      */
