@@ -132,6 +132,28 @@ redeem:
     cancel: "<red><b>Anuluj</b>"
     cancel-lore: "<gray>Zachowaj voucher bez realizacji."
 
+# ---- Listy nagród: %rewards% i %random-rewards% w opisie vouchera oraz podgląd nagród ----
+reward-preview:
+  line: "<dark_gray>- <gray>{reward}"            # {reward}; a lore line that is only the placeholder, and each line of the preview
+  heading: "<gray>Nagrody:"                      # the preview, above its list
+  none: "<dark_gray>Brak nagród do pokazania."   # the preview of a voucher with nothing to list
+  item: "{amount}x {item}"                       # {amount} {item}
+  custom-item: "niestandardowy przedmiot"        # the {item} of a serialized: item
+  currency: "{amount} waluty"                    # {amount}; currency: give
+  xp-points: "{amount} XP"                       # {amount}
+  xp-levels: "{amount} poz."                     # {amount}
+  rank: "ranga {group}"                          # {group}; group: add
+  rank-temporary: "ranga {group} (czasowa)"      # {group}; group: add with a duration
+  effect: "{effect} ({duration})"                # {effect} {duration}; an instant effect shows only its name
+  effect-infinite: "nieskończony"                # the {duration} of an effect that never ends
+  voucher: "{amount}x voucher {voucher}"         # {amount} {voucher}
+  bundle: "{amount}x pakiet {bundle}"            # {amount} {bundle}
+  chance: "{reward} ({chance}% szans)"           # {reward} {chance}; a line with a chance
+  random-set: "{percent}%: {rewards}"            # {percent} {rewards}; one set of random-rewards
+  random-separator: " + "                        # between the rewards of one set
+  any-reward: "nagroda"                          # a set with nothing to list
+  possible-reward: "możliwa nagroda"             # a set with nothing to list whose every line has a chance
+
 # ---- Realizacja kodu --------------------------------------------------------------
 code:
   unknown: "<red>Nieznany kod."

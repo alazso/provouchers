@@ -132,6 +132,28 @@ redeem:
     cancel: "<red><b>Annuller</b>"
     cancel-lore: "<gray>Behold voucheren uden at indløse den."
 
+# ---- Belønningslister: %rewards% og %random-rewards% i en vouchers beskrivelse, og belønningsvisningen ----
+reward-preview:
+  line: "<dark_gray>- <gray>{reward}"             # {reward}; a lore line that is only the placeholder, and each line of the preview
+  heading: "<gray>Belønninger:"                   # the preview, above its list
+  none: "<dark_gray>Ingen belønninger at vise."   # the preview of a voucher with nothing to list
+  item: "{amount}x {item}"                        # {amount} {item}
+  custom-item: "en speciel genstand"              # the {item} of a serialized: item
+  currency: "{amount} valuta"                     # {amount}; currency: give
+  xp-points: "{amount} XP"                        # {amount}
+  xp-levels: "{amount} niveauer"                  # {amount}
+  rank: "rang {group}"                            # {group}; group: add
+  rank-temporary: "rang {group} (midlertidig)"    # {group}; group: add with a duration
+  effect: "{effect} ({duration})"                 # {effect} {duration}; an instant effect shows only its name
+  effect-infinite: "uendelig"                     # the {duration} of an effect that never ends
+  voucher: "{amount}x voucher {voucher}"          # {amount} {voucher}
+  bundle: "{amount}x pakke {bundle}"              # {amount} {bundle}
+  chance: "{reward} ({chance}% chance)"           # {reward} {chance}; a line with a chance
+  random-set: "{percent}%: {rewards}"             # {percent} {rewards}; one set of random-rewards
+  random-separator: " + "                         # between the rewards of one set
+  any-reward: "en belønning"                      # a set with nothing to list
+  possible-reward: "en mulig belønning"           # a set with nothing to list whose every line has a chance
+
 # ---- Indløsning af en kode ---------------------------------------------------------
 code:
   unknown: "<red>Ukendt kode."

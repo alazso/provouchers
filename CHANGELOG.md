@@ -17,8 +17,33 @@ All notable changes to ProVouchers are documented here. This project follows
   voucher when `redeem.left-click-preview` is on, shows the chance after each reward it
   lists, such as `3x Diamond (50% chance)`, and shows a random set that lists none and may
   give nothing as `a possible reward`.
+- A voucher's lore can list its rewards. In `lore:`, a line holding `%rewards%` becomes one
+  line for each item, currency given, XP, rank added, potion effect, voucher and bundle in
+  `rewards:`, such as `3x Diamond (50% chance)`, and a line holding `%random-rewards%`
+  becomes one line for each set of `random-rewards:` with its share of the weight, such as
+  `70%: 1-3x Gold Ingot`. A line that is only the placeholder is styled by the new
+  `reward-preview.line` message; any other line is repeated once for each reward, with the
+  reward where the placeholder stands, so `"<yellow>» <white>%rewards%"` styles them in the
+  voucher file. Commands, messages and other rewards that give no loot are not listed, and
+  a placeholder with nothing to list leaves its line out, which `/voucher reload` notes.
+  Write the line in quotes, since YAML cannot start a value with `%`. The words of the list,
+  such as `currency` and `chance`, are the other `reward-preview` messages, shown in the
+  language of the player the voucher is given to. The list is written onto the item when it
+  is given: a copy given before you change the rewards keeps its old list, still gives the
+  current rewards when redeemed, and does not stack with copies given after the change.
+  Stash cards, shop listings and the confirm and preview menus always show the current list.
+- The `uses_reward_lore` metric reports whether any voucher lists its rewards in its lore.
+
+### Changed
+- The left-click reward preview (`redeem.left-click-preview`) takes its heading, lines and
+  empty text from the `reward-preview` messages, and adds no second list to a voucher whose
+  lore already lists its rewards.
+- Language files already in the plugin's `lang` folder show the new `reward-preview`
+  messages in English until the keys are added there.
 
 ### Fixed
+- The left-click reward preview shows the tooltip of a voucher with
+  `item.hide-tooltip: true`.
 - ProVouchers no longer logs `Cannot update ticket level while unloading chunks or updating
   entity manager` when a player is removed from a world, such as by teleporting to another
   world, with a chest or another block container open.

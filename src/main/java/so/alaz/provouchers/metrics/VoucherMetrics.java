@@ -10,6 +10,7 @@ import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.shop.ShopSettings;
+import so.alaz.provouchers.voucher.RewardLore;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherItem;
@@ -102,6 +103,7 @@ public final class VoucherMetrics {
             MetricChart.stringList("item_providers_used", () -> itemProviders(registry)),
             MetricChart.bool("uses_random_rewards", () -> anyRandomRewards(registry)),
             MetricChart.bool("uses_reward_chance", () -> anyRewardChance(registry)),
+            MetricChart.bool("uses_reward_lore", () -> anyRewardLore(registry)),
             MetricChart.bool("uses_cooldowns", () -> anyCooldowns(registry)),
             MetricChart.bool("uses_expiry", () -> anyExpiry(registry)),
             MetricChart.bool("uses_conditions", () -> anyConditions(registry)),
@@ -245,6 +247,15 @@ public final class VoucherMetrics {
             return "custom";
         }
         return "vanilla";
+    }
+
+    private static boolean anyRewardLore(VoucherRegistry registry) {
+        for (Voucher voucher : registry.vouchers()) {
+            if (RewardLore.uses(voucher.lore())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean anyRandomRewards(VoucherRegistry registry) {

@@ -142,6 +142,31 @@ redeem:
     cancel: "<red><b>Cancel</b>"
     cancel-lore: "<gray>Keep the voucher unredeemed."
 
+# ---- Reward lists: %rewards% and %random-rewards% in a voucher's lore, and the reward preview ----
+# A value taken from a reward line, such as an item, a rank or an amount, shows as written.
+# Items keep the wording they were given with. To hide the odds, set chance to "{reward}"
+# and random-set to "{rewards}".
+reward-preview:
+  line: "<dark_gray>- <gray>{reward}"          # {reward}; a lore line that is only the placeholder, and each line of the preview
+  heading: "<gray>Rewards:"                    # the preview, above its list
+  none: "<dark_gray>No previewable rewards."   # the preview of a voucher with nothing to list
+  item: "{amount}x {item}"                     # {amount} {item}
+  custom-item: "a custom item"                 # the {item} of a serialized: item
+  currency: "{amount} currency"                # {amount}; currency: give
+  xp-points: "{amount} XP"                     # {amount}
+  xp-levels: "{amount} levels"                 # {amount}
+  rank: "{group} rank"                         # {group}; group: add
+  rank-temporary: "{group} rank (temporary)"   # {group}; group: add with a duration
+  effect: "{effect} ({duration})"              # {effect} {duration}; an instant effect shows only its name
+  effect-infinite: "infinite"                  # the {duration} of an effect that never ends
+  voucher: "{amount}x {voucher} voucher"       # {amount} {voucher}
+  bundle: "{amount}x {bundle} bundle"          # {amount} {bundle}
+  chance: "{reward} ({chance}% chance)"        # {reward} {chance}; a line with a chance
+  random-set: "{percent}%: {rewards}"          # {percent} {rewards}; one set of random-rewards
+  random-separator: " + "                      # between the rewards of one set
+  any-reward: "a reward"                       # a set with nothing to list
+  possible-reward: "a possible reward"         # a set with nothing to list whose every line has a chance
+
 # ---- Redeeming a code -------------------------------------------------------
 code:
   unknown: "<red>Unknown code."
