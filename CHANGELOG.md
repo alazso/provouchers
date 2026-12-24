@@ -20,19 +20,22 @@ All notable changes to ProVouchers are documented here. This project follows
 - A voucher's lore can list its rewards. In `lore:`, a line holding `%rewards%` becomes one
   line for each item, currency given, XP, rank added, potion effect, voucher and bundle in
   `rewards:`, such as `3x Diamond (50% chance)`, and a line holding `%random-rewards%`
-  becomes one line for each set of `random-rewards:` with its share of the weight, such as
-  `70%: 1-3x Gold Ingot`. A line that is only the placeholder is styled by the new
-  `reward-preview.line` message; any other line is repeated once for each reward, with the
-  reward where the placeholder stands, so `"<yellow>» <white>%rewards%"` styles them in the
-  voucher file. Commands, messages and other rewards that give no loot are not listed, and
-  a placeholder with nothing to list leaves its line out, which `/voucher reload` notes.
-  Write the line in quotes, since YAML cannot start a value with `%`. The words of the list,
-  such as `currency` and `chance`, are the other `reward-preview` messages, shown in the
-  language of the player the voucher is given to. The list is written onto the item when it
-  is given: a copy given before you change the rewards keeps its old list, still gives the
-  current rewards when redeemed, and does not stack with copies given after the change, nor
-  with copies worded in another language.
-  Stash cards, shop listings and the confirm and preview menus always show the current list.
+  becomes one line for each set of `random-rewards:` with its share of the weight, rounded
+  to a whole percent, such as `70%: 1-3x Gold Ingot`. A line that is only the placeholder is
+  styled by the new `reward-preview.line` message; any other line is repeated once for each
+  reward or set, with it where the placeholder stands, so `"<yellow>» <white>%rewards%"`
+  styles them in the voucher file. Commands, messages and other rewards that give no loot
+  are not listed, and a placeholder with nothing to list leaves its line out, which
+  `/voucher reload` notes. Write the line in quotes, since YAML cannot start a value with
+  `%`. The words of the list, such as `currency` and `chance`, are the other
+  `reward-preview` messages, shown in the language of the player the voucher is given to;
+  the names of items, vouchers and bundles are not translated. The list is written onto the
+  item when it is given: a copy given before you change the rewards keeps its old list and
+  still gives the current rewards when redeemed. Once its list differs from the current one,
+  it does not stack with copies given afterwards, nor with copies worded in another
+  language. Stash cards, shop listings and the confirm and preview menus always show the
+  current list, except that the confirm menu and `/voucher preview` hide it for a voucher
+  with `item.hide-tooltip: true`.
 - The `uses_reward_lore` metric reports whether any voucher lists its rewards in its lore.
 
 ### Changed
