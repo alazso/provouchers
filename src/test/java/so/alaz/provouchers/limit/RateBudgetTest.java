@@ -193,9 +193,11 @@ class RateBudgetTest {
         }
 
         budget.rescale(1, longInterval);
-        clock.addAndGet(longInterval);
+        assertThat(budget.waitNanos(player, 1, longInterval)).isEqualTo(longInterval);
+        clock.addAndGet(longInterval - 1);
+        assertThat(budget.waitNanos(player, 1, longInterval)).isEqualTo(1);
+        clock.addAndGet(1);
 
-        // Scaled alone, the 4 attempts used would hold the player for 4 long intervals.
         assertThat(budget.waitNanos(player, 1, longInterval)).isZero();
         assertThat(budget.tryTake(player, 1, longInterval)).isTrue();
         assertThat(budget.tryTake(player, 1, longInterval)).isFalse();

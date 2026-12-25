@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import so.alaz.provouchers.locale.Messages;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -174,13 +175,20 @@ class RewardDescriberTest {
             new RewardSet(300, List.of(new RewardLine(RewardType.ITEM, "DIAMOND 1"))));
         assertThat(RewardDescriber.describeRandom(sets, EN))
             .containsExactly("0.33%: 1x Dragon Egg", "99.67%: 1x Diamond");
+        List<RewardSet> sevenIn4000 = List.of(
+            new RewardSet(7, List.of(new RewardLine(RewardType.ITEM, "DRAGON_EGG 1"))),
+            new RewardSet(3993, List.of(new RewardLine(RewardType.ITEM, "DIAMOND 1"))));
+        assertThat(RewardDescriber.describeRandom(sevenIn4000, EN))
+            .containsExactly("0.18%: 1x Dragon Egg", "99.82%: 1x Diamond");
     }
 
     @ParameterizedTest
-    @CsvSource({"100, 100", "0, 0", "70, 70", "33.333, 33", "0.5, 1", "0.49, 0.49", "0.0012345, 0.0012",
-        "99.49, 99", "99.5, 99.5", "99.9991, 99.9991", "99.99999, 99.99999"})
-    void showsAShareAsAWholePercentUnlessThatWouldShowZeroOrAHundred(double percent, String shown) {
-        assertThat(RewardDescriber.share(percent)).isEqualTo(shown);
+    @CsvSource({"100, 100", "0, 0", "70, 70", "33.333, 33", "1, 1", "99, 99", "1.4, 1", "98.6, 99", "0.5, 0.5",
+        "0.75, 0.75", "0.996, 1", "0.49, 0.49", "0.0012345, 0.0012", "99.49, 99.49", "99.5, 99.5", "99.25, 99.25",
+        "99.004, 99", "99.9991, 99.9991", "0.175, 0.18", "99.825, 99.82", "0.00001, 0.0001", "1E-298, 0.0001",
+        "99.99999, 99.9999", "-1, 0", "150, 100"})
+    void showsAShareAsAWholePercentExceptBelowOneAndAboveNinetyNine(String percent, String shown) {
+        assertThat(RewardDescriber.share(new BigDecimal(percent))).isEqualTo(shown);
     }
 
     @Test

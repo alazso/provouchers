@@ -29,6 +29,9 @@ public final class RewardDescriber {
     private static final Set<String> INSTANT_EFFECTS = Set.of("instant_health", "instant_damage", "saturation");
     private static final String[] NUMERALS = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
     private static final MathContext TWO_DIGITS = new MathContext(2, RoundingMode.HALF_UP);
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    private static final BigDecimal NINETY_NINE = BigDecimal.valueOf(99);
+    private static final BigDecimal SMALLEST_SHARE = new BigDecimal("0.0001");
 
     /** Answers every phrase with its key, for telling loot from the other rewards. */
     private static final Wording KEYS = (key, placeholders) -> key;
@@ -115,20 +118,31 @@ public final class RewardDescriber {
     }
 
     /**
-     * The share of a set, in percent, as a whole number, such as {@code 70}. A share that would round to 0 shows two
-     * significant digits, such as {@code 0.33}, and one that would round to 100 without being 100 shows two
-     * significant digits of what it leaves, such as {@code 99.67}, so a set that may or may not be picked never
-     * shows as 0 or 100.
+     * The share of a set, in percent, as a whole number, such as {@code 70}. A share below 1 shows two significant
+     * digits, such as {@code 0.33}, and a share above 99 shows 100 minus the share of the other sets, which is first
+     * rounded to two significant digits, such as {@code 99.67} beside {@code 0.33}, so a set that may or may not be
+     * picked never shows as 0 or 100. A share rounded this way is at least {@code 0.0001}, so the text stays short.
      */
-    static String share(double percent) {
-        long whole = Math.round(percent);
-        if (percent <= 0 || percent >= 100 || (whole > 0 && whole < 100)) {
-            return Long.toString(whole);
+    static String share(BigDecimal percent) {
+        if (percent.signum() <= 0) {
+            return "0";
         }
-        BigDecimal shown = whole == 0
-            ? BigDecimal.valueOf(percent).round(TWO_DIGITS)
-            : BigDecimal.valueOf(100).subtract(BigDecimal.valueOf(100 - percent).round(TWO_DIGITS));
+        if (percent.compareTo(HUNDRED) >= 0) {
+            return "100";
+        }
+        if (percent.compareTo(BigDecimal.ONE) >= 0 && percent.compareTo(NINETY_NINE) <= 0) {
+            return percent.setScale(0, RoundingMode.HALF_UP).toPlainString();
+        }
+        BigDecimal shown = percent.compareTo(BigDecimal.ONE) < 0
+            ? smallShare(percent)
+            : HUNDRED.subtract(smallShare(HUNDRED.subtract(percent)));
         return shown.stripTrailingZeros().toPlainString();
+    }
+
+    /** {@code share}, below 1, to two significant digits and at least {@link #SMALLEST_SHARE}. */
+    private static BigDecimal smallShare(BigDecimal share) {
+        BigDecimal rounded = share.round(TWO_DIGITS);
+        return rounded.compareTo(SMALLEST_SHARE) < 0 ? SMALLEST_SHARE : rounded;
     }
 
     /**
@@ -138,14 +152,17 @@ public final class RewardDescriber {
      * a chance.
      */
     public static List<String> describeRandom(List<RewardSet> sets, Wording wording) {
-        double total = sets.stream().mapToDouble(RewardSet::weight).sum();
+        BigDecimal total = sets.stream().map(set -> BigDecimal.valueOf(set.weight()))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
         List<String> out = new ArrayList<>();
         for (RewardSet set : sets) {
             List<String> parts = describeAll(set.rewards(), wording);
             String body = !parts.isEmpty() ? String.join(wording.text("random-separator"), parts)
                 : wording.text(set.rewards().stream().allMatch(RewardLine::hasChance)
                     ? "possible-reward" : "any-reward");
-            String percent = share(total > 0 ? set.weight() / total * 100.0 : 0);
+            String percent = total.signum() > 0
+                ? share(BigDecimal.valueOf(set.weight()).multiply(HUNDRED).divide(total, MathContext.DECIMAL128))
+                : "0";
             out.add(wording.text("random-set", "percent", percent, "rewards", body));
         }
         return out;

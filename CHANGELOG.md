@@ -21,23 +21,26 @@ All notable changes to ProVouchers are documented here. This project follows
   line for each item, currency given, XP, rank added, potion effect, voucher and bundle in
   `rewards:`, such as `3x Diamond (50% chance)`, and a line holding `%random-rewards%`
   becomes one line for each set of `random-rewards:` with its share of the weight, such as
-  `70%: 1-3x Gold Ingot`. A share is a whole percent, unless that would show a set that may
-  or may not be picked as `0%` or `100%`: it then shows two significant digits, such as
-  `0.33%` and `99.67%`. A line that is only the placeholder is styled by the new
-  `reward-preview.line` message; any other line is repeated once for each reward or set,
-  with it where the placeholder stands, so `"<yellow>» <white>%rewards%"` styles them in the
-  voucher file. Commands, messages and other rewards that give no loot are not listed, and a
-  placeholder with nothing to list leaves its line out, which `/voucher reload` notes. A
-  line holding both placeholders lists only the one written first, which `/voucher reload`
-  also notes, so put them on separate lines. Write the line in quotes, since YAML cannot
-  start a value with `%`. The words of the list, such as `currency` and `chance`, are the
-  other `reward-preview` messages, shown in the language of the player the voucher is given
-  to when `locale.per-player` is on, otherwise in `locale.default`; the names of items,
-  effects, vouchers and bundles are not translated. The list is written onto the item when
-  it is given: a copy given before you change the rewards keeps its old list and still gives
-  the current rewards when redeemed. Once its list differs from the current one, it does not
-  stack with copies given afterwards, nor with copies worded in another language. Stash
-  cards, shop listings and the confirm and preview menus always show the current list.
+  `70%: 1-3x Gold Ingot`. A share is a whole percent, except that a share below 1% shows two
+  significant digits, such as `0.33%`, and a share above 99% shows 100% minus the share of
+  the other sets, which is first rounded to two significant digits, such as `99.67%` beside
+  `0.33%`, so a set that may or may not be picked never shows as `0%` or `100%`. A share
+  never shows below `0.0001%`, nor the share beside it above `99.9999%`. A line that is only
+  the placeholder is styled by the new `reward-preview.line` message; any other line is
+  repeated once for each reward or set, with it where the placeholder stands, so
+  `"<yellow>» <white>%rewards%"` styles them in the voucher file. Commands, messages and
+  other rewards that give no loot are not listed, and a placeholder with nothing to list
+  leaves its line out, which `/voucher reload` notes. A line holding both placeholders lists
+  only the one written first, which `/voucher reload` also notes, so put them on separate
+  lines. Write the line in quotes, since YAML cannot start a value with `%`. The words of
+  the list, such as `currency` and `chance`, are the other `reward-preview` messages, shown
+  in the receiving player's language when `locale.per-player` is on and `lang/` has a file
+  for it, otherwise in `locale.default`; the names of items, effects, vouchers and bundles
+  are not translated. The list is written onto the item when it is given: a copy given
+  before you change the rewards keeps its old list and still gives the current rewards when
+  redeemed. Once its list differs from the current one, it does not stack with copies given
+  afterwards, nor with copies worded in another language. Stash cards, shop listings and the
+  confirm and preview menus always show the current list.
 - The `uses_reward_chance` and `uses_reward_lore` metrics report whether any voucher or code
   has a reward line with a chance, and whether any voucher lists its rewards in its lore.
   The `chance_rolls` metric counts the reward lines with a chance rolled on redeems, won or
@@ -48,8 +51,9 @@ All notable changes to ProVouchers are documented here. This project follows
   empty text from the `reward-preview` messages, shows the share of a random set as the lore
   does, and lists only the rewards that the voucher's lore does not already list.
 - Language files already in the plugin's `lang` folder do not get the new `reward-preview`
-  messages. A player whose file lacks them sees them from the default language's file, or in
-  English when that file lacks them too.
+  messages. Until a file has them, its players see them from the next file in the fallback
+  chain that has them (with `locale.per-player` on, the same language without its region,
+  then the `locale.default` file), or in English when none does.
 - Updated the SQLite driver to 3.55.0.0.
 - Updated FastStats to 0.33.1.
 
@@ -66,6 +70,10 @@ All notable changes to ProVouchers are documented here. This project follows
   than the new settings allow.
 - The `stash_claims` metric counts every voucher of a Stash claim whose rewards fail
   partway through, since those vouchers have already left the Stash.
+- A voucher or code file with a `random-rewards` weight of `.inf`, `.nan` or a number too
+  large to hold, such as `1e999`, or with weights that add up to a number too large to hold,
+  fails to load with an error saying so. It used to load, and the last set was then picked
+  on every redeem.
 
 ## [1.8.1] - 2026-12-11
 

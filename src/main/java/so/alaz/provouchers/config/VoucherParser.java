@@ -808,13 +808,19 @@ public final class VoucherParser {
         }
         List<RewardSet> sets = new ArrayList<>(raw.size());
         int index = 0;
+        double totalWeight = 0;
         for (Map<?, ?> entry : raw) {
             index++;
             Object weightValue = entry.get("weight");
             double weight = weightValue instanceof Number number ? number.doubleValue() : 1.0;
-            if (weight <= 0) {
+            if (!(weight > 0) || Double.isInfinite(weight)) {
                 throw new VoucherParseException("voucher '" + id + "': random-rewards[" + index
-                    + "].weight must be positive");
+                    + "].weight must be a positive finite number");
+            }
+            totalWeight += weight;
+            if (Double.isInfinite(totalWeight)) {
+                throw new VoucherParseException("voucher '" + id + "': the random-rewards weights add up to a"
+                    + " number too large to hold; use smaller weights");
             }
             Object rewardsValue = entry.get("rewards");
             if (!(rewardsValue instanceof List<?> rewardList) || rewardList.isEmpty()) {
