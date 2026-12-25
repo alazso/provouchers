@@ -23,8 +23,9 @@ import java.util.regex.Pattern;
  */
 public final class RewardLineParser {
 
-    private static final Pattern CHANCE = Pattern.compile("\\s*(\\d+(?:\\.\\d+)?)%\\s+(\\S.*)", Pattern.DOTALL);
-    private static final Pattern CHANCE_LIKE = Pattern.compile("[\\d.,]+\\s*%.*", Pattern.DOTALL);
+    private static final Pattern CHANCE = Pattern.compile("\\s*(-?\\d+(?:\\.\\d+)?)%\\s+(\\S.*)", Pattern.DOTALL);
+    private static final Pattern CHANCE_LIKE = Pattern.compile("[-+]?[\\d.,]+(?:[eE][-+]?\\d+)?\\s*%.*",
+        Pattern.DOTALL);
 
     private RewardLineParser() {
     }
@@ -107,7 +108,8 @@ public final class RewardLineParser {
     /** The advice for a chance written in another form, or an empty string when {@code text} has none. */
     private static String chanceHint(String text) {
         return CHANCE_LIKE.matcher(text.trim()).matches()
-            ? "; write a chance as a number, a percent sign and a space before the type, such as 50% item: diamond"
+            ? "; write a chance as a number with a digit on each side of any dot, a percent sign and a space before"
+                + " the type, such as 50% item: diamond or 0.5% item: diamond"
             : "";
     }
 

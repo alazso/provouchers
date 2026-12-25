@@ -40,16 +40,20 @@ class RewardLineParserTest {
             .hasMessageContaining("must be above 0% and at most 100%");
         assertThatThrownBy(() -> RewardLineParser.parse("150% item: DIAMOND"))
             .hasMessageContaining("must be above 0% and at most 100%");
+        assertThatThrownBy(() -> RewardLineParser.parse("-5% item: DIAMOND"))
+            .hasMessageContaining("Reward chance -5% in '-5% item: DIAMOND' must be above 0% and at most 100%");
     }
 
     @Test
     void namesTheChanceFormForAMisplacedChance() {
         for (String line : List.of("50%: item: DIAMOND", "50 % item: DIAMOND", "0,5% item: DIAMOND",
-                "50%item: DIAMOND", "50%heal", "50 % heal")) {
+                "50%item: DIAMOND", "50%heal", "50 % heal", ".5% item: DIAMOND", "5.% item: DIAMOND",
+                "+5% item: DIAMOND", "1e2% item: DIAMOND", "-5%heal")) {
             assertThatThrownBy(() -> RewardLineParser.parse(line))
                 .as(line)
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("such as 50% item: diamond");
+                .hasMessageContaining("a digit on each side of any dot")
+                .hasMessageContaining("such as 50% item: diamond or 0.5% item: diamond");
         }
     }
 

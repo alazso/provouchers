@@ -4,6 +4,8 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -26,6 +28,10 @@ public final class RewardDescriber {
     private static final Pattern RANDOM_WITH_UNIT = Pattern.compile(RANDOM.pattern() + "([a-zA-Z]+)");
     private static final Set<String> INSTANT_EFFECTS = Set.of("instant_health", "instant_damage", "saturation");
     private static final String[] NUMERALS = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
+    private static final MathContext TWO_DIGITS = new MathContext(2, RoundingMode.HALF_UP);
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    private static final BigDecimal NINETY_NINE = BigDecimal.valueOf(99);
+    private static final BigDecimal SMALLEST_SHARE = new BigDecimal("0.0001");
 
     /** Answers every phrase with its key, for telling loot from the other rewards. */
     private static final Wording KEYS = (key, placeholders) -> key;
@@ -112,20 +118,51 @@ public final class RewardDescriber {
     }
 
     /**
-     * Describes weighted random sets, each in the {@code random-set} phrase with its share of the total weight as a
-     * whole percent. A set's loot lines are joined with the {@code random-separator} phrase; a set with no
+     * The share of a set, in percent, as a whole number, such as {@code 70}. A share below 1 shows two significant
+     * digits, such as {@code 0.33}, and a share above 99 shows 100 minus the share of the other sets, which is first
+     * rounded to two significant digits, such as {@code 99.67} beside {@code 0.33}, so a set that may or may not be
+     * picked never shows as 0 or 100. A share rounded this way is at least {@code 0.0001}, so the text stays short.
+     */
+    static String share(BigDecimal percent) {
+        if (percent.signum() <= 0) {
+            return "0";
+        }
+        if (percent.compareTo(HUNDRED) >= 0) {
+            return "100";
+        }
+        if (percent.compareTo(BigDecimal.ONE) >= 0 && percent.compareTo(NINETY_NINE) <= 0) {
+            return percent.setScale(0, RoundingMode.HALF_UP).toPlainString();
+        }
+        BigDecimal shown = percent.compareTo(BigDecimal.ONE) < 0
+            ? smallShare(percent)
+            : HUNDRED.subtract(smallShare(HUNDRED.subtract(percent)));
+        return shown.stripTrailingZeros().toPlainString();
+    }
+
+    /** {@code share}, below 1, to two significant digits and at least {@link #SMALLEST_SHARE}. */
+    private static BigDecimal smallShare(BigDecimal share) {
+        BigDecimal rounded = share.round(TWO_DIGITS);
+        return rounded.compareTo(SMALLEST_SHARE) < 0 ? SMALLEST_SHARE : rounded;
+    }
+
+    /**
+     * Describes weighted random sets, each in the {@code random-set} phrase with its {@linkplain #share share} of the
+     * total weight. A set's loot lines are joined with the {@code random-separator} phrase; a set with no
      * previewable loot shows the {@code any-reward} phrase, or {@code possible-reward} when every line of the set has
      * a chance.
      */
     public static List<String> describeRandom(List<RewardSet> sets, Wording wording) {
-        double total = sets.stream().mapToDouble(RewardSet::weight).sum();
+        BigDecimal total = sets.stream().map(set -> BigDecimal.valueOf(set.weight()))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
         List<String> out = new ArrayList<>();
         for (RewardSet set : sets) {
             List<String> parts = describeAll(set.rewards(), wording);
             String body = !parts.isEmpty() ? String.join(wording.text("random-separator"), parts)
                 : wording.text(set.rewards().stream().allMatch(RewardLine::hasChance)
                     ? "possible-reward" : "any-reward");
-            int percent = total > 0 ? (int) Math.round(set.weight() / total * 100.0) : 0;
+            String percent = total.signum() > 0
+                ? share(BigDecimal.valueOf(set.weight()).multiply(HUNDRED).divide(total, MathContext.DECIMAL128))
+                : "0";
             out.add(wording.text("random-set", "percent", percent, "rewards", body));
         }
         return out;

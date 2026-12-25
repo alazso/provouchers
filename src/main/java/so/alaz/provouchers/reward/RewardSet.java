@@ -10,8 +10,8 @@ import java.util.List;
 public record RewardSet(double weight, List<RewardLine> rewards) {
 
     public RewardSet {
-        if (weight <= 0) {
-            throw new IllegalArgumentException("Reward set weight must be positive, was " + weight);
+        if (!(weight > 0) || Double.isInfinite(weight)) {
+            throw new IllegalArgumentException("Reward set weight must be a positive finite number, was " + weight);
         }
         rewards = List.copyOf(rewards);
     }

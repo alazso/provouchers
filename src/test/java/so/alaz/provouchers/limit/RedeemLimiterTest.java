@@ -250,6 +250,49 @@ class RedeemLimiterTest {
     }
 
     @Test
+    void holdsAPlayerNoLongerThanTheNewLimitAllowsAfterAReloadLowersTheCount() {
+        for (int i = 0; i < 5; i++) {
+            limiter.unknownCode(player, RedeemLimits.DEFAULTS);
+        }
+        clock.addAndGet(Duration.ofMinutes(1).toNanos());
+
+        RedeemLimits one = guessing(true, 1, Duration.ofMinutes(10));
+        limiter.rescale(one);
+        assertThat(limiter.beforeCode(player, one, false, false))
+            .isEqualTo(new RedeemLimiter.CodeCheck(RedeemLimiter.Gate.WAIT, Duration.ofMinutes(10)));
+        clock.addAndGet(Duration.ofMinutes(10).toNanos());
+
+        assertThat(gate(one)).isEqualTo(RedeemLimiter.Gate.OPEN);
+    }
+
+    @Test
+    void leavesTheRedeemsUsedAsTheyAreWhileAReloadTurnsTheRateLimitOff() {
+        RedeemLimits oneASecond = rate(true, 1, 1);
+        assertThat(limiter.admitClick(player, oneASecond, false)).isTrue();
+
+        limiter.rescale(OFF);
+        clock.addAndGet(SECOND / 10);
+        limiter.rescale(oneASecond);
+
+        assertThat(limiter.admitClick(player, oneASecond, false)).isFalse();
+    }
+
+    @Test
+    void leavesTheUnknownCodesUsedAsTheyAreWhileAReloadTurnsGuessingOff() {
+        RedeemLimits fiftyADay = guessing(true, 50, Duration.ofDays(1));
+        for (int i = 0; i < 50; i++) {
+            limiter.unknownCode(player, fiftyADay);
+        }
+
+        limiter.rescale(GUESSING_OFF);
+        clock.addAndGet(Duration.ofMinutes(1).toNanos());
+        limiter.rescale(fiftyADay);
+
+        assertThat(limiter.beforeCode(player, fiftyADay, false, false)).isEqualTo(new RedeemLimiter.CodeCheck(
+            RedeemLimiter.Gate.WAIT, Duration.ofSeconds(1728).minusMinutes(1)));
+    }
+
+    @Test
     void keepsTheUnknownCodesUsedWhenAReloadRaisesTheCount() {
         for (int i = 0; i < 5; i++) {
             limiter.unknownCode(player, RedeemLimits.DEFAULTS);

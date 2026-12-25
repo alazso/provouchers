@@ -100,6 +100,40 @@ class VoucherParserTest {
     }
 
     @Test
+    void failsARandomSetWhoseWeightIsNotAPositiveNumber() throws Exception {
+        for (String weight : List.of(".inf", ".nan", "1e999", "0", "-2")) {
+            YamlConfiguration config = yaml("""
+                item:
+                  material: PAPER
+                random-rewards:
+                  - weight: %s
+                    rewards:
+                      - "item: DIAMOND 1"
+                  - rewards:
+                      - "item: EMERALD 1"
+                """.formatted(weight));
+            assertThatThrownBy(() -> VoucherParser.parseVoucher(config, "bad"))
+                .as(weight)
+                .isInstanceOf(VoucherParseException.class)
+                .hasMessageContaining("random-rewards[1].weight must be a positive finite number");
+        }
+        YamlConfiguration tooLarge = yaml("""
+            item:
+              material: PAPER
+            random-rewards:
+              - weight: 1e308
+                rewards:
+                  - "item: DIAMOND 1"
+              - weight: 1e308
+                rewards:
+                  - "item: EMERALD 1"
+            """);
+        assertThatThrownBy(() -> VoucherParser.parseVoucher(tooLarge, "bad"))
+            .isInstanceOf(VoucherParseException.class)
+            .hasMessageContaining("the random-rewards weights add up to a number too large to hold");
+    }
+
+    @Test
     void defaultsApplyWhenKeysOmitted() throws Exception {
         Voucher voucher = VoucherParser.parseVoucher(yaml("item:\n  material: PAPER\n"), "plain");
         assertThat(voucher.displayName()).isNull();
