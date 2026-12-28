@@ -520,7 +520,10 @@ public final class ConfigManager {
         }
     }
 
-    /** Notes, without blocking the load, when a voucher uses deprecated curly-brace placeholders. */
+    /**
+     * Notes, without blocking the load, when a voucher uses deprecated curly-brace placeholders, and when any of its
+     * text, its {@code items:} map included, holds the CrazyVouchers random amount {@code {random}:}.
+     */
     private static void warnVoucherPlaceholders(String fileName, Voucher voucher, List<String> errors) {
         List<String> texts = new ArrayList<>(voucher.lore());
         addIfPresent(texts, voucher.displayName());
@@ -528,6 +531,22 @@ public final class ConfigManager {
         addRewardAndConditionText(texts, voucher.rewards(), voucher.randomRewards(), voucher.conditionMaps());
         if (texts.stream().anyMatch(ConfigManager::usesDeprecatedPlaceholder)) {
             errors.add(deprecationNotice(fileName));
+        }
+        for (DefinedItem defined : voucher.definedItems().values()) {
+            addIfPresent(texts, defined.displayName());
+            texts.addAll(defined.lore());
+        }
+        warnCrazyVouchersRandom(fileName, texts, errors);
+    }
+
+    /**
+     * Notes, without blocking the load, when any of {@code texts} holds {@code {random}:}, the CrazyVouchers random
+     * amount, which no placeholder of ProVouchers matches.
+     */
+    private static void warnCrazyVouchersRandom(String fileName, List<String> texts, List<String> errors) {
+        if (texts.stream().anyMatch(text -> text.contains("{random}:"))) {
+            errors.add(fileName + ": holds {random}:, the CrazyVouchers random amount, which ProVouchers never"
+                + " expands, so it stays as written; write %random:min-max% for a whole number from min to max");
         }
     }
 
@@ -562,8 +581,9 @@ public final class ConfigManager {
     }
 
     /**
-     * Notes, without blocking the load, when a code uses deprecated curly-brace placeholders, and when its rewards or
-     * its webhook payload templates use the argument without {@code has-argument: true}.
+     * Notes, without blocking the load, when a code uses deprecated curly-brace placeholders, when its text holds the
+     * CrazyVouchers random amount {@code {random}:}, and when its rewards or its webhook payload templates use the
+     * argument without {@code has-argument: true}.
      */
     private static void warnCodePlaceholders(String fileName, VoucherCode code, List<String> errors) {
         List<String> texts = new ArrayList<>();
@@ -571,6 +591,11 @@ public final class ConfigManager {
         if (texts.stream().anyMatch(ConfigManager::usesDeprecatedPlaceholder)) {
             errors.add(deprecationNotice(fileName));
         }
+        for (DefinedItem defined : code.definedItems().values()) {
+            addIfPresent(texts, defined.displayName());
+            texts.addAll(defined.lore());
+        }
+        warnCrazyVouchersRandom(fileName, texts, errors);
         if (!code.hasArgument() && usesArgument(code)) {
             errors.add(fileName + ": uses %arg% without has-argument: true, so /voucher redeem refuses an argument"
                 + " for it and %arg% is always empty; add has-argument: true to take one");

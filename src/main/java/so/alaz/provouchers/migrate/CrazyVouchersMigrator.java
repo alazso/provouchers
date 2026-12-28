@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,8 +26,11 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.SequencedMap;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -57,6 +61,19 @@ public final class CrazyVouchersMigrator implements Migrator {
         "CrazyVouchers let operators skip the permission and world checks of vouchers and codes, and let players"
             + " with crazyvouchers.bypass skip those of codes, while ProVouchers checks conditions for every player,"
             + " so test the imported vouchers and codes as a player who is not an operator");
+
+    /** The most {@code random-rewards} sets the import writes for the pairs of one {@code random-commands} section. */
+    static final int MAX_PAIRINGS = 100;
+
+    /** A CrazyVouchers random amount as CrazyVouchers finds one in a command: {@code {random}:min-max}. */
+    private static final Pattern RANDOM_AMOUNT = Pattern.compile("\\{random\\}:(\\d+)-(\\d+)");
+
+    /** The CrazyVouchers argument token, which a code's command and message lines get the code for. */
+    private static final Pattern ARGUMENT = Pattern.compile("{arg}", Pattern.LITERAL);
+
+    /** The CrazyVouchers tokens that {@link LegacyText} does not convert and ProVouchers does not fill. */
+    private static final List<String> UNFILLED_TOKENS =
+        List.of("{world}", "{x}", "{y}", "{z}", "{prefix}", "{permission}");
 
     /** Where one kind of definition lives in each CrazyVouchers layout. */
     private record Layout(String kind, String folder, String folderRoot, String file, String fileRoot) {
@@ -388,10 +405,12 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         convertTwoStep(v, out);
 
-        List<String> rewards = convertRewards(v, warnings, id);
+        RewardText text = new RewardText(null, v);
+        List<String> rewards = convertRewards(v, text);
         holdUnloadableItems(v, context, holds, "voucher");
         Map<String, Object> definedItems = convertDefinedItems(v, context, warnings, id, rewards);
-        List<Map<String, Object>> random = convertRandomRewards(v, rewards, warnings, holds, id, false);
+        List<Map<String, Object>> random = convertRandomRewards(v, rewards, text, warnings, holds, id, false);
+        holds.addAll(text.overlaps());
         if (!definedItems.isEmpty()) {
             out.put("items", definedItems);
         }
@@ -427,6 +446,7 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
 
         reportUnmapped(v, warnings, id, VOUCHER_HANDLED);
+        warnUnfilledTokens(out, warnings, id);
         if (out.containsKey("has-argument")) {
             holds.add("has-argument is true, and a voucher given with /voucher give has no argument, so %arg%"
                 + " is empty when it is redeemed");
@@ -493,12 +513,7 @@ public final class CrazyVouchersMigrator implements Migrator {
      * is what {@link LegacyText} turns {@code {arg}} into.
      */
     private static boolean mentionsArgument(@Nullable Object value) {
-        return switch (value) {
-            case String text -> text.contains("%arg%");
-            case Collection<?> values -> values.stream().anyMatch(CrazyVouchersMigrator::mentionsArgument);
-            case Map<?, ?> map -> mentionsArgument(map.values());
-            case null, default -> false;
-        };
+        return texts(value).stream().anyMatch(text -> text.contains("%arg%"));
     }
 
     private static void holdWithoutRewards(Map<String, Object> out, List<String> holds) {
@@ -611,7 +626,8 @@ public final class CrazyVouchersMigrator implements Migrator {
                                                      List<String> holds, String id) {
         SequencedMap<String, Object> out = new LinkedHashMap<>();
         String code = c.getString("code");
-        if (code != null && !code.isBlank()) {
+        boolean hasCode = code != null && !code.isBlank();
+        if (hasCode) {
             out.put("code", code);
         } else {
             holds.add("the code value is missing or blank, so CrazyVouchers never redeems it, while ProVouchers"
@@ -624,15 +640,21 @@ public final class CrazyVouchersMigrator implements Migrator {
             out.put("enabled", false);
         }
 
-        List<String> rewards = convertRewards(c, warnings, id);
-        List<Map<String, Object>> random = convertRandomRewards(c, rewards, warnings, holds, id, true);
+        RewardText text = new RewardText(hasCode ? code : null, c);
+        List<String> rewards = convertRewards(c, text);
+        holdUnloadableItems(c, context, holds, "code");
+        Map<String, Object> definedItems = convertDefinedItems(c, context, warnings, id, rewards);
+        List<Map<String, Object>> random = convertRandomRewards(c, rewards, text, warnings, holds, id, true);
+        holds.addAll(text.overlaps());
+        if (!definedItems.isEmpty()) {
+            out.put("items", definedItems);
+        }
         if (!rewards.isEmpty()) {
             out.put("rewards", rewards);
         }
         if (!random.isEmpty()) {
             out.put("random-rewards", random);
         }
-        holdUnloadableItems(c, context, holds, "code");
         applyLimiter(c, out, holds, warnings, id, true, false);
         convertEffects(c, out, warnings, id);
         List<Map<String, Object>> conditions = buildConditions(c, context, warnings, holds, id, true);
@@ -641,97 +663,168 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
 
         reportUnmapped(c, warnings, id, CODE_HANDLED);
+        warnUnfilledTokens(out, warnings, id);
         holdWithoutRewards(out, holds);
         return out;
     }
 
     /** Guaranteed rewards: {@code commands} as console commands plus the right-click {@code message}. */
-    private List<String> convertRewards(ConfigurationSection v, List<String> warnings, String id) {
+    private static List<String> convertRewards(ConfigurationSection v, RewardText text) {
         List<String> rewards = new ArrayList<>();
         for (String command : nonBlank(stringList(v, "commands"))) {
-            rewards.add("command: " + LegacyText.toMiniMessage(command));
+            rewards.add("command: " + text.command(command));
         }
-        String message = v.getString("options.message");
-        if (message != null && !message.isBlank()) {
-            rewards.add("message: " + LegacyText.toMiniMessage(stripPrefix(message)));
+        String message = message(v, "options.message");
+        if (message != null) {
+            rewards.add("message: " + text.message(message));
         }
         return rewards;
     }
 
     /**
-     * Weighted reward sets from {@code chance-commands} and {@code random-commands}. CrazyVouchers
-     * picks from its weighted and unweighted entries independently, while ProVouchers rolls one set
-     * per redeem. Weighted entries become {@code random-rewards}. A single unweighted entry always
-     * runs, so it is appended to the guaranteed {@code rewards}. Several unweighted entries become
-     * equal-weight sets, and combining them with weighted entries is reported as a warning.
-     * Converted {@code chance-commands} add a reason to {@code holds}, and so does each
-     * {@code random-commands} entry with no commands or, on a {@code code}, with a weight of 0 or
-     * below other than -1; such an entry is not written.
+     * The message at {@code path} as CrazyVouchers reads one: a single text, or the lines of a list joined into one
+     * text with {@code <newline>}, each line without {@code {prefix}}. {@code null} when there is none, or when every
+     * line is blank.
      */
-    private List<Map<String, Object>> convertRandomRewards(ConfigurationSection v, List<String> rewards,
-                                                           List<String> warnings, List<String> holds, String id,
-                                                           boolean code) {
+    @Nullable
+    private static String message(ConfigurationSection section, String path) {
+        List<String> lines = stringList(section, path).stream().map(CrazyVouchersMigrator::stripPrefix).toList();
+        return lines.stream().allMatch(String::isBlank) ? null : String.join("<newline>", lines);
+    }
+
+    /**
+     * Weighted reward sets from {@code chance-commands} and {@code random-commands}. On every redeem, CrazyVouchers
+     * runs one {@code random-commands} entry without a weight, picked evenly, and then one weighted entry, picked by
+     * weight. On a voucher an entry is weighted when its weight is above 0, and on a {@code code} when its weight is
+     * not -1. A weight that is missing, or is not a finite number, reads as -1.
+     * <ul>
+     *   <li>With two or more entries without a weight and at least one weighted entry, each set pairs one entry
+     *   without a weight with one weighted entry, takes the weighted entry's weight and lists the commands of the entry
+     *   without a weight first. A weighted entry with no commands is paired too, so its sets hold only the commands of
+     *   the entry without a weight. Pairs that would take more than {@link #MAX_PAIRINGS} sets add a reason to
+     *   {@code holds} and are not written.</li>
+     *   <li>A single entry without a weight always runs, so it is appended to the guaranteed {@code rewards}, and the
+     *   weighted entries become sets of their own weight.</li>
+     *   <li>With no weighted entry, several entries without a weight become sets of weight 1.</li>
+     * </ul>
+     * Converted {@code chance-commands} add a reason to {@code holds}, and so does each {@code random-commands} entry
+     * that is not written: one with no commands that is not paired, or, on a {@code code}, one with a weight of 0 or
+     * below other than -1. A {@code random-commands} list, which CrazyVouchers never runs, adds a line to
+     * {@code warnings}. Each set's command lines are converted after the guaranteed commands and before the later
+     * lines of the same set, the order CrazyVouchers runs them in.
+     */
+    private static List<Map<String, Object>> convertRandomRewards(ConfigurationSection v, List<String> rewards,
+                                                                  RewardText text, List<String> warnings,
+                                                                  List<String> holds, String id, boolean code) {
         List<Map<String, Object>> sets = new ArrayList<>();
-        boolean weighted = false;
+        Map<String, String> guaranteed = text.mark();
         // The legacy list form: each line is "<chance> <command>".
         for (String line : stringList(v, "chance-commands")) {
             String[] parts = line.trim().split("\\s+", 2);
             OptionalInt chance = parts.length == 2 ? tryInt(parts[0]) : OptionalInt.empty();
+            text.resume(guaranteed);
             if (chance.isPresent()) {
-                sets.add(rewardSet(chance.getAsInt(), parts[1]));
-                weighted = true;
+                sets.add(rewardSet(chance.getAsInt(), List.of("command: " + text.command(parts[1]))));
             } else if (!line.isBlank()) {
-                sets.add(rewardSet(1.0, line));
+                sets.add(rewardSet(1.0, List.of("command: " + text.command(line.trim()))));
             }
         }
         if (!sets.isEmpty()) {
             holds.add("chance-commands are converted to random-rewards, but CrazyVouchers 6.0.2 never runs them,"
                 + " though earlier versions did");
         }
+        if (v.isList("random-commands")) {
+            warnings.add(id + ": random-commands is a list, the older form that CrazyVouchers 6.0.2 warns about and"
+                + " never runs, so it is not imported");
+            return sets;
+        }
         ConfigurationSection rc = v.getConfigurationSection("random-commands");
         if (rc == null) {
             return sets;
         }
-        List<List<String>> unweighted = new ArrayList<>();
+        List<RandomEntry> unweighted = new ArrayList<>();
+        List<RandomEntry> weighted = new ArrayList<>();
+        List<String> entryHolds = new ArrayList<>();
+        Set<String> pairedAway = new HashSet<>();
         for (String key : rc.getKeys(false)) {
             ConfigurationSection entry = rc.getConfigurationSection(key);
             Object weightValue = entry == null ? null : entry.get("weight");
-            OptionalDouble weight = number(weightValue);
-            if (code && weight.isPresent() && weight.getAsDouble() <= 0 && weight.getAsDouble() != -1) {
-                holds.add("random-commands entry '" + key + "' has weight " + weightValue + ", which CrazyVouchers"
-                    + " never draws on a code (only -1 marks an entry without a weight), so it is not written");
+            double weight = number(weightValue).orElse(-1);
+            if (code && weight <= 0 && weight != -1) {
+                entryHolds.add("random-commands entry '" + key + "' has weight " + weightValue + ", which"
+                    + " CrazyVouchers never draws on a code (only -1 marks an entry without a weight), so it is not"
+                    + " written");
                 continue;
             }
             List<String> commands = entry == null ? List.of() : nonBlank(stringList(entry, "commands"));
-            if (commands.isEmpty()) {
-                holds.add(emptyEntryReason(key, weightValue, weight.isPresent() && weight.getAsDouble() > 0));
-                continue;
-            }
-            if (entry.isSet("weight")) {
-                weighted = true;
-                Map<String, Object> set = new LinkedHashMap<>();
-                set.put("weight", entry.getDouble("weight"));
-                set.put("rewards", commandRewards(commands, true));
-                sets.add(set);
+            RandomEntry drawn = new RandomEntry(weight, commands, entry != null && entry.isSet("weight"));
+            if (weight > 0) {
+                weighted.add(drawn);
+                if (commands.isEmpty()) {
+                    String reason = emptyEntryReason(key, weightValue, true);
+                    entryHolds.add(reason);
+                    pairedAway.add(reason);
+                }
+            } else if (commands.isEmpty()) {
+                entryHolds.add(emptyEntryReason(key, weightValue, false));
             } else {
-                unweighted.add(commands);
+                unweighted.add(drawn);
             }
         }
-        if (unweighted.size() == 1) {
-            rewards.addAll(commandRewards(unweighted.get(0), false));
-        } else {
-            for (List<String> commands : unweighted) {
-                Map<String, Object> set = new LinkedHashMap<>();
-                set.put("weight", 1.0);
-                set.put("rewards", commandRewards(commands, false));
-                sets.add(set);
+        boolean paired = unweighted.size() > 1 && !weighted.isEmpty();
+        entryHolds.stream().filter(reason -> !(paired && pairedAway.contains(reason))).forEach(holds::add);
+        if (paired) {
+            long pairings = (long) unweighted.size() * weighted.size();
+            if (pairings > MAX_PAIRINGS) {
+                holds.add("random-commands has " + unweighted.size() + " entries without a weight and "
+                    + weighted.size() + " with one, and CrazyVouchers runs one of each on every redeem, which takes "
+                    + pairings + " random-rewards sets, one for each pair, while the import writes at most "
+                    + MAX_PAIRINGS + ", so random-commands is not written");
+                return sets;
             }
-            if (!unweighted.isEmpty() && weighted) {
-                warnings.add(id + ": random-commands has a weighted pool and an unweighted one; "
-                    + "ProVouchers rolls a single set per redeem, so they were merged");
+            List<List<String>> firstLines = new ArrayList<>(unweighted.size());
+            List<Map<String, String>> afterFirst = new ArrayList<>(unweighted.size());
+            for (RandomEntry first : unweighted) {
+                text.resume(guaranteed);
+                firstLines.add(commandRewards(first, text));
+                afterFirst.add(text.mark());
+            }
+            for (RandomEntry drawn : weighted) {
+                for (int i = 0; i < unweighted.size(); i++) {
+                    text.resume(afterFirst.get(i));
+                    List<String> lines = new ArrayList<>(firstLines.get(i));
+                    lines.addAll(commandRewards(drawn, text));
+                    sets.add(rewardSet(drawn.weight(), lines));
+                }
+            }
+            return sets;
+        }
+        if (unweighted.size() > 1) {
+            for (RandomEntry first : unweighted) {
+                text.resume(guaranteed);
+                sets.add(rewardSet(1.0, commandRewards(first, text)));
+            }
+            return sets;
+        }
+        text.resume(guaranteed);
+        if (unweighted.size() == 1) {
+            rewards.addAll(commandRewards(unweighted.getFirst(), text));
+        }
+        Map<String, String> beforeDraw = text.mark();
+        for (RandomEntry drawn : weighted) {
+            if (!drawn.commands().isEmpty()) {
+                text.resume(beforeDraw);
+                sets.add(rewardSet(drawn.weight(), commandRewards(drawn, text)));
             }
         }
         return sets;
+    }
+
+    /**
+     * A {@code random-commands} entry: its weight as CrazyVouchers reads it, its commands, and whether it sets a
+     * {@code weight} key.
+     */
+    private record RandomEntry(double weight, List<String> commands, boolean setsWeight) {
     }
 
     /**
@@ -748,25 +841,27 @@ public final class CrazyVouchersMigrator implements Migrator {
             : entry + " the other entries without a weight run more often than in CrazyVouchers";
     }
 
-    /** A number, or a string that parses as one, as CrazyVouchers reads a weight; otherwise empty. */
+    /** A finite number, or a text that parses as one, as CrazyVouchers reads a weight; otherwise empty. */
     private static OptionalDouble number(@Nullable Object value) {
+        double parsed;
         if (value instanceof Number n) {
-            return OptionalDouble.of(n.doubleValue());
-        }
-        if (value instanceof String text) {
+            parsed = n.doubleValue();
+        } else if (value instanceof String text) {
             try {
-                return OptionalDouble.of(Double.parseDouble(text.trim()));
+                parsed = Double.parseDouble(text.trim());
             } catch (NumberFormatException ex) {
                 return OptionalDouble.empty();
             }
+        } else {
+            return OptionalDouble.empty();
         }
-        return OptionalDouble.empty();
+        return Double.isFinite(parsed) ? OptionalDouble.of(parsed) : OptionalDouble.empty();
     }
 
-    private static List<String> commandRewards(List<String> commands, boolean stripWeight) {
-        List<String> rewards = new ArrayList<>(commands.size());
-        for (String command : commands) {
-            rewards.add("command: " + LegacyText.toMiniMessage(stripLegacyWeight(command, stripWeight)));
+    private static List<String> commandRewards(RandomEntry entry, RewardText text) {
+        List<String> rewards = new ArrayList<>(entry.commands().size());
+        for (String command : entry.commands()) {
+            rewards.add("command: " + text.command(stripLegacyWeight(command, entry.setsWeight())));
         }
         return rewards;
     }
@@ -916,7 +1011,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                     + " condition is written");
             } else {
                 conditions.add(condition("world", "worlds", loadedNames(worlds, context.worlds(), warnings, id),
-                    v.getString("options.whitelist-worlds.message")));
+                    message(v, "options.whitelist-worlds.message")));
             }
             holdGateCommands(v, "options.whitelist-worlds", "refuses a player", holds);
         }
@@ -954,8 +1049,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                     + " conditions require all of them");
             }
             holdGateCommands(v, whitelist, code ? "refuses a player" : "lets a player through", holds);
-            String message = v.getString(whitelist + ".message");
-            if (message != null && !message.isBlank()) {
+            if (message(v, whitelist + ".message") != null) {
                 warnings.add(id + ": " + whitelist + ".message is not imported, since " + (code
                     ? "CrazyVouchers refuses a code with its own no-permission message and never shows this one"
                     : "CrazyVouchers shows it to a player who has the permission each time that check passes,"
@@ -981,7 +1075,7 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         ConfigurationSection required = v.getConfigurationSection("options.required-placeholders");
         if (required != null) {
-            String message = v.getString("options.required-placeholders-message");
+            String message = message(v, "options.required-placeholders-message");
             for (String key : required.getKeys(false)) {
                 ConfigurationSection entry = required.getConfigurationSection(key);
                 if (entry == null) {
@@ -1156,10 +1250,10 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
     }
 
-    private static Map<String, Object> rewardSet(double weight, String command) {
+    private static Map<String, Object> rewardSet(double weight, List<String> rewards) {
         Map<String, Object> set = new LinkedHashMap<>();
         set.put("weight", weight);
-        set.put("rewards", List.of("command: " + LegacyText.toMiniMessage(command.trim())));
+        set.put("rewards", rewards);
         return set;
     }
 
@@ -1189,7 +1283,7 @@ public final class CrazyVouchersMigrator implements Migrator {
 
     /** Code keys this importer converts. */
     private static final List<String> CODE_HANDLED = List.of(
-        "code", "commands", "random-commands", "chance-commands",
+        "code", "commands", "random-commands", "chance-commands", "items",
         "options.message", "options.case-sensitive", "options.enabled", "options.limiter", "options.sound",
         "options.firework", "options.fireworks", "options.whitelist-worlds",
         "options.required-placeholders", "options.required-placeholders-message",
@@ -1210,6 +1304,208 @@ public final class CrazyVouchersMigrator implements Migrator {
             if (!isHandled) {
                 warnings.add(id + ": no equivalent for '" + key + "', not imported");
             }
+        }
+    }
+
+    /**
+     * Adds a line to {@code warnings} for each distinct text written to {@code out} that holds {@code {random}:}, and
+     * one for each that holds any of {@link #UNFILLED_TOKENS}, naming the text and the tokens. The confirmation
+     * prompt is not checked for {@code {prefix}}, which ProVouchers fills there.
+     */
+    private static void warnUnfilledTokens(Map<String, Object> out, List<String> warnings, String id) {
+        Set<String> seen = new LinkedHashSet<>();
+        for (Map.Entry<String, Object> entry : out.entrySet()) {
+            boolean prompt = entry.getKey().equals("two-step-authentication-message");
+            for (String text : texts(entry.getValue())) {
+                if (!seen.add(text)) {
+                    continue;
+                }
+                if (text.contains("{random}:")) {
+                    warnings.add(id + ": '" + text + "' holds {random}:, which ProVouchers never fills, so it stays"
+                        + " as written, as CrazyVouchers left it");
+                }
+                List<String> tokens = UNFILLED_TOKENS.stream()
+                    .filter(token -> text.contains(token) && !(prompt && token.equals("{prefix}")))
+                    .toList();
+                if (!tokens.isEmpty()) {
+                    warnings.add(id + ": '" + text + "' holds " + listed(tokens) + ", which ProVouchers does not"
+                        + " fill, so " + (tokens.size() == 1 ? "it stays" : "they stay") + " as written");
+                }
+            }
+        }
+    }
+
+    /** Every text in {@code value}, a converted value or a collection or map of them, in order. */
+    private static List<String> texts(@Nullable Object value) {
+        return switch (value) {
+            case String text -> List.of(text);
+            case Collection<?> values -> values.stream().flatMap(item -> texts(item).stream()).toList();
+            case Map<?, ?> map -> texts(map.values());
+            case null, default -> List.of();
+        };
+    }
+
+    /** {@code items} as English text: {@code a}, {@code a and b}, or {@code a, b and c}. */
+    private static String listed(List<String> items) {
+        return items.size() == 1 ? items.getFirst()
+            : String.join(", ", items.subList(0, items.size() - 1)) + " and " + items.getLast();
+    }
+
+    /**
+     * The random amounts of one command line as CrazyVouchers reads them. {@code filled} maps each token the line
+     * draws itself, in the order it reads them, to its ProVouchers range {@code min-(max-1)}. {@code carried} holds
+     * the tokens the line would draw but reads after a token whose min equals its max, so they get the number an
+     * earlier line of the same redeem drew for them, if any.
+     */
+    private record LineDraws(SequencedMap<String, String> filled, Set<String> carried) {
+    }
+
+    /**
+     * How CrazyVouchers reads the {@code {random}:min-max} tokens of {@code line}, from the left. It reads a number too
+     * large for an int as 1 for min and 10 for max, draws a token whose min is above 0 and below its max from min up
+     * to but not including max, skips any other token, and stops drawing at a token whose min equals its max.
+     */
+    private static LineDraws draws(String line) {
+        SequencedMap<String, String> filled = new LinkedHashMap<>();
+        Set<String> carried = new LinkedHashSet<>();
+        boolean stopped = false;
+        Matcher found = RANDOM_AMOUNT.matcher(line);
+        while (found.find()) {
+            String token = found.group();
+            int min = tryInt(found.group(1)).orElse(1);
+            int max = tryInt(found.group(2)).orElse(10);
+            if (min <= 0 || max <= 0 || min > max || filled.containsKey(token)) {
+                continue;
+            }
+            if (min == max) {
+                stopped = true;
+            } else if (stopped) {
+                carried.add(token);
+            } else {
+                filled.put(token, min + "-" + (max - 1));
+            }
+        }
+        return new LineDraws(filled, carried);
+    }
+
+    /**
+     * Every command line of {@code definition} the import converts: its {@code commands}, {@code chance-commands} and
+     * the commands of each {@code random-commands} entry.
+     */
+    private static List<String> commandLines(ConfigurationSection definition) {
+        List<String> lines = new ArrayList<>(stringList(definition, "commands"));
+        lines.addAll(stringList(definition, "chance-commands"));
+        ConfigurationSection entries = definition.getConfigurationSection("random-commands");
+        if (entries != null) {
+            for (String key : entries.getKeys(false)) {
+                ConfigurationSection entry = entries.getConfigurationSection(key);
+                if (entry != null) {
+                    lines.addAll(stringList(entry, "commands"));
+                }
+            }
+        }
+        return lines;
+    }
+
+    /**
+     * Converts the command and message lines of one definition as CrazyVouchers fills them when it runs them. A
+     * command line gets its random amounts, then {@link LegacyText} converts the text of a message or command line
+     * around {@code {arg}}, which gets the argument as written. CrazyVouchers keeps the numbers it draws during one
+     * redeem in one map that every command it runs after them reads, so this instance keeps the tokens drawn by the
+     * command lines it has converted, in the order a redeem runs them. {@link #mark()} and {@link #resume(Map)} return
+     * to an earlier point of that order, for each set a redeem can draw. Named random amounts are numbered across
+     * every line the instance converts, so use one instance for each definition.
+     */
+    private static final class RewardText {
+
+        /** What CrazyVouchers fills {@code {arg}} with, or {@code null} to leave {@code {arg}} for LegacyText. */
+        @Nullable
+        private final String argument;
+        /** The tokens a command line of the definition carries, whose draws are named for a later line to reuse. */
+        private final Set<String> carried;
+        private final Set<String> overlaps = new LinkedHashSet<>();
+        /** Each token drawn so far, mapped to the placeholder its latest draw was written as. */
+        private Map<String, String> drawn = new HashMap<>();
+        private int names;
+
+        RewardText(@Nullable String argument, ConfigurationSection definition) {
+            this.argument = argument;
+            this.carried = commandLines(definition).stream()
+                .flatMap(line -> draws(line).carried().stream())
+                .collect(Collectors.toSet());
+        }
+
+        /** The tokens drawn so far, for {@link #resume(Map)}. */
+        Map<String, String> mark() {
+            return new HashMap<>(drawn);
+        }
+
+        /** Returns to the tokens drawn at {@code mark}. */
+        void resume(Map<String, String> mark) {
+            drawn = new HashMap<>(mark);
+        }
+
+        /**
+         * A hold reason for each converted command line that holds a token which starts with another token drawn
+         * before or in it, such as {@code {random}:1-100} after {@code {random}:1-10}. CrazyVouchers fills each token
+         * it holds with {@code String.replace} in an order the import does not reproduce, so it can write the shorter
+         * token's number over the start of the longer one.
+         */
+        List<String> overlaps() {
+            return List.copyOf(overlaps);
+        }
+
+        String command(String raw) {
+            return withArgument(randomAmounts(raw));
+        }
+
+        String message(String raw) {
+            return withArgument(raw);
+        }
+
+        private String withArgument(String raw) {
+            if (argument == null) {
+                return LegacyText.toMiniMessage(raw);
+            }
+            return Arrays.stream(ARGUMENT.split(raw, -1))
+                .map(LegacyText::toMiniMessage)
+                .collect(Collectors.joining(argument));
+        }
+
+        /**
+         * {@code line} with each token CrazyVouchers draws, as {@link #draws(String)} reads them, written as
+         * {@code %random:min-(max-1)%}, since CrazyVouchers draws from min up to but not including max, while the
+         * ProVouchers range includes both ends. Every copy of a drawn token in the line gets the same number, so a
+         * token written more than once becomes a named random amount, and so does a token some line carries. A
+         * carried token gets the placeholder of its latest draw, and any other token stays as written.
+         */
+        private String randomAmounts(String line) {
+            Map<String, Integer> copies = new HashMap<>();
+            Matcher found = RANDOM_AMOUNT.matcher(line);
+            while (found.find()) {
+                copies.merge(found.group(), 1, Integer::sum);
+            }
+            Map<String, String> written = new HashMap<>();
+            for (Map.Entry<String, String> draw : draws(line).filled().entrySet()) {
+                String token = draw.getKey();
+                String name = copies.get(token) > 1 || carried.contains(token) ? ":cv" + ++names : "";
+                written.put(token, "%random:" + draw.getValue() + name + "%");
+            }
+            Set<String> held = new TreeSet<>(drawn.keySet());
+            held.addAll(written.keySet());
+            for (String token : copies.keySet().stream().sorted().toList()) {
+                for (String shorter : held) {
+                    if (token.length() > shorter.length() && token.startsWith(shorter)) {
+                        overlaps.add("the command '" + line + "' holds " + token + ", and CrazyVouchers can fill the"
+                            + " start of it with the number it drew for " + shorter + ", so the amount can differ"
+                            + " from CrazyVouchers");
+                    }
+                }
+            }
+            String result = RANDOM_AMOUNT.matcher(line).replaceAll(token -> Matcher.quoteReplacement(
+                written.getOrDefault(token.group(), drawn.getOrDefault(token.group(), token.group()))));
+            drawn.putAll(written);
+            return result;
         }
     }
 

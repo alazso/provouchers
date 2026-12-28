@@ -284,6 +284,49 @@ class ConfigManagerTest {
     }
 
     @Test
+    void notesEachFileThatHoldsTheCrazyVouchersRandomAmountAndStillLoadsIt() throws Exception {
+        Files.writeString(vouchers.resolve("dice.yml"), """
+            item:
+              material: PAPER
+            rewards:
+              - "command: give %player% diamond {random}:1-5"
+            """);
+        Files.writeString(vouchers.resolve("modern.yml"), """
+            item:
+              material: PAPER
+            rewards:
+              - "command: give %player% diamond {random:1-5}"
+            """);
+        Files.writeString(vouchers.resolve("token.yml"), """
+            item:
+              material: PAPER
+            items:
+              key:
+                lore:
+                  - "<gray>Worth {random}:1-3 keys"
+                item:
+                  material: TRIPWIRE_HOOK
+            rewards:
+              - "item: @key"
+            """);
+        Files.writeString(codes.resolve("roll.yml"), """
+            rewards:
+              - "message: You rolled {random}:2-4"
+            """);
+
+        String notice = ": holds {random}:, the CrazyVouchers random amount, which ProVouchers never expands, so it"
+            + " stays as written; write %random:min-max% for a whole number from min to max";
+        assertThat(manager.reload()).containsExactly(
+            "dice.yml" + notice,
+            "modern.yml: uses deprecated curly-brace placeholders ({player}, {arg}, {random:..}); switch to"
+                + " %player%, %arg%, and %random:..% (the curly-brace form still works for now)",
+            "token.yml" + notice,
+            "roll.yml" + notice);
+        assertThat(registry.getVoucher("dice")).isPresent();
+        assertThat(registry.findCode("roll")).isNotNull();
+    }
+
+    @Test
     void notesACodeWhoseWebhookTemplateUsesTheArgumentWithoutHasArgument() throws Exception {
         Files.writeString(codes.resolve("refer.yml"), """
             discord-webhooks:

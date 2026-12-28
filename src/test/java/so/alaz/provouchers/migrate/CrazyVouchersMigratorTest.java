@@ -484,7 +484,7 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
-    void warnsWhenChanceCommandsCompeteWithMultipleUnweighted() throws Exception {
+    void writesChanceCommandsBesideTheEntriesWithoutAWeightAndHoldsThem() throws Exception {
         Path cv = plugins.resolve("CrazyVouchers/vouchers");
         Files.createDirectories(cv);
         Files.writeString(cv.resolve("Mixed.yml"), """
@@ -500,7 +500,14 @@ class CrazyVouchersMigratorTest {
             """);
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
-        assertThat(result.warnings()).anyMatch(w -> w.contains("weighted pool"));
+        Voucher voucher = importedVoucher("mixed");
+        assertThat(voucher.enabled()).isFalse();
+        assertThat(voucher.randomRewards()).extracting(set -> set.weight()).containsExactly(50.0, 1.0, 1.0);
+        assertThat(voucher.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactly("eco give %player% 100", "give %player% dirt 1", "give %player% stone 1");
+        assertThat(heldLines(result)).containsExactly("held for review: voucher mixed: chance-commands are converted"
+            + " to random-rewards, but CrazyVouchers 6.0.2 never runs them, though earlier versions did");
+        assertThat(result.warnings()).noneMatch(w -> w.contains("weighted pool") || w.contains("merged"));
     }
 
     @Test
@@ -1159,11 +1166,8 @@ class CrazyVouchersMigratorTest {
         VoucherRegistry registry = new VoucherRegistry();
         assertThat(heldLines(importer(registry).migrate())).hasSize(2);
         File dataFolder = plugins.resolve("ProVouchers").toFile();
-        HookRegistry hooks = new HookRegistry();
-        ConfigManager manager = new ConfigManager(dataFolder, registry, new ConditionRegistry(new Text(), hooks),
-            new ItemResolver(hooks), effect -> true, material -> true);
 
-        assertThat(manager.reload()).isEmpty();
+        assertThat(configManager(registry).reload()).isEmpty();
 
         Voucher voucher = registry.getVoucher("no-staff").orElseThrow();
         assertThat(voucher.enabled()).isFalse();
@@ -2107,6 +2111,589 @@ class CrazyVouchersMigratorTest {
                 + " player, so test the imported vouchers and codes as a player who is not an operator");
         assertThat(warnings).filteredOn(CrazyVouchersMigrator.CLOSING_LINES::contains).hasSize(3);
         assertThat(importedCode("kit-code").caseSensitive()).isTrue();
+    }
+
+    @Test
+    void writesEveryPairOfAnEntryWithoutAWeightAndAWeightedEntry() throws Exception {
+        writeVoucher("Crate", """
+            voucher:
+              item: 'chest'
+              random-commands:
+                "A":
+                  weight: 75
+                  commands: [ 'give {player} iron_ingot 3' ]
+                "B":
+                  weight: 25
+                  commands:
+                    - 'give {player} diamond 1'
+                    - 'say {player} found a diamond'
+                "C":
+                  commands: [ 'eco give {player} 50' ]
+                "D":
+                  commands: 'give {player} bread 2'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("crate");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.rewards()).isEmpty();
+        var sets = voucher.randomRewards();
+        assertThat(sets).extracting(set -> set.weight()).containsExactly(75.0, 75.0, 25.0, 25.0);
+        double total = sets.stream().mapToDouble(set -> set.weight()).sum();
+        assertThat(sets).extracting(set -> set.weight() / total).containsExactly(0.375, 0.375, 0.125, 0.125);
+        assertThat(sets).extracting(set -> set.rewards().stream().map(reward -> reward.payload()).toList())
+            .containsExactly(
+                List.of("eco give %player% 50", "give %player% iron_ingot 3"),
+                List.of("give %player% bread 2", "give %player% iron_ingot 3"),
+                List.of("eco give %player% 50", "give %player% diamond 1", "say %player% found a diamond"),
+                List.of("give %player% bread 2", "give %player% diamond 1", "say %player% found a diamond"));
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("crate:"));
+    }
+
+    @Test
+    void readsACodeWeightOfMinusOneAsNoWeightAndAQuotedWeightAsANumber() throws Exception {
+        writeCode("Spin", """
+            voucher-code:
+              code: 'SPIN'
+              options:
+                enabled: true
+              random-commands:
+                "marked":
+                  weight: -1
+                  commands: [ 'eco give {player} 10' ]
+                "plain":
+                  commands: [ 'eco give {player} 20' ]
+                "small":
+                  weight: 10
+                  commands: [ 'give {player} emerald 1' ]
+                "quoted":
+                  weight: '30'
+                  commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        VoucherCode code = importedCode("spin");
+        assertThat(code.enabled()).isTrue();
+        assertThat(code.randomRewards()).extracting(set -> set.weight()).containsExactly(10.0, 10.0, 30.0, 30.0);
+        assertThat(code.randomRewards())
+            .extracting(set -> set.rewards().stream().map(reward -> reward.payload()).toList())
+            .containsExactly(
+                List.of("eco give %player% 10", "give %player% emerald 1"),
+                List.of("eco give %player% 20", "give %player% emerald 1"),
+                List.of("eco give %player% 10", "give %player% diamond 1"),
+                List.of("eco give %player% 20", "give %player% diamond 1"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void readsAVoucherWeightOfZeroOrBelowAsNoWeightAndAQuotedWeightAsANumber() throws Exception {
+        writeVoucher("Weights", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "zero":
+                  weight: 0
+                  commands: [ 'give {player} dirt 1' ]
+                "negative":
+                  weight: -3.5
+                  commands: [ 'give {player} stone 1' ]
+                "text":
+                  weight: 'heavy'
+                  commands: [ 'give {player} sand 1' ]
+                "quoted":
+                  weight: '12.5'
+                  commands: [ 'give {player} gold_ingot 1' ]
+            """);
+        writeVoucher("Quoted-Only", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "1":
+                  weight: '70'
+                  commands: [ 'eco give {player} 100' ]
+                "2":
+                  weight: ' 30 '
+                  commands: [ 'eco give {player} 1000' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher weights = importedVoucher("weights");
+        assertThat(weights.enabled()).isTrue();
+        assertThat(weights.randomRewards()).extracting(set -> set.weight()).containsExactly(12.5, 12.5, 12.5);
+        assertThat(weights.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactly("give %player% dirt 1", "give %player% stone 1", "give %player% sand 1");
+        assertThat(weights.randomRewards()).allSatisfy(set -> assertThat(set.rewards().getLast().payload())
+            .isEqualTo("give %player% gold_ingot 1"));
+        assertThat(importedVoucher("quoted-only").randomRewards()).extracting(set -> set.weight())
+            .containsExactly(70.0, 30.0);
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void holdsRandomCommandsThatWouldTakeMoreThanAHundredPairs() throws Exception {
+        writeVoucher("Hundred", "voucher:\n  item: 'paper'\n  random-commands:\n" + randomEntries(10, 10));
+        writeVoucher("Too-Many", "voucher:\n  item: 'paper'\n  commands: [ 'say {player} opened it' ]\n"
+            + "  random-commands:\n" + randomEntries(11, 10));
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher hundred = importedVoucher("hundred");
+        assertThat(hundred.enabled()).isTrue();
+        assertThat(hundred.randomRewards()).hasSize(CrazyVouchersMigrator.MAX_PAIRINGS);
+        Voucher tooMany = importedVoucher("too-many");
+        assertThat(tooMany.enabled()).isFalse();
+        assertThat(tooMany.randomRewards()).isEmpty();
+        assertThat(tooMany.rewards()).extracting(reward -> reward.payload()).containsExactly("say %player% opened it");
+        assertThat(heldLines(result)).containsExactly("held for review: voucher too-many: random-commands has 11"
+            + " entries without a weight and 10 with one, and CrazyVouchers runs one of each on every redeem, which"
+            + " takes 110 random-rewards sets, one for each pair, while the import writes at most 100, so"
+            + " random-commands is not written");
+    }
+
+    @Test
+    void warnsAboutRandomCommandsInTheOlderListForm() throws Exception {
+        writeVoucher("Old-List", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} bread 1' ]
+              random-commands:
+                - 'give {player} diamond 1'
+                - 'give {player} emerald 1'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("old-list");
+        assertThat(voucher.randomRewards()).isEmpty();
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly("give %player% bread 1");
+        assertThat(result.warnings()).contains("old-list: random-commands is a list, the older form that"
+            + " CrazyVouchers 6.0.2 warns about and never runs, so it is not imported");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void writesRandomAmountsInCommandsWithTheUpperBoundCrazyVouchersExcludes() throws Exception {
+        writeVoucher("Amounts", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'give {player} diamond {random}:128-256'
+                - 'say {player} rolled {random}:1-3, then {random}:1-3 and {random}:4-6'
+                - 'give {player} gold_ingot {random}:5-99999999999'
+                - 'give {player} dirt {random}:0-5'
+                - 'give {player} stone {random}:9-3'
+                - 'give {player} sand {random}:2-2 {random}:1-3'
+                - 'give {player} clay {random}: 1-3'
+              random-commands:
+                "1":
+                  weight: 10
+                  commands: [ 'give {player} emerald {random}:2-5' ]
+                "2":
+                  weight: 10
+                  commands: [ 'say {player} {random}:7-9 {random}:7-9' ]
+              options:
+                message: '{prefix}You rolled {random}:1-6.'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("amounts");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "give %player% diamond %random:128-255%",
+            "say %player% rolled %random:1-2:cv1%, then %random:1-2:cv1% and %random:4-5%",
+            "give %player% gold_ingot %random:5-9%",
+            "give %player% dirt {random}:0-5",
+            "give %player% stone {random}:9-3",
+            "give %player% sand {random}:2-2 %random:1-2:cv1%",
+            "give %player% clay {random}: 1-3",
+            "You rolled {random}:1-6.");
+        assertThat(voucher.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactly("give %player% emerald %random:2-4%", "say %player% %random:7-8:cv2% %random:7-8:cv2%");
+        String kept = "' holds {random}:, which ProVouchers never fills, so it stays as written, as CrazyVouchers"
+            + " left it";
+        assertThat(result.warnings()).filteredOn(w -> w.contains("{random}:")).containsExactly(
+            "amounts: 'command: give %player% dirt {random}:0-5" + kept,
+            "amounts: 'command: give %player% stone {random}:9-3" + kept,
+            "amounts: 'command: give %player% sand {random}:2-2 %random:1-2:cv1%" + kept,
+            "amounts: 'command: give %player% clay {random}: 1-3" + kept,
+            "amounts: 'message: You rolled {random}:1-6." + kept);
+    }
+
+    @Test
+    void givesATokenAfterAStopTheNumberAnEarlierCommandOfTheRedeemDrew() throws Exception {
+        writeVoucher("Carried", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'eco give {player} {random}:10-20'
+                - 'say {player} got {random}:3-3 {random}:10-20 {random}:30-40'
+              random-commands:
+                "1":
+                  commands: [ 'give {player} gold_ingot {random}:5-8' ]
+                "2":
+                  commands: [ 'say {player} drew nothing' ]
+                "3":
+                  weight: 50
+                  commands: [ 'say {player} rolled {random}:2-2 {random}:5-8' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("carried");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "eco give %player% %random:10-19:cv1%",
+            "say %player% got {random}:3-3 %random:10-19:cv1% {random}:30-40");
+        assertThat(voucher.randomRewards()).extracting(set -> set.weight()).containsExactly(50.0, 50.0);
+        assertThat(voucher.randomRewards())
+            .extracting(set -> set.rewards().stream().map(reward -> reward.payload()).toList())
+            .containsExactly(
+                List.of("give %player% gold_ingot %random:5-7:cv2%",
+                    "say %player% rolled {random}:2-2 %random:5-7:cv2%"),
+                List.of("say %player% drew nothing", "say %player% rolled {random}:2-2 {random}:5-8"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void holdsACommandWhoseRandomAmountStartsWithOneDrawnBeforeIt() throws Exception {
+        writeVoucher("Overlap", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'give {player} diamond {random}:1-10'
+                - 'eco give {player} {random}:1-100'
+            """);
+        writeVoucher("Same-Line", """
+            voucher:
+              item: 'paper'
+              commands: [ 'eco give {player} {random}:5-100 {random}:5-10' ]
+            """);
+        writeVoucher("Tiers", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "small":
+                  weight: 80
+                  commands: [ 'eco give {player} {random}:100-500' ]
+                "big":
+                  weight: 20
+                  commands: [ 'eco give {player} {random}:100-5000' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("overlap").enabled()).isFalse();
+        assertThat(importedVoucher("overlap").rewards()).extracting(reward -> reward.payload())
+            .containsExactly("give %player% diamond %random:1-9%", "eco give %player% %random:1-99%");
+        assertThat(importedVoucher("same-line").enabled()).isFalse();
+        Voucher tiers = importedVoucher("tiers");
+        assertThat(tiers.enabled()).isTrue();
+        assertThat(tiers.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactly("eco give %player% %random:100-499%", "eco give %player% %random:100-4999%");
+        String drew = ", and CrazyVouchers can fill the start of it with the number it drew for ";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher overlap: the command 'eco give {player} {random}:1-100' holds {random}:1-100"
+                + drew + "{random}:1-10, so the amount can differ from CrazyVouchers",
+            "held for review: voucher same-line: the command 'eco give {player} {random}:5-100 {random}:5-10' holds"
+                + " {random}:5-100" + drew + "{random}:5-10, so the amount can differ from CrazyVouchers");
+    }
+
+    @Test
+    void pairsAWeightedEntryWithNoCommandsWithEachEntryWithoutAWeight() throws Exception {
+        writeVoucher("Gap-Pairs", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "1":
+                  commands: [ 'give {player} bread 1' ]
+                "2":
+                  commands: [ 'give {player} apple 1' ]
+                "3":
+                  weight: 70
+                  commands: [ 'give {player} diamond 1' ]
+                "4":
+                  weight: 30
+                  commands: []
+            """);
+        writeVoucher("Only-Gap", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "1":
+                  commands: [ 'give {player} bread 1' ]
+                "2":
+                  commands: [ 'give {player} apple 1' ]
+                "3":
+                  weight: 30
+                  commands: []
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher gaps = importedVoucher("gap-pairs");
+        assertThat(gaps.enabled()).isTrue();
+        assertThat(gaps.randomRewards()).extracting(set -> set.weight()).containsExactly(70.0, 70.0, 30.0, 30.0);
+        assertThat(gaps.randomRewards())
+            .extracting(set -> set.rewards().stream().map(reward -> reward.payload()).toList())
+            .containsExactly(
+                List.of("give %player% bread 1", "give %player% diamond 1"),
+                List.of("give %player% apple 1", "give %player% diamond 1"),
+                List.of("give %player% bread 1"),
+                List.of("give %player% apple 1"));
+        Voucher onlyGap = importedVoucher("only-gap");
+        assertThat(onlyGap.enabled()).isTrue();
+        assertThat(onlyGap.randomRewards()).extracting(set -> set.weight()).containsExactly(30.0, 30.0);
+        assertThat(onlyGap.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactly("give %player% bread 1", "give %player% apple 1");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void leavesNoRandomTextInTheExampleVoucherAndTheStarterMoneyCode() throws Exception {
+        String randomCommands = """
+              random-commands:
+                "1":
+                  weight: 45.0
+                  commands: [ "give {player} gold_ingot {random}:1-5" ]
+                "2":
+                  weight: 25.0
+                  commands: [ "give {player} iron_ingot {random}:5-10" ]
+                "3":
+                  weight: 15.0
+                  commands: [ "give {player} emerald {random}:16-32" ]
+                "4":
+                  weight: 10.0
+                  commands: [ "give {player} lapis_lazuli {random}:32-64" ]
+                "5":
+                  weight: 5.0
+                  commands: [ "give {player} netherite_scrap {random}:64-128" ]
+                "6":
+                  commands: [ "give {player} diamond {random}:128-256" ]
+            """;
+        writeVoucher("Example", """
+            voucher:
+              item: 'diamond_helmet'
+              name: '<red>Trim Example'
+              commands:
+                - 'msg {player} wow you claimed a voucher.'
+            """ + randomCommands + """
+              options:
+                message: '<gray>Congratulations, you gave yourself fancy trims'
+            """);
+        writeCode("Starter-Money", """
+            voucher-code:
+              code: 'startermoney'
+              commands:
+                - 'eco give {player} 10000'
+            """ + randomCommands + """
+              options:
+                case-sensitive: false
+                enabled: true
+                message: '{prefix}<gray>You have been given $10,000.'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(Files.readString(importedFile("vouchers/example").toPath())).doesNotContain("{random}");
+        assertThat(Files.readString(importedFile("codes/starter-money").toPath())).doesNotContain("{random}");
+        List<String> weighted = List.of("give %player% gold_ingot %random:1-4%",
+            "give %player% iron_ingot %random:5-9%", "give %player% emerald %random:16-31%",
+            "give %player% lapis_lazuli %random:32-63%", "give %player% netherite_scrap %random:64-127%");
+        Voucher voucher = importedVoucher("example");
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload())
+            .contains("give %player% diamond %random:128-255%");
+        assertThat(voucher.randomRewards()).extracting(set -> set.weight())
+            .containsExactly(45.0, 25.0, 15.0, 10.0, 5.0);
+        assertThat(voucher.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactlyElementsOf(weighted);
+        VoucherCode code = importedCode("starter-money");
+        assertThat(code.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("eco give %player% 10000", "<gray>You have been given $10,000.",
+                "give %player% diamond %random:128-255%");
+        assertThat(code.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactlyElementsOf(weighted);
+        assertThat(result.warnings()).noneMatch(w -> w.contains("{random}"));
+    }
+
+    @Test
+    void warnsAboutEachWrittenLineWithATokenProVouchersDoesNotFill() throws Exception {
+        writeVoucher("Tokens", """
+            voucher:
+              item: 'paper'
+              lore:
+                - '&7Found in {world}'
+              commands:
+                - 'say {player} is in {world}'
+                - 'tp {player} {x} {y} {z}'
+                - 'msg {player} {prefix}Enjoy.'
+                - 'give {player} diamond 1'
+              options:
+                message: '{prefix}You used {permission} in {world}.'
+                two-factor:
+                  toggle: true
+                  message: '{prefix}Click again in {world}.'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        String fill = ", which ProVouchers does not fill, so ";
+        assertThat(result.warnings()).filteredOn(w -> w.startsWith("tokens: '")).containsExactly(
+            "tokens: '<gray>Found in {world}' holds {world}" + fill + "it stays as written",
+            "tokens: '{prefix}Click again in {world}.' holds {world}" + fill + "it stays as written",
+            "tokens: 'command: say %player% is in {world}' holds {world}" + fill + "it stays as written",
+            "tokens: 'command: tp %player% {x} {y} {z}' holds {x}, {y} and {z}" + fill + "they stay as written",
+            "tokens: 'command: msg %player% {prefix}Enjoy.' holds {prefix}" + fill + "it stays as written",
+            "tokens: 'message: You used {permission} in {world}.' holds {world} and {permission}" + fill
+                + "they stay as written");
+        assertThat(importedVoucher("tokens").enabled()).isTrue();
+    }
+
+    @Test
+    void fillsArgInTheRewardAndMessageLinesOfACodeWithItsCode() throws Exception {
+        writeCode("Spring", """
+            voucher-code:
+              code: 'SPRING25'
+              commands:
+                - 'lp user {player} permission set event.{arg}'
+              random-commands:
+                "1":
+                  weight: 10
+                  commands: [ 'say {player} redeemed {arg}' ]
+                "2":
+                  weight: 20
+                  commands: [ 'eco give {player} 25' ]
+              options:
+                enabled: true
+                message: '{prefix}<green>{arg} redeemed.'
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: [ 'vouchers.code.{arg}' ]
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        VoucherCode code = importedCode("spring");
+        assertThat(code.enabled()).isTrue();
+        assertThat(code.hasArgument()).isFalse();
+        assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "lp user %player% permission set event.SPRING25", "<green>SPRING25 redeemed.");
+        assertThat(code.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactly("say %player% redeemed SPRING25", "eco give %player% 25");
+        assertThat(code.conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("type", "permission").containsEntry("permission", "vouchers.code.{arg}"));
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(configManager(registry).reload()).noneMatch(line -> line.contains("without has-argument"));
+    }
+
+    @Test
+    void insertsTheCodeAsWrittenWhereItFillsArg() throws Exception {
+        writeCode("Lab", """
+            voucher-code:
+              code: 'R&D'
+              commands:
+                - 'say {arg} &aready'
+                - 'lp user {player} parent add &{arg}'
+              options:
+                enabled: true
+                message: '{prefix}&a{arg} redeemed.'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        VoucherCode code = importedCode("lab");
+        assertThat(code.code()).isEqualTo("R&D");
+        assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "say R&D <green>ready", "lp user %player% parent add &R&D", "<green>R&D redeemed.");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsTheItemsOfACodeAsItemRewards() throws Exception {
+        writeCode("Diamond-Gift", """
+            voucher-code:
+              code: 'DIAMONDGIFT'
+              items:
+                - 'Item:diamond, Name:&bA gift, Amount:1'
+              options:
+                enabled: true
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        VoucherCode code = importedCode("diamond-gift");
+        assertThat(code.enabled()).isTrue();
+        assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly("@imported_1 1");
+        assertThat(code.definedItems().get("imported_1").item().material()).isEqualTo("DIAMOND");
+        assertThat(code.definedItems().get("imported_1").displayName()).isEqualTo("<aqua>A gift");
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("diamond-gift:"));
+        assertThat(configManager(registry).reload()).isEmpty();
+        assertThat(registry.findCode("DIAMONDGIFT")).isNotNull().satisfies(loaded -> assertThat(loaded.rewards())
+            .extracting(reward -> reward.payload()).containsExactly("@imported_1 1"));
+    }
+
+    @Test
+    void joinsTheLinesOfAMessageWrittenAsAList() throws Exception {
+        writeVoucher("Notice", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                message:
+                  - '{prefix}&aYou opened the voucher.'
+                  - '&7Enjoy the diamond.'
+                whitelist-worlds:
+                  toggle: true
+                  message:
+                    - '{prefix}&cNot here.'
+                    - '&7Try the overworld.'
+                  worlds: [ 'world' ]
+            """);
+        writeCode("Notice-Code", """
+            voucher-code:
+              code: 'NOTICE'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+                message: [ 'Line one', 'Line two' ]
+            """);
+        writeCode("Blank-Message", """
+            voucher-code:
+              code: 'BLANKMESSAGE'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+                message: [ '{prefix}', ' ' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("notice");
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "give %player% diamond 1", "<green>You opened the voucher.<newline><gray>Enjoy the diamond.");
+        assertThat(voucher.conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("deny", "<red>Not here.<newline><gray>Try the overworld."));
+        assertThat(importedCode("notice-code").rewards()).extracting(reward -> reward.payload())
+            .containsExactly("eco give %player% 5", "Line one<newline>Line two");
+        assertThat(importedCode("blank-message").rewards()).extracting(reward -> reward.payload())
+            .containsExactly("eco give %player% 5");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    /**
+     * {@code random-commands} entries, indented under the key: {@code unweighted} entries without a weight, then
+     * {@code weighted} entries of weight 1.
+     */
+    private static String randomEntries(int unweighted, int weighted) {
+        StringBuilder entries = new StringBuilder();
+        for (int i = 1; i <= unweighted; i++) {
+            entries.append("    \"u").append(i).append("\":\n      commands: [ 'give {player} dirt ").append(i)
+                .append("' ]\n");
+        }
+        for (int i = 1; i <= weighted; i++) {
+            entries.append("    \"w").append(i).append("\":\n      weight: 1\n      commands: [ 'give {player} stone ")
+                .append(i).append("' ]\n");
+        }
+        return entries.toString();
+    }
+
+    private ConfigManager configManager(VoucherRegistry registry) {
+        HookRegistry hooks = new HookRegistry();
+        return new ConfigManager(plugins.resolve("ProVouchers").toFile(), registry,
+            new ConditionRegistry(new Text(), hooks), new ItemResolver(hooks), effect -> true, material -> true);
     }
 
     private void writeConfig(String content) throws Exception {
