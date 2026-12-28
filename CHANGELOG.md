@@ -75,11 +75,12 @@ All notable changes to ProVouchers are documented here. This project follows
   once. A `limiter` that is on, on a voucher or a code, imports its `amount` as
   `uses-per-player` with no `max-uses`, the limit for each player that the setting
   describes, and the import prints a line saying so. CrazyVouchers 6.0.2 counts the redeems
-  of only the first player who redeems, so this import is stricter than CrazyVouchers there. It used to become `max-uses`, a limit for
-  the whole server, and the older `limit` key was read before `amount`; only `amount` is
-  read now. While `settings.dupe-protection.enabled` is on, CrazyVouchers records no redeem of
-  a voucher whose `limiter` is on, so neither that limiter nor the voucher's `cooldown`
-  applied there. The import still writes both, and prints a line saying so.
+  of only the first player who redeems, so this import is stricter than CrazyVouchers there.
+  It used to become `max-uses`, a limit for the whole server, and the older `limit` key was
+  read before `amount`; only `amount` is read now. While `settings.dupe-protection.enabled`
+  is on, CrazyVouchers records no redeem of a voucher whose `limiter` is on, so neither that
+  limiter nor the voucher's `cooldown` applied there. The import still writes both, and
+  prints a line saying so.
 - An imported code is disabled unless its `options.enabled` is on, as in CrazyVouchers, which
   refuses a code without the key or with `'false'`. Such a code used to import enabled.
 - `options.two-factor` imports. While its `toggle` is on, the voucher gets
