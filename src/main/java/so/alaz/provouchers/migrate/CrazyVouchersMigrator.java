@@ -2,6 +2,7 @@ package so.alaz.provouchers.migrate;
 
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.Nullable;
 import so.alaz.provouchers.util.Colors;
@@ -11,40 +12,88 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.SequencedMap;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
- * Imports CrazyVouchers configs into ProVouchers files. Vouchers come from the per-file
- * layout ({@code CrazyVouchers/vouchers/*.yml}, a root {@code voucher:} section) and the
- * legacy {@code vouchers.yml} ({@code vouchers:}); codes from {@code CrazyVouchers/codes/*.yml}
- * ({@code voucher-code:}) and the legacy {@code codes.yml} ({@code voucher-codes:}).
+ * Imports CrazyVouchers configs into ProVouchers files. {@code CrazyVouchers/config.yml} is read once per run, and
+ * only the layout its {@code settings.file-system} selects is imported, as CrazyVouchers loads only that one: for
+ * {@code MULTIPLE}, the default, vouchers come from {@code CrazyVouchers/vouchers/*.yml} (a root {@code voucher:}
+ * section) and codes from {@code CrazyVouchers/codes/*.yml} ({@code voucher-code:}); for {@code SINGLE}, from the
+ * {@code vouchers:} section of {@code vouchers.yml} and the {@code voucher-codes:} section of {@code codes.yml}. The
+ * entries of the other layout are reported as skipped and inactive.
  * Existing ProVouchers ids are never overwritten. Text converts from legacy color codes
  * and curly tokens, and every key with no ProVouchers equivalent is reported as a warning.
  * A definition whose access, limits or rewards ProVouchers cannot reproduce exactly is held
  * for review: the first key of its file is {@code enabled: false}, and the report has one warning
- * starting with {@code held for review:} for each reason.
+ * starting with {@code held for review:} for each reason. The warnings end with {@link #CLOSING_LINES}.
  */
 public final class CrazyVouchersMigrator implements Migrator {
 
     /** The start of every report line that names why a definition was held for review. */
     static final String HELD = "held for review: ";
 
+    /** The last warnings of every run, about what an import does not reproduce on any definition. */
+    static final List<String> CLOSING_LINES = List.of(
+        "CrazyVouchers use counts, offline deliveries and the voucher items it gave out are not carried over, so a"
+            + " code already used up in CrazyVouchers can be redeemed again until you disable it or lower its"
+            + " max-uses",
+        "crazyvouchers.redeem, which /crazyvouchers redeem needs, is for operators only by default, while"
+            + " provouchers.redeem, which /voucher redeem needs, is given to every player by default",
+        "CrazyVouchers let operators skip the permission and world checks of vouchers and codes, and let players"
+            + " with crazyvouchers.bypass skip those of codes, while ProVouchers checks conditions for every player,"
+            + " so test the imported vouchers and codes as a player who is not an operator");
+
+    /** Where one kind of definition lives in each CrazyVouchers layout. */
+    private record Layout(String kind, String folder, String folderRoot, String file, String fileRoot) {
+    }
+
+    private static final Layout VOUCHERS = new Layout("voucher", "vouchers", "voucher", "vouchers.yml", "vouchers");
+    private static final Layout CODES = new Layout("code", "codes", "voucher-code", "codes.yml", "voucher-codes");
+
+    /**
+     * What one run reads once: the CrazyVouchers settings that change how definitions convert, and the names of the
+     * worlds loaded on the server.
+     */
+    private record Context(boolean singleFile, boolean dupeProtection, boolean keyedItems, List<String> worlds) {
+    }
+
+    /** One CrazyVouchers definition: its ProVouchers id, where it was read, and its section. */
+    private record Definition(String id, String source, ConfigurationSection section) {
+    }
+
     private final File sourceDir;
     private final File vouchersDir;
     private final File codesDir;
     private final VoucherRegistry registry;
+    private final Supplier<? extends Collection<String>> worlds;
 
-    public CrazyVouchersMigrator(File dataFolder, VoucherRegistry registry) {
+    /**
+     * @param dataFolder the ProVouchers data folder, whose sibling {@code CrazyVouchers} folder is the source
+     * @param registry   the loaded definitions, whose ids and codes are never overwritten
+     * @param worlds     the names of the worlds loaded on the server, read once at the start of each run
+     */
+    public CrazyVouchersMigrator(File dataFolder, VoucherRegistry registry,
+                                 Supplier<? extends Collection<String>> worlds) {
         this.sourceDir = new File(dataFolder.getParentFile(), "CrazyVouchers");
         this.vouchersDir = new File(dataFolder, "vouchers");
         this.codesDir = new File(dataFolder, "codes");
         this.registry = registry;
+        this.worlds = worlds;
     }
 
     @Override
@@ -67,66 +116,209 @@ public final class CrazyVouchersMigrator implements Migrator {
         List<String> imported = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
+        Context context = readContext(warnings);
 
-        forEachSection(new File(sourceDir, "vouchers"), "voucher",
-            new File(sourceDir, "vouchers.yml"), "vouchers",
-            (name, section) -> importVoucher(name, section, imported, skipped, warnings));
-        forEachSection(new File(sourceDir, "codes"), "voucher-code",
-            new File(sourceDir, "codes.yml"), "voucher-codes",
-            (name, section) -> importCode(name, section, imported, skipped, warnings));
+        Map<String, String> sources = new HashMap<>();
+        for (Definition entry : readActive(VOUCHERS, context.singleFile(), skipped)) {
+            if (firstWithId(VOUCHERS, entry, sources, skipped)) {
+                importVoucher(entry, context, imported, skipped, warnings);
+            }
+        }
+        for (Definition entry : readActive(CODES, context.singleFile(), skipped)) {
+            if (firstWithId(CODES, entry, sources, skipped)) {
+                importCode(entry, context, imported, skipped, warnings);
+            }
+        }
+        listInactive(VOUCHERS, context.singleFile(), skipped);
+        listInactive(CODES, context.singleFile(), skipped);
 
+        warnings.addAll(CLOSING_LINES);
         return new MigrationReport(imported, skipped, warnings);
     }
 
-    @FunctionalInterface
-    private interface SectionConsumer {
-        void accept(String name, ConfigurationSection section);
+    /**
+     * Reads {@code CrazyVouchers/config.yml} as CrazyVouchers does, with its defaults when the file is missing or
+     * cannot be read, and the loaded worlds. An unreadable file, and a {@code settings.file-system} other than
+     * {@code SINGLE} or {@code MULTIPLE}, add a line to {@code warnings}.
+     */
+    private Context readContext(List<String> warnings) {
+        YamlConfiguration config = new YamlConfiguration();
+        File file = new File(sourceDir, "config.yml");
+        if (file.isFile()) {
+            try {
+                config = load(file);
+            } catch (IOException | InvalidConfigurationException ex) {
+                warnings.add("CrazyVouchers/config.yml could not be read as YAML (" + firstLine(ex) + "), so the"
+                    + " import used its defaults: settings.file-system MULTIPLE, and settings.dupe-protection.enabled"
+                    + " and root.use-different-items-layout off");
+            }
+        }
+        String fileSystem = config.getString("settings.file-system", "MULTIPLE").strip();
+        boolean singleFile = fileSystem.equalsIgnoreCase("SINGLE");
+        if (!singleFile && !fileSystem.equalsIgnoreCase("MULTIPLE")) {
+            warnings.add("CrazyVouchers/config.yml sets settings.file-system to '" + fileSystem + "', which is neither"
+                + " SINGLE nor MULTIPLE, so the import read the vouchers and codes folders, as for MULTIPLE");
+        }
+        return new Context(singleFile, isOn(config, "settings.dupe-protection.enabled"),
+            isOn(config, "root.use-different-items-layout"), List.copyOf(worlds.get()));
     }
 
     /**
-     * Visits every voucher/code: the per-file entries under {@code perFileDir} (each a
-     * {@code rootKey} section) and the named sections under {@code legacyChild} of
-     * {@code legacyFile}.
+     * The definitions of the layout CrazyVouchers loads. Each file that cannot be read, is empty or has no root
+     * section, each file of a folder whose name ends in {@code .yml} in another case, and each entry of a single file
+     * that is not a section, adds a line to {@code skipped}.
      */
-    private void forEachSection(File perFileDir, String rootKey, File legacyFile, String legacyChild,
-                                SectionConsumer consumer) {
-        File[] files = perFileDir.isDirectory()
-            ? perFileDir.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"))
-            : null;
-        if (files != null) {
-            for (File file : files) {
-                String name = file.getName().substring(0, file.getName().length() - 4);
-                ConfigurationSection section =
-                    YamlConfiguration.loadConfiguration(file).getConfigurationSection(rootKey);
-                if (section != null) {
-                    consumer.accept(name, section);
-                }
-            }
-        }
-        if (legacyFile.isFile()) {
-            ConfigurationSection root =
-                YamlConfiguration.loadConfiguration(legacyFile).getConfigurationSection(legacyChild);
+    private List<Definition> readActive(Layout layout, boolean singleFile, List<String> skipped) {
+        List<Definition> entries = new ArrayList<>();
+        if (singleFile) {
+            File file = new File(sourceDir, layout.file());
+            ConfigurationSection root = file.isFile() ? root(file, layout.file(), layout.fileRoot(), skipped) : null;
             if (root != null) {
                 for (String name : root.getKeys(false)) {
+                    String source = layout.file() + " entry '" + name + "'";
                     ConfigurationSection section = root.getConfigurationSection(name);
-                    if (section != null) {
-                        consumer.accept(name, section);
+                    if (section == null) {
+                        skipped.add(source + ": not imported, since it is not a section");
+                    } else {
+                        entries.add(new Definition(sanitizeId(name), source, section));
                     }
                 }
             }
+        } else {
+            File folder = new File(sourceDir, layout.folder());
+            for (File file : yamlFiles(folder)) {
+                String source = layout.folder() + "/" + file.getName();
+                ConfigurationSection section = root(file, source, layout.folderRoot(), skipped);
+                if (section != null) {
+                    entries.add(new Definition(sanitizeId(baseName(file)), source, section));
+                }
+            }
+            for (File file : otherCaseYamlFiles(folder)) {
+                skipped.add(layout.folder() + "/" + file.getName() + ": not imported, since CrazyVouchers loads only"
+                    + " files whose names end in .yml in lowercase");
+            }
+        }
+        return entries;
+    }
+
+    /** Adds a line to {@code skipped} for each definition of the layout CrazyVouchers does not load. */
+    private void listInactive(Layout layout, boolean singleFile, List<String> skipped) {
+        String reason = singleFile
+            ? " is inactive, since settings.file-system in CrazyVouchers/config.yml is SINGLE, so CrazyVouchers loads"
+                + " only " + layout.file()
+            : " is inactive, since settings.file-system in CrazyVouchers/config.yml is MULTIPLE, so CrazyVouchers"
+                + " loads only the " + layout.folder() + " folder";
+        if (singleFile) {
+            for (File file : yamlFiles(new File(sourceDir, layout.folder()))) {
+                skipped.add(layout.kind() + " " + sanitizeId(baseName(file)) + ": " + layout.folder() + "/"
+                    + file.getName() + reason);
+            }
+            return;
+        }
+        File file = new File(sourceDir, layout.file());
+        if (!file.isFile()) {
+            return;
+        }
+        ConfigurationSection root;
+        try {
+            root = load(file).getConfigurationSection(layout.fileRoot());
+        } catch (IOException | InvalidConfigurationException ex) {
+            root = null;
+        }
+        if (root == null) {
+            skipped.add(layout.file() + reason);
+            return;
+        }
+        for (String name : root.getKeys(false)) {
+            skipped.add(layout.kind() + " " + sanitizeId(name) + ": " + layout.file() + reason);
         }
     }
 
-    private void importVoucher(String name, ConfigurationSection voucher,
+    /**
+     * The {@code key} section of {@code file}, or {@code null} after adding a line to {@code skipped} that names
+     * {@code source} and says why it has none.
+     */
+    @Nullable
+    private static ConfigurationSection root(File file, String source, String key, List<String> skipped) {
+        YamlConfiguration yaml;
+        try {
+            yaml = load(file);
+        } catch (IOException | InvalidConfigurationException ex) {
+            skipped.add(source + ": not imported, since it could not be read as YAML (" + firstLine(ex) + ")");
+            return null;
+        }
+        if (yaml.getKeys(false).isEmpty()) {
+            skipped.add(source + ": not imported, since it is empty");
+            return null;
+        }
+        ConfigurationSection section = yaml.getConfigurationSection(key);
+        if (section == null) {
+            skipped.add(source + ": not imported, since it has no " + key + ": section");
+        }
+        return section;
+    }
+
+    private static YamlConfiguration load(File file) throws IOException, InvalidConfigurationException {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.load(file);
+        return yaml;
+    }
+
+    private static String firstLine(Exception ex) {
+        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+        String message = cause.getMessage();
+        return message == null ? cause.getClass().getSimpleName() : message.lines().findFirst().orElse("").strip();
+    }
+
+    /** The files directly in {@code dir} whose names end in {@code .yml}, compared case-sensitively, in name order. */
+    private static List<File> yamlFiles(File dir) {
+        return filesNamed(dir, name -> name.endsWith(".yml"));
+    }
+
+    /** The files directly in {@code dir} whose names end in {@code .yml} in any case but lowercase, in name order. */
+    private static List<File> otherCaseYamlFiles(File dir) {
+        return filesNamed(dir, name -> !name.endsWith(".yml") && name.toLowerCase(Locale.ROOT).endsWith(".yml"));
+    }
+
+    private static List<File> filesNamed(File dir, Predicate<String> name) {
+        File[] files = dir.listFiles((parent, fileName) -> name.test(fileName));
+        if (files == null) {
+            return List.of();
+        }
+        Arrays.sort(files, Comparator.comparing(File::getName));
+        return List.of(files);
+    }
+
+    private static String baseName(File file) {
+        return file.getName().substring(0, file.getName().length() - 4);
+    }
+
+    /**
+     * Whether {@code entry} is the first of its kind this run with its id. A later one adds a line to {@code skipped}
+     * that names both sources.
+     */
+    private static boolean firstWithId(Layout layout, Definition entry, Map<String, String> sources,
+                                       List<String> skipped) {
+        String first = sources.putIfAbsent(layout.kind() + " " + entry.id(), entry.source());
+        if (first == null) {
+            return true;
+        }
+        skipped.add(layout.kind() + " " + entry.id() + ": " + entry.source() + " is not imported, since " + first
+            + ", read first, also becomes this id (names are lowercased, and each character other than a-z, 0-9, _"
+            + " and - becomes _)");
+        return false;
+    }
+
+    private void importVoucher(Definition entry, Context context,
                                List<String> imported, List<String> skipped, List<String> warnings) {
-        String id = sanitizeId(name);
+        String id = entry.id();
         File target = new File(vouchersDir, id + ".yml");
         if (target.isFile() || registry.getVoucher(id).isPresent()) {
             skipped.add("voucher " + id + ": a ProVouchers voucher with this id already exists");
             return;
         }
         List<String> holds = new ArrayList<>();
-        SequencedMap<String, Object> data = convertVoucher(voucher, warnings, holds, id);
+        SequencedMap<String, Object> data = convertVoucher(entry.section(), context, warnings, holds, id);
         hold(data, holds, warnings, "voucher " + id);
         write(target, data, id, imported, skipped, "voucher");
     }
@@ -169,19 +361,36 @@ public final class CrazyVouchersMigrator implements Migrator {
         };
     }
 
-    private SequencedMap<String, Object> convertVoucher(ConfigurationSection v, List<String> warnings,
+    /**
+     * The strings at {@code path} as CrazyVouchers reads a list through Configurate: the items of a list, or a single
+     * text, number or boolean as a list of one. Anything else, such as a section, reads as an empty list.
+     */
+    private static List<String> stringList(ConfigurationSection section, String path) {
+        return switch (section.get(path)) {
+            case List<?> _ -> section.getStringList(path);
+            case String text -> List.of(text);
+            case Number number -> List.of(number.toString());
+            case Boolean on -> List.of(on.toString());
+            case null, default -> List.of();
+        };
+    }
+
+    private static List<String> nonBlank(List<String> values) {
+        return values.stream().filter(value -> !value.isBlank()).toList();
+    }
+
+    private SequencedMap<String, Object> convertVoucher(ConfigurationSection v, Context context, List<String> warnings,
                                                         List<String> holds, String id) {
         SequencedMap<String, Object> out = new LinkedHashMap<>();
         convertAppearance(v, out, warnings, id);
         if (isOn(v, "has-argument")) {
             out.put("has-argument", true);
         }
-        if (v.getBoolean("options.two-step-authentication", false)) {
-            out.put("two-step-authentication", true);
-        }
+        convertTwoStep(v, out);
 
         List<String> rewards = convertRewards(v, warnings, id);
-        Map<String, Object> definedItems = convertDefinedItems(v, warnings, id, rewards);
+        holdUnloadableItems(v, context, holds, "voucher");
+        Map<String, Object> definedItems = convertDefinedItems(v, context, warnings, id, rewards);
         List<Map<String, Object>> random = convertRandomRewards(v, rewards, warnings, holds, id, false);
         if (!definedItems.isEmpty()) {
             out.put("items", definedItems);
@@ -193,12 +402,26 @@ public final class CrazyVouchersMigrator implements Migrator {
             out.put("random-rewards", random);
         }
 
-        if (v.getBoolean("cooldown.toggle", false)) {
-            out.put("cooldown", v.getInt("cooldown.interval", 5));
+        boolean limiterOn = isOn(v, "options.limiter.toggle");
+        if (isOn(v, "cooldown.toggle")) {
+            int seconds = wholeNumber(v.get("cooldown.interval")).orElse(5);
+            out.put("cooldown", seconds);
+            if (!limiterOn) {
+                warnings.add(id + ": CrazyVouchers checks the cooldown only while options.limiter is on, which it is"
+                    + " not here, so the cooldown of " + seconds + " seconds never applied there, while ProVouchers"
+                    + " applies it to every redeem");
+            }
+        }
+        if (context.dupeProtection() && !isOn(v, "override-anti-dupe")) {
+            out.put("stackable", false);
         }
         convertEffects(v, out, warnings, id);
-        applyLimiter(v, out, holds, warnings, id);
-        List<Map<String, Object>> conditions = buildConditions(v, holds, false);
+        boolean unrecorded = limiterOn && context.dupeProtection();
+        applyLimiter(v, out, holds, warnings, id, false, unrecorded);
+        if (unrecorded) {
+            warnings.add(unrecordedLimiterLine(id, out));
+        }
+        List<Map<String, Object>> conditions = buildConditions(v, context, warnings, holds, id, false);
         if (!conditions.isEmpty()) {
             out.put("conditions", conditions);
         }
@@ -212,6 +435,28 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         holdWithoutRewards(out, holds);
         return out;
+    }
+
+    /**
+     * The confirmation CrazyVouchers asks for: on as {@code options.two-step-authentication} reads when it is set, and
+     * otherwise as {@code options.two-factor.toggle} reads. While it is on, the lines of
+     * {@code options.two-factor.message} become one prompt, which keeps {@code {prefix}}, since ProVouchers fills it
+     * in that prompt.
+     */
+    private static void convertTwoStep(ConfigurationSection v, Map<String, Object> out) {
+        boolean on = v.isSet("options.two-step-authentication")
+            ? isOn(v, "options.two-step-authentication")
+            : isOn(v, "options.two-factor.toggle");
+        if (!on) {
+            return;
+        }
+        out.put("two-step-authentication", true);
+        String prompt = stringList(v, "options.two-factor.message").stream()
+            .map(LegacyText::toMiniMessage)
+            .collect(Collectors.joining("<newline>"));
+        if (!prompt.isBlank()) {
+            out.put("two-step-authentication-message", prompt);
+        }
     }
 
     /**
@@ -269,7 +514,7 @@ public final class CrazyVouchersMigrator implements Migrator {
         if (name != null) {
             out.put("display-name", LegacyText.toMiniMessage(name));
         }
-        List<String> lore = v.getStringList("lore");
+        List<String> lore = stringList(v, "lore");
         if (!lore.isEmpty()) {
             out.put("lore", lore.stream().map(LegacyText::toMiniMessage).toList());
         }
@@ -319,7 +564,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                     + "' is not a valid namespaced key (lowercase namespace:key); not imported");
             }
         }
-        if (v.getBoolean("components.hide-tooltip", false)) {
+        if (isOn(v, "components.hide-tooltip")) {
             out.put("item.hide-tooltip", true);
         }
         // Dye is a named settings.color or an r,g,b settings.rgb. CrazyVouchers accepts color names
@@ -344,9 +589,10 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
     }
 
-    private void importCode(String name, ConfigurationSection code,
+    private void importCode(Definition entry, Context context,
                             List<String> imported, List<String> skipped, List<String> warnings) {
-        String id = sanitizeId(name);
+        String id = entry.id();
+        ConfigurationSection code = entry.section();
         File target = new File(codesDir, id + ".yml");
         // The code value defaults to the id when unset, as in VoucherParser.parseCode.
         String value = firstNonBlank(code, "code");
@@ -356,12 +602,12 @@ public final class CrazyVouchersMigrator implements Migrator {
             return;
         }
         List<String> holds = new ArrayList<>();
-        SequencedMap<String, Object> data = convertCode(code, warnings, holds, id);
+        SequencedMap<String, Object> data = convertCode(code, context, warnings, holds, id);
         hold(data, holds, warnings, "code " + id);
         write(target, data, id, imported, skipped, "code");
     }
 
-    private SequencedMap<String, Object> convertCode(ConfigurationSection c, List<String> warnings,
+    private SequencedMap<String, Object> convertCode(ConfigurationSection c, Context context, List<String> warnings,
                                                      List<String> holds, String id) {
         SequencedMap<String, Object> out = new LinkedHashMap<>();
         String code = c.getString("code");
@@ -371,10 +617,10 @@ public final class CrazyVouchersMigrator implements Migrator {
             holds.add("the code value is missing or blank, so CrazyVouchers never redeems it, while ProVouchers"
                 + " would take '" + id + "' as the code");
         }
-        if (c.isBoolean("options.case-sensitive")) {
-            out.put("case-sensitive", c.getBoolean("options.case-sensitive"));
+        if (isOn(c, "options.case-sensitive")) {
+            out.put("case-sensitive", true);
         }
-        if (c.isBoolean("options.enabled") && !c.getBoolean("options.enabled")) {
+        if (!isOn(c, "options.enabled")) {
             out.put("enabled", false);
         }
 
@@ -386,9 +632,10 @@ public final class CrazyVouchersMigrator implements Migrator {
         if (!random.isEmpty()) {
             out.put("random-rewards", random);
         }
-        applyLimiter(c, out, holds, warnings, id);
+        holdUnloadableItems(c, context, holds, "code");
+        applyLimiter(c, out, holds, warnings, id, true, false);
         convertEffects(c, out, warnings, id);
-        List<Map<String, Object>> conditions = buildConditions(c, holds, true);
+        List<Map<String, Object>> conditions = buildConditions(c, context, warnings, holds, id, true);
         if (!conditions.isEmpty()) {
             out.put("conditions", conditions);
         }
@@ -401,7 +648,7 @@ public final class CrazyVouchersMigrator implements Migrator {
     /** Guaranteed rewards: {@code commands} as console commands plus the right-click {@code message}. */
     private List<String> convertRewards(ConfigurationSection v, List<String> warnings, String id) {
         List<String> rewards = new ArrayList<>();
-        for (String command : v.getStringList("commands")) {
+        for (String command : nonBlank(stringList(v, "commands"))) {
             rewards.add("command: " + LegacyText.toMiniMessage(command));
         }
         String message = v.getString("options.message");
@@ -427,9 +674,9 @@ public final class CrazyVouchersMigrator implements Migrator {
         List<Map<String, Object>> sets = new ArrayList<>();
         boolean weighted = false;
         // The legacy list form: each line is "<chance> <command>".
-        for (String line : v.getStringList("chance-commands")) {
+        for (String line : stringList(v, "chance-commands")) {
             String[] parts = line.trim().split("\\s+", 2);
-            java.util.OptionalInt chance = parts.length == 2 ? tryInt(parts[0]) : java.util.OptionalInt.empty();
+            OptionalInt chance = parts.length == 2 ? tryInt(parts[0]) : OptionalInt.empty();
             if (chance.isPresent()) {
                 sets.add(rewardSet(chance.getAsInt(), parts[1]));
                 weighted = true;
@@ -455,11 +702,11 @@ public final class CrazyVouchersMigrator implements Migrator {
                     + " never draws on a code (only -1 marks an entry without a weight), so it is not written");
                 continue;
             }
-            if (entry == null || entry.getStringList("commands").isEmpty()) {
+            List<String> commands = entry == null ? List.of() : nonBlank(stringList(entry, "commands"));
+            if (commands.isEmpty()) {
                 holds.add(emptyEntryReason(key, weightValue, weight.isPresent() && weight.getAsDouble() > 0));
                 continue;
             }
-            List<String> commands = entry.getStringList("commands");
             if (entry.isSet("weight")) {
                 weighted = true;
                 Map<String, Object> set = new LinkedHashMap<>();
@@ -525,8 +772,8 @@ public final class CrazyVouchersMigrator implements Migrator {
     }
 
     private void convertEffects(ConfigurationSection v, Map<String, Object> out, List<String> warnings, String id) {
-        if (v.getBoolean("options.sound.toggle", false)) {
-            List<String> sounds = v.getStringList("options.sound.sounds");
+        if (isOn(v, "options.sound.toggle")) {
+            List<String> sounds = stringList(v, "options.sound.sounds");
             String sound = sounds.stream().filter(s -> !s.isBlank()).findFirst().orElse(null);
             if (sound != null) {
                 out.put("effects.sound", sound.toLowerCase(Locale.ROOT)
@@ -537,7 +784,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                 }
             }
         }
-        if (v.getBoolean("options.firework.toggle", false)) {
+        if (isOn(v, "options.firework.toggle")) {
             // Some configs spell the key "fireworks".
             String colors = v.getString("options.firework.colors", v.getString("options.fireworks.colors", ""));
             if (!colors.isBlank()) {
@@ -548,49 +795,119 @@ public final class CrazyVouchersMigrator implements Migrator {
     }
 
     /**
-     * A CrazyVouchers limiter caps total redemptions, which maps to {@code max-uses}. An enabled limiter with the
-     * older {@code limit} key and no {@code amount} adds a reason to {@code holds}.
+     * Writes the limit of a CrazyVouchers limiter. The positive {@code amount} of a limiter that is on becomes
+     * {@code uses-per-player} with no {@code max-uses}. A code whose limiter is off is redeemed once on the whole
+     * server, which maps to {@code max-uses: 1} beside the default {@code uses-per-player: 1}. A limiter that is on
+     * with the older {@code limit} key and no {@code amount}, or with an amount of 0 or below, adds a reason to
+     * {@code holds}. {@code unrecorded} is whether CrazyVouchers never applied the limiter, as for a voucher while its
+     * dupe protection is on: the amount then adds no line, and no reason other than the one for the older key, and a
+     * positive amount is still written.
      */
-    private void applyLimiter(ConfigurationSection v, Map<String, Object> out, List<String> holds,
-                              List<String> warnings, String id) {
-        if (isOn(v, "options.limiter.toggle")) {
-            if (v.isSet("options.limiter.limit") && !v.isSet("options.limiter.amount")) {
-                holds.add("options.limiter has only the older limit key and no amount, and CrazyVouchers 6.0.2"
-                    + " reads only amount");
+    private static void applyLimiter(ConfigurationSection v, Map<String, Object> out, List<String> holds,
+                                     List<String> warnings, String id, boolean code, boolean unrecorded) {
+        if (!isOn(v, "options.limiter.toggle")) {
+            if (code) {
+                out.put("max-uses", 1);
             }
-            // "limit" is the v4 key; earlier versions use "amount".
-            int limit = v.getInt("options.limiter.limit", v.getInt("options.limiter.amount", -1));
-            if (limit > 0) {
-                out.put("max-uses", limit);
-            } else {
-                warnings.add(id + ": limiter is enabled but has no positive limit; cap not imported");
+            return;
+        }
+        boolean olderKeyOnly = v.isSet("options.limiter.limit") && !v.isSet("options.limiter.amount");
+        if (olderKeyOnly) {
+            holds.add("options.limiter has only the older limit key and no amount, and CrazyVouchers 6.0.2"
+                + " reads only amount");
+        }
+        Object written = v.get("options.limiter.amount");
+        OptionalInt parsed = wholeNumber(written);
+        int amount = parsed.orElse(0);
+        if (amount > 0) {
+            out.put("uses-per-player", amount);
+            if (!unrecorded) {
+                warnings.add(id + ": options.limiter.amount " + amount + " is imported as uses-per-player: " + amount
+                    + " with no max-uses, the limit for each player that the setting describes; CrazyVouchers 6.0.2"
+                    + " counted the redeems of only the first player who redeemed it, so it set no limit for anyone"
+                    + " else");
             }
+        } else if (!olderKeyOnly && !unrecorded) {
+            String read = written == null ? "no amount, read as 0"
+                : parsed.isEmpty() ? "amount '" + written + "', read as 0"
+                : "amount " + amount;
+            holds.add("options.limiter is on with " + read + ", " + nonPositiveLimit(amount < 0, code));
         }
     }
 
     /**
-     * World and permission whitelists become {@code world} and {@code permission} conditions, and
-     * required placeholders become {@code papi} equality conditions. Each gate the conditions
-     * cannot express as CrazyVouchers checks it adds a reason to {@code holds}: a blacklist
-     * permission that is on, a world whitelist on a {@code code}, which writes no condition, a
-     * whitelist that is on with nothing read from it, and on a voucher, a permission whitelist
-     * with two or more nodes or both permission lists on.
+     * How CrazyVouchers applied an enabled limiter whose amount is below 0 ({@code negative}) or is 0. It compares each
+     * player's redeem count with the amount, and records a count only for the first player who redeems the definition,
+     * so every other player counts as -1.
+     */
+    private static String nonPositiveLimit(boolean negative, boolean code) {
+        if (negative) {
+            return code
+                ? "so CrazyVouchers refused the code to every player, operators included, while ProVouchers would let"
+                    + " each player redeem it once"
+                : "so CrazyVouchers let the voucher be redeemed once on the whole server and refused every later"
+                    + " redeem by a player without crazyvouchers.bypass, while ProVouchers would set no limit";
+        }
+        return "so CrazyVouchers let the first player who redeemed the " + (code ? "code" : "voucher") + " do so once"
+            + " and set no limit for any other player, which no ProVouchers limit matches, so "
+            + (code ? "it is written with the default uses-per-player: 1" : "no limit is written");
+    }
+
+    /**
+     * The line for a voucher whose limiter is on while CrazyVouchers' dupe protection is on: CrazyVouchers then records
+     * no redeem of it, so neither the limiter nor the cooldown, which it checks only for a recorded voucher, applied.
+     * The line names the {@code uses-per-player} and {@code cooldown} written to {@code out}.
+     */
+    private static String unrecordedLimiterLine(String id, Map<String, Object> out) {
+        List<String> applied = new ArrayList<>();
+        for (String key : List.of("uses-per-player", "cooldown")) {
+            if (out.containsKey(key)) {
+                applied.add(key + ": " + out.get(key));
+            }
+        }
+        return id + ": CrazyVouchers records no redeem of a voucher whose options.limiter is on while"
+            + " settings.dupe-protection.enabled is on in its config.yml, so neither the limiter nor the cooldown of"
+            + " this voucher applied there" + (applied.isEmpty()
+                ? ", and none is imported"
+                : ", while ProVouchers applies " + String.join(" and ", applied));
+    }
+
+    /** A whole number, or a text that parses as one, as CrazyVouchers reads an integer; otherwise empty. */
+    private static OptionalInt wholeNumber(@Nullable Object value) {
+        return switch (value) {
+            case Number number -> OptionalInt.of(number.intValue());
+            case String text -> tryInt(text);
+            case null, default -> OptionalInt.empty();
+        };
+    }
+
+    /**
+     * Adds a reason to {@code holds} when the {@code gate} section lists commands, which CrazyVouchers runs each time
+     * the gate is checked and acts as {@code when} says.
      */
     private static void holdGateCommands(ConfigurationSection v, String gate, String when, List<String> holds) {
-        Object raw = v.get(gate + ".commands");
-        List<String> commands = raw instanceof List<?> list
-            ? list.stream().map(String::valueOf).filter(s -> !s.isBlank()).toList()
-            : raw instanceof String s && !s.isBlank() ? List.of(s) : List.of();
+        List<String> commands = nonBlank(stringList(v, gate + ".commands"));
         if (!commands.isEmpty()) {
             holds.add(gate + " runs " + commands.size() + (commands.size() == 1 ? " command" : " commands")
                 + " each time it " + when + ", which ProVouchers conditions cannot run");
         }
     }
 
-    private List<Map<String, Object>> buildConditions(ConfigurationSection v, List<String> holds, boolean code) {
+    /**
+     * World and permission whitelists become {@code world} and {@code permission} conditions, and
+     * required placeholders on a voucher become {@code papi} equality conditions. Each gate the conditions
+     * cannot express as CrazyVouchers checks it adds a reason to {@code holds}: a blacklist
+     * permission that is on, a world whitelist on a {@code code}, which writes no condition, a
+     * whitelist that is on with nothing read from it, on a code, a permission whitelist that lists a blank
+     * permission, and on a voucher, a permission whitelist with two or more nodes or both permission lists on. A world condition names each world as it is loaded on the
+     * server, since CrazyVouchers compares world names ignoring case and the condition compares them exactly.
+     */
+    private static List<Map<String, Object>> buildConditions(ConfigurationSection v, Context context,
+                                                             List<String> warnings, List<String> holds, String id,
+                                                             boolean code) {
         List<Map<String, Object>> conditions = new ArrayList<>();
         if (isOn(v, "options.whitelist-worlds.toggle")) {
-            List<String> worlds = v.getStringList("options.whitelist-worlds.worlds");
+            List<String> worlds = nonBlank(stringList(v, "options.whitelist-worlds.worlds"));
             if (worlds.isEmpty()) {
                 holds.add("options.whitelist-worlds is on, but no world was read from it");
             } else if (code) {
@@ -598,46 +915,69 @@ public final class CrazyVouchersMigrator implements Migrator {
                     + String.join(", ", worlds) + ", which ProVouchers conditions cannot express, so no world"
                     + " condition is written");
             } else {
-                conditions.add(condition("world", "worlds", worlds,
+                conditions.add(condition("world", "worlds", loadedNames(worlds, context.worlds(), warnings, id),
                     v.getString("options.whitelist-worlds.message")));
             }
             holdGateCommands(v, "options.whitelist-worlds", "refuses a player", holds);
         }
-        boolean wlOn = isOn(v, "options.permission.whitelist-permission.toggle");
+        String whitelist = "options.permission.whitelist-permission";
+        boolean wlOn = isOn(v, whitelist + ".toggle");
         boolean blOn = isOn(v, "options.permission.blacklist-permission.toggle");
         boolean bothOnVoucher = wlOn && blOn && !code;
         if (wlOn) {
-            String message = v.getString("options.permission.whitelist-permission.message");
-            int nodes = 0;
-            for (String node : v.getStringList("options.permission.whitelist-permission.permissions")) {
-                conditions.add(condition("permission", "permission", node, message));
-                nodes++;
-            }
+            List<String> listed = stringList(v, whitelist + ".permissions");
+            List<String> nodes = new ArrayList<>(nonBlank(listed));
             // Some configs use a single "node" instead of the permissions list.
-            String single = v.getString("options.permission.whitelist-permission.node");
+            String single = v.getString(whitelist + ".node");
             if (single != null && !single.isBlank()) {
-                conditions.add(condition("permission", "permission", single, message));
-                nodes++;
+                nodes.add(single);
+            }
+            // CrazyVouchers keeps a blank permissions entry, and a node that is blank but not empty.
+            boolean blankListed = listed.stream().anyMatch(String::isBlank)
+                || (single != null && !single.isEmpty() && single.isBlank());
+            for (String node : nodes) {
+                conditions.add(condition("permission", "permission", node, null));
             }
             if (bothOnVoucher) {
                 holds.add("options.permission.whitelist-permission and blacklist-permission are both on, so"
                     + " CrazyVouchers checks the blacklist permissions as the whitelist and refuses every player"
                     + " who is not an operator");
-            } else if (nodes == 0) {
+            } else if (nodes.isEmpty()) {
                 holds.add("options.permission.whitelist-permission is on, but no permission was read from it");
-            } else if (nodes > 1 && !code) {
-                holds.add("options.permission.whitelist-permission lists " + nodes + " permissions, and"
+            } else if (code && blankListed) {
+                holds.add("options.permission.whitelist-permission lists a blank permission, and CrazyVouchers"
+                    + " requires every listed permission on a code, so it refused every player who is not an"
+                    + " operator and has no crazyvouchers.bypass, while the import writes no condition for it");
+            } else if (nodes.size() > 1 && !code) {
+                holds.add("options.permission.whitelist-permission lists " + nodes.size() + " permissions, and"
                     + " CrazyVouchers lets a player redeem a voucher with any one of them, while ProVouchers"
                     + " conditions require all of them");
             }
+            holdGateCommands(v, whitelist, code ? "refuses a player" : "lets a player through", holds);
+            String message = v.getString(whitelist + ".message");
+            if (message != null && !message.isBlank()) {
+                warnings.add(id + ": " + whitelist + ".message is not imported, since " + (code
+                    ? "CrazyVouchers refuses a code with its own no-permission message and never shows this one"
+                    : "CrazyVouchers shows it to a player who has the permission each time that check passes,"
+                        + " while a condition shows its text only to a player it refuses"));
+            }
         }
-        if (wlOn) {
-            holdGateCommands(v, "options.permission.whitelist-permission",
-                code ? "refuses a player" : "lets a player through", holds);
+        if (blOn) {
+            if (!bothOnVoucher) {
+                holds.add("options.permission.blacklist-permission is on, and ProVouchers conditions cannot refuse a"
+                    + " player for holding a permission");
+            }
+            if (!nonBlank(stringList(v, "options.permission.blacklist-permission.commands")).isEmpty()) {
+                warnings.add(id + ": no equivalent for 'options.permission.blacklist-permission.commands', not"
+                    + " imported");
+            }
         }
-        if (blOn && !bothOnVoucher) {
-            holds.add("options.permission.blacklist-permission is on, and ProVouchers conditions cannot refuse a"
-                + " player for holding a permission");
+        if (code) {
+            if (v.isSet("options.required-placeholders") || v.isSet("options.required-placeholders-message")) {
+                warnings.add(id + ": options.required-placeholders is not imported, since CrazyVouchers never"
+                    + " checks it on a code");
+            }
+            return conditions;
         }
         ConfigurationSection required = v.getConfigurationSection("options.required-placeholders");
         if (required != null) {
@@ -671,11 +1011,44 @@ public final class CrazyVouchersMigrator implements Migrator {
         return condition;
     }
 
-    private Map<String, Object> convertDefinedItems(ConfigurationSection v, List<String> warnings, String id,
-                                                    List<String> rewards) {
+    /**
+     * Each of {@code worlds} as the loaded world whose name it matches ignoring case. A name that matches no loaded
+     * world is kept as written, and adds a line to {@code warnings}.
+     */
+    private static List<String> loadedNames(List<String> worlds, Collection<String> loaded, List<String> warnings,
+                                            String id) {
+        Set<String> names = new LinkedHashSet<>();
+        for (String world : worlds) {
+            String match = loaded.stream().filter(name -> name.equalsIgnoreCase(world)).findFirst().orElse(null);
+            if (match == null) {
+                warnings.add(id + ": world '" + world + "' in options.whitelist-worlds matches no world loaded on this"
+                    + " server, and the world condition admits only a world named exactly '" + world + "', while"
+                    + " CrazyVouchers ignored case, so check its spelling");
+                names.add(world);
+            } else {
+                names.add(match);
+            }
+        }
+        return List.copyOf(names);
+    }
+
+    /**
+     * The {@code items} reward items, read as CrazyVouchers reads them: while {@code root.use-different-items-layout}
+     * is on, an {@code items} value that is not a list is the keyed layout, which is not converted and adds a line to
+     * {@code warnings} when it is a section. While that setting is off, a section reads as no items.
+     */
+    private Map<String, Object> convertDefinedItems(ConfigurationSection v, Context context, List<String> warnings,
+                                                    String id, List<String> rewards) {
         Map<String, Object> definedItems = new LinkedHashMap<>();
+        if (v.isConfigurationSection("items")) {
+            if (context.keyedItems()) {
+                warnings.add(id + ": items is a keyed map, which this import does not convert; not imported");
+            }
+            return definedItems;
+        }
+        List<String> lines = context.keyedItems() && !v.isList("items") ? List.of() : stringList(v, "items");
         int index = 0;
-        for (String dsl : v.getStringList("items")) {
+        for (String dsl : lines) {
             index++;
             String key = "imported_" + index;
             Map<String, Object> defined = convertItemDsl(dsl, warnings, id);
@@ -684,6 +1057,19 @@ public final class CrazyVouchersMigrator implements Migrator {
             rewards.add("item: @" + key + (amount != null ? " " + amount : ""));
         }
         return definedItems;
+    }
+
+    /**
+     * Adds a reason to {@code holds} when {@code items} is a section while {@code root.use-different-items-layout} is
+     * off. CrazyVouchers then reads {@code items} as a list of text, which fails for a section, so it does not load
+     * the {@code kind}.
+     */
+    private static void holdUnloadableItems(ConfigurationSection v, Context context, List<String> holds,
+                                            String kind) {
+        if (!context.keyedItems() && v.isConfigurationSection("items")) {
+            holds.add("items is a keyed map while root.use-different-items-layout is off in CrazyVouchers/config.yml,"
+                + " so CrazyVouchers fails to load this " + kind + " and no player could redeem it there");
+        }
     }
 
     /**
@@ -762,11 +1148,11 @@ public final class CrazyVouchersMigrator implements Migrator {
         };
     }
 
-    private static java.util.OptionalInt tryInt(String value) {
+    private static OptionalInt tryInt(String value) {
         try {
-            return java.util.OptionalInt.of(Integer.parseInt(value.trim()));
+            return OptionalInt.of(Integer.parseInt(value.trim()));
         } catch (NumberFormatException ex) {
-            return java.util.OptionalInt.empty();
+            return OptionalInt.empty();
         }
     }
 
@@ -791,13 +1177,13 @@ public final class CrazyVouchersMigrator implements Migrator {
     /** Voucher keys this importer converts; every other leaf key is reported as unmapped. */
     private static final List<String> VOUCHER_HANDLED = List.of(
         "name", "lore", "item", "glowing", "custom-model-data", "player", "skull",
-        "has-argument", "commands", "random-commands", "chance-commands", "items", "cooldown",
+        "has-argument", "commands", "random-commands", "chance-commands", "items", "cooldown", "override-anti-dupe",
         "display-damage", "display-trim",
         "settings.glowing", "settings.player", "settings.skull", "settings.damage", "settings.trim",
         "settings.color", "settings.rgb",
         "components.item-model", "components.hide-tooltip",
         "options.message", "options.sound", "options.firework", "options.fireworks", "options.limiter",
-        "options.two-step-authentication", "options.whitelist-worlds",
+        "options.two-step-authentication", "options.two-factor", "options.whitelist-worlds",
         "options.required-placeholders", "options.required-placeholders-message",
         "options.permission.whitelist-permission", "options.permission.blacklist-permission");
 
@@ -850,7 +1236,10 @@ public final class CrazyVouchersMigrator implements Migrator {
         return hasWeightField ? command.replaceFirst("^\\d+(\\.\\d+)?\\s+", "") : command;
     }
 
-    /** Removes the CrazyVouchers {@code {prefix}} locale token, which has no ProVouchers equivalent. */
+    /**
+     * Removes the CrazyVouchers {@code {prefix}} locale token, which a reward message and a condition's deny text show
+     * as written.
+     */
     private static String stripPrefix(String value) {
         return value.replace("{prefix}", "").trim();
     }

@@ -32,13 +32,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CrazyVouchersMigratorTest {
 
+    /** The worlds loaded on the server the tests import on. */
+    private static final List<String> LOADED_WORLDS = List.of("world", "world_nether", "Spawn_Hub");
+
     @TempDir
     Path plugins;
 
     private CrazyVouchersMigrator importer(VoucherRegistry registry) throws Exception {
         Path dataFolder = plugins.resolve("ProVouchers");
         Files.createDirectories(dataFolder);
-        return new CrazyVouchersMigrator(dataFolder.toFile(), registry);
+        return new CrazyVouchersMigrator(dataFolder.toFile(), registry, () -> LOADED_WORLDS);
     }
 
     private Voucher importedVoucher(String id) {
@@ -148,15 +151,17 @@ class CrazyVouchersMigratorTest {
                 + " both on, so CrazyVouchers checks the blacklist permissions as the whitelist and refuses every"
                 + " player who is not an operator",
             "held for review: voucher gated: no reward was converted, so a redeem would give nothing");
-        assertThat(voucher.maxUses()).isEqualTo(10);
+        assertThat(voucher.usesPerPlayer()).isEqualTo(10);
+        assertThat(voucher.maxUses()).isEqualTo(-1);
+        assertThat(voucher.stackable()).as("dupe protection is off without a config.yml").isTrue();
         assertThat(voucher.item().damage()).isEqualTo(50);
         assertThat(voucher.item().trim()).isEqualTo(new so.alaz.provouchers.voucher.ItemTrim("quartz", "sentry"));
         assertThat(voucher.conditionMaps()).hasSize(2);
         assertThat(voucher.conditionMaps().get(0)).containsEntry("type", "world")
             .containsEntry("deny", "Wrong world.");
         assertThat(voucher.conditionMaps().get(1)).containsEntry("type", "permission")
-            .containsEntry("permission", "vouchers.use.gated");
-        assertThat(result.warnings()).anyMatch(w -> w.contains("override-anti-dupe"))
+            .containsEntry("permission", "vouchers.use.gated").doesNotContainKey("deny");
+        assertThat(result.warnings()).noneMatch(w -> w.contains("override-anti-dupe"))
             .anyMatch(w -> w.contains("allow-vouchers-in-item-frames"))
             .anyMatch(w -> w.contains("is-edible"))
             .anyMatch(w -> w.contains("blacklist-permission"));
@@ -250,6 +255,7 @@ class CrazyVouchersMigratorTest {
                 - 'eco give {player} 10000'
               options:
                 case-sensitive: false
+                enabled: true
                 message: '{prefix}<gray>You got $10,000.'
                 limiter:
                   toggle: true
@@ -264,7 +270,10 @@ class CrazyVouchersMigratorTest {
         VoucherCode code = VoucherParser.parseCode(YamlConfiguration.loadConfiguration(
             plugins.resolve("ProVouchers/codes/starter-money.yml").toFile()), "starter-money");
         assertThat(code.code()).isEqualTo("startermoney");
-        assertThat(code.maxUses()).isEqualTo(5);
+        assertThat(code.enabled()).isTrue();
+        assertThat(code.caseSensitive()).isFalse();
+        assertThat(code.usesPerPlayer()).isEqualTo(5);
+        assertThat(code.maxUses()).isEqualTo(-1);
         assertThat(code.rewards().get(0).payload()).isEqualTo("eco give %player% 10000");
         assertThat(code.effects()).isNotNull();
         assertThat(code.effects().sound()).startsWith("block.note_block.pling");
@@ -275,6 +284,10 @@ class CrazyVouchersMigratorTest {
     void importsLegacySectionsAndSkipsExistingIds() throws Exception {
         Path cv = plugins.resolve("CrazyVouchers");
         Files.createDirectories(cv);
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
         Files.writeString(cv.resolve("vouchers.yml"), """
             vouchers:
               Starter Kit:
@@ -336,20 +349,138 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
-    void reportsLimiterWithoutLimit() throws Exception {
-        Path cv = plugins.resolve("CrazyVouchers/vouchers");
-        Files.createDirectories(cv);
-        Files.writeString(cv.resolve("No-Limit.yml"), """
+    void holdsALimiterThatIsOnWithAnAmountOfZeroOrBelow() throws Exception {
+        String limiter = """
+              options:
+                enabled: true
+                limiter:
+                  toggle: true
+            """;
+        writeVoucher("No-Limit", """
             voucher:
               item: 'paper'
+              commands: [ 'give {player} apple 1' ]
+            """ + limiter);
+        writeVoucher("Minus-One", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} apple 1' ]
+            """ + limiter + "      amount: -1\n");
+        writeVoucher("Zero", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} apple 1' ]
+            """ + limiter + "      amount: 0\n");
+        writeCode("Minus-Code", """
+            voucher-code:
+              code: 'MINUSCODE'
+              commands: [ 'eco give {player} 5' ]
+            """ + limiter + "      amount: -1\n");
+        writeCode("Zero-Code", """
+            voucher-code:
+              code: 'ZEROCODE'
+              commands: [ 'eco give {player} 5' ]
+            """ + limiter + "      amount: 0\n");
+        writeCode("Text-Amount", """
+            voucher-code:
+              code: 'TEXTAMOUNT'
+              commands: [ 'eco give {player} 5' ]
+            """ + limiter + "      amount: 'unlimited'\n");
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        for (String id : List.of("no-limit", "minus-one", "zero")) {
+            Voucher voucher = importedVoucher(id);
+            assertThat(voucher.enabled()).as(id).isFalse();
+            assertThat(voucher.usesPerPlayer()).as(id).isEqualTo(-1);
+            assertThat(voucher.maxUses()).as(id).isEqualTo(-1);
+        }
+        for (String id : List.of("minus-code", "zero-code", "text-amount")) {
+            VoucherCode code = importedCode(id);
+            assertThat(code.enabled()).as(id).isFalse();
+            assertThat(code.usesPerPlayer()).as(id).isEqualTo(1);
+            assertThat(code.maxUses()).as(id).isEqualTo(-1);
+        }
+        String zeroVoucher = ", so CrazyVouchers let the first player who redeemed the voucher do so once and set no"
+            + " limit for any other player, which no ProVouchers limit matches, so no limit is written";
+        String zeroCode = ", so CrazyVouchers let the first player who redeemed the code do so once and set no limit"
+            + " for any other player, which no ProVouchers limit matches, so it is written with the default"
+            + " uses-per-player: 1";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher no-limit: options.limiter is on with no amount, read as 0" + zeroVoucher,
+            "held for review: voucher minus-one: options.limiter is on with amount -1, so CrazyVouchers let the"
+                + " voucher be redeemed once on the whole server and refused every later redeem by a player without"
+                + " crazyvouchers.bypass, while ProVouchers would set no limit",
+            "held for review: voucher zero: options.limiter is on with amount 0" + zeroVoucher,
+            "held for review: code minus-code: options.limiter is on with amount -1, so CrazyVouchers refused the"
+                + " code to every player, operators included, while ProVouchers would let each player redeem it once",
+            "held for review: code zero-code: options.limiter is on with amount 0" + zeroCode,
+            "held for review: code text-amount: options.limiter is on with amount 'unlimited', read as 0"
+                + zeroCode);
+        assertThat(result.warnings()).noneMatch(w -> w.contains("is imported as uses-per-player"));
+    }
+
+    @Test
+    void saysNeitherTheLimiterNorTheCooldownAppliedWhileDupeProtectionIsOn() throws Exception {
+        writeConfig("""
+            settings:
+              dupe-protection:
+                enabled: true
+            """);
+        writeVoucher("Limited", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              cooldown:
+                toggle: true
+                interval: 30
               options:
                 limiter:
                   toggle: true
+                  amount: 3
+            """);
+        writeVoucher("Negative", """
+            voucher:
+              item: 'paper'
+              override-anti-dupe: true
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                limiter:
+                  toggle: true
+                  amount: -1
+            """);
+        writeCode("Code-Limited", """
+            voucher-code:
+              code: 'CODELIMITED'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+                limiter:
+                  toggle: true
+                  amount: 4
             """);
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
-        assertThat(importedVoucher("no-limit").maxUses()).isEqualTo(-1);
-        assertThat(result.warnings()).anyMatch(w -> w.contains("limiter is enabled but has no positive limit"));
+        Voucher limited = importedVoucher("limited");
+        assertThat(limited.enabled()).isTrue();
+        assertThat(limited.usesPerPlayer()).isEqualTo(3);
+        assertThat(limited.cooldownSeconds()).isEqualTo(30);
+        Voucher negative = importedVoucher("negative");
+        assertThat(negative.enabled()).as("CrazyVouchers never applied the limiter").isTrue();
+        assertThat(negative.usesPerPlayer()).isEqualTo(-1);
+        assertThat(negative.maxUses()).isEqualTo(-1);
+        assertThat(importedCode("code-limited").usesPerPlayer()).isEqualTo(4);
+        String unrecorded = ": CrazyVouchers records no redeem of a voucher whose options.limiter is on while"
+            + " settings.dupe-protection.enabled is on in its config.yml, so neither the limiter nor the cooldown of"
+            + " this voucher applied there";
+        assertThat(result.warnings())
+            .contains("limited" + unrecorded + ", while ProVouchers applies uses-per-player: 3 and cooldown: 30",
+                "negative" + unrecorded + ", and none is imported",
+                "code-limited: options.limiter.amount 4 is imported as uses-per-player: 4 with no max-uses, the limit for"
+                + " each player that the setting describes; CrazyVouchers 6.0.2 counted the redeems of only the first"
+                + " player who redeemed it, so it set no limit for anyone else")
+            .noneMatch(w -> w.startsWith("limited: options.limiter.amount"))
+            .noneMatch(w -> w.startsWith("limited: CrazyVouchers checks the cooldown"));
+        assertThat(heldLines(result)).isEmpty();
     }
 
     @Test
@@ -954,7 +1085,8 @@ class CrazyVouchersMigratorTest {
         assertThat(importedVoucher("text-argument").hasArgument()).isTrue();
         Voucher mixed = importedVoucher("mixed-toggles");
         assertThat(mixed.enabled()).isTrue();
-        assertThat(mixed.maxUses()).isEqualTo(4);
+        assertThat(mixed.usesPerPlayer()).isEqualTo(4);
+        assertThat(mixed.maxUses()).isEqualTo(-1);
         assertThat(mixed.conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
             .containsEntry("type", "permission").containsEntry("permission", "vouchers.use.vip"));
         assertThat(heldLines(result)).containsExactlyInAnyOrder(
@@ -1050,6 +1182,936 @@ class CrazyVouchersMigratorTest {
             assertThat(received).as("player %s", name)
                 .containsExactly("This voucher is currently disabled.", "This code is currently disabled.");
         }
+    }
+
+    @Test
+    void importsACodeWithItsLimiterOffAsOneRedeemOnTheWholeServer() throws Exception {
+        writeCode("Starter-Money", """
+            voucher-code:
+              code: 'startermoney'
+              commands:
+                - 'eco give {player} 10000'
+              random-commands:
+                "1":
+                  weight: 60.0
+                  commands:
+                    - 'eco give {player} 100'
+                "2":
+                  weight: 40.0
+                  commands:
+                    - 'eco give {player} 1000'
+              options:
+                case-sensitive: false
+                enabled: true
+                message: '{prefix}<gray>Here is your $10,000.'
+                whitelist-worlds:
+                  toggle: false
+                  worlds:
+                    - 'world'
+                  commands:
+                    - 'msg {player} not in this world'
+                permission:
+                  whitelist-permission:
+                    toggle: false
+                    permissions:
+                      - 'voucher.startermoney'
+                    commands:
+                      - 'msg {player} missing the permission'
+                  blacklist-permission:
+                    toggle: false
+                    permissions:
+                      - 'voucher.blacklist.startermoney'
+                    commands:
+                      - 'msg {player} holds a blacklisted permission'
+                limiter:
+                  toggle: false
+                  amount: 10
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        VoucherCode code = importedCode("starter-money");
+        assertThat(code.enabled()).isTrue();
+        assertThat(code.maxUses()).as("CrazyVouchers redeems it once on the whole server").isEqualTo(1);
+        assertThat(code.usesPerPlayer()).isEqualTo(1);
+        assertThat(code.conditionMaps()).isEmpty();
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(w -> w.contains("starter-money"));
+    }
+
+    @Test
+    void importsAnEnabledLimiterAsALimitForEachPlayerWithNoServerLimit() throws Exception {
+        writeCode("Ten-Each", """
+            voucher-code:
+              code: 'TENEACH'
+              commands: [ 'eco give {player} 10' ]
+              options:
+                enabled: true
+                limiter:
+                  toggle: true
+                  amount: 10
+            """);
+        writeVoucher("Once-Each", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                limiter:
+                  toggle: true
+                  amount: 1
+            """);
+        writeVoucher("Quoted-Amount", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                limiter:
+                  toggle: true
+                  amount: '3'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        VoucherCode code = importedCode("ten-each");
+        assertThat(code.usesPerPlayer()).isEqualTo(10);
+        assertThat(code.maxUses()).isEqualTo(-1);
+        Voucher voucher = importedVoucher("once-each");
+        assertThat(voucher.usesPerPlayer()).isEqualTo(1);
+        assertThat(voucher.maxUses()).isEqualTo(-1);
+        assertThat(importedVoucher("quoted-amount").usesPerPlayer()).isEqualTo(3);
+        assertThat(result.warnings()).contains(
+            "ten-each: options.limiter.amount 10 is imported as uses-per-player: 10 with no max-uses, the limit for"
+                + " each player that the setting describes; CrazyVouchers 6.0.2 counted the redeems of only the first"
+                + " player who redeemed it, so it set no limit for anyone else",
+            "once-each: options.limiter.amount 1 is imported as uses-per-player: 1 with no max-uses, the limit for"
+                + " each player that the setting describes; CrazyVouchers 6.0.2 counted the redeems of only the first"
+                + " player who redeemed it, so it set no limit for anyone else");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsACodeDisabledUnlessItsEnabledOptionIsOn() throws Exception {
+        writeCode("No-Option", """
+            voucher-code:
+              code: 'NOOPTION'
+              commands: [ 'eco give {player} 1' ]
+            """);
+        writeCode("Quoted-False", """
+            voucher-code:
+              code: 'QUOTEDFALSE'
+              commands: [ 'eco give {player} 1' ]
+              options:
+                enabled: 'false'
+            """);
+        writeCode("Quoted-True", """
+            voucher-code:
+              code: 'QUOTEDTRUE'
+              commands: [ 'eco give {player} 1' ]
+              options:
+                enabled: 'true'
+                case-sensitive: 'yes'
+            """);
+        writeCode("Number-On", """
+            voucher-code:
+              code: 'NUMBERON'
+              commands: [ 'eco give {player} 1' ]
+              options:
+                enabled: 1
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedCode("no-option").enabled()).isFalse();
+        assertThat(importedCode("quoted-false").enabled()).isFalse();
+        VoucherCode quotedTrue = importedCode("quoted-true");
+        assertThat(quotedTrue.enabled()).isTrue();
+        assertThat(quotedTrue.caseSensitive()).isTrue();
+        assertThat(importedCode("number-on").enabled()).isTrue();
+        assertThat(importedCode("number-on").caseSensitive()).isFalse();
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsTheTwoFactorBlockAsTwoStepAuthentication() throws Exception {
+        String twoFactor = """
+                two-factor:
+                  toggle: %s
+                  message:
+                    - '{prefix}<gray>Right click once more to confirm.'
+                    - '&7The voucher is used up when you do.'
+            """;
+        String voucher = """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+            """;
+        writeVoucher("Factor-Off", voucher + twoFactor.formatted("false"));
+        writeVoucher("Factor-On", voucher + twoFactor.formatted("true"));
+        writeVoucher("Legacy-Off", voucher + "    two-step-authentication: false\n" + twoFactor.formatted("true"));
+        writeVoucher("Legacy-On", voucher + "    two-step-authentication: 'yes'\n");
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("factor-off").twoStep()).isFalse();
+        assertThat(YamlConfiguration.loadConfiguration(importedFile("vouchers/factor-off")).getKeys(false))
+            .doesNotContain("two-step-authentication", "two-step-authentication-message");
+        Voucher on = importedVoucher("factor-on");
+        assertThat(on.twoStep()).isTrue();
+        assertThat(on.confirmMessage()).as("ProVouchers fills {prefix} in the prompt").isEqualTo(
+            "{prefix}<gray>Right click once more to confirm.<newline><gray>The voucher is used up when you do.");
+        assertThat(importedVoucher("legacy-off").twoStep()).as("the legacy key wins").isFalse();
+        Voucher legacyOn = importedVoucher("legacy-on");
+        assertThat(legacyOn.twoStep()).isTrue();
+        assertThat(legacyOn.confirmMessage()).isNull();
+        assertThat(result.warnings()).noneMatch(w -> w.contains("no equivalent"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void readsASingleStringWhereCrazyVouchersReadsAList() throws Exception {
+        writeVoucher("Single-Strings", """
+            voucher:
+              item: 'paper'
+              lore: '&7One line of lore'
+              commands: 'give {player} diamond 1'
+              random-commands:
+                "1":
+                  weight: 10.0
+                  commands: 'give {player} emerald 1'
+                "2":
+                  weight: 5.0
+                  commands: 'give {player} gold_ingot 1'
+              options:
+                sound:
+                  toggle: true
+                  sounds: 'block.note_block.pling'
+                whitelist-worlds:
+                  toggle: true
+                  worlds: 'world'
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: 'vouchers.use.single'
+            """);
+        writeCode("Single-Code", """
+            voucher-code:
+              code: 'SINGLE'
+              commands: 'eco give {player} 5'
+              options:
+                enabled: true
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: 'group.member'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("single-strings");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.lore()).containsExactly("<gray>One line of lore");
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly("give %player% diamond 1");
+        assertThat(voucher.randomRewards()).extracting(set -> set.rewards().get(0).payload())
+            .containsExactly("give %player% emerald 1", "give %player% gold_ingot 1");
+        assertThat(voucher.effects().sound()).startsWith("block.note_block.pling");
+        assertThat(voucher.conditionMaps()).satisfiesExactly(
+            world -> assertThat(world).containsEntry("type", "world").containsEntry("worlds", List.of("world")),
+            permission -> assertThat(permission).containsEntry("type", "permission")
+                .containsEntry("permission", "vouchers.use.single"));
+        VoucherCode code = importedCode("single-code");
+        assertThat(code.enabled()).isTrue();
+        assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly("eco give %player% 5");
+        assertThat(code.conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("type", "permission").containsEntry("permission", "group.member"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsOnlyThePerFileLayoutByDefaultAndListsTheOtherAsInactive() throws Exception {
+        writeConfig("""
+            settings:
+              prefix: '<gray>[<gold>CrazyVouchers<gray>]: '
+              file-system: MULTIPLE
+              dupe-protection:
+                enabled: false
+            """);
+        writeVoucher("Example", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeCode("Starter-Money", """
+            voucher-code:
+              code: 'startermoney'
+              commands: [ 'eco give {player} 10000' ]
+              options:
+                enabled: true
+            """);
+        Path cv = plugins.resolve("CrazyVouchers");
+        Files.writeString(cv.resolve("vouchers.yml"), """
+            vouchers:
+              money:
+                item: 'paper'
+                commands: [ 'eco give {player} 100' ]
+              RankUp:
+                item: 'paper'
+                commands: [ 'lp user {player} parent set vip' ]
+            """);
+        Files.writeString(cv.resolve("codes.yml"), """
+            voucher-codes:
+              Starter-Money:
+                code: 'startermoney'
+                commands: [ 'eco give {player} 10000' ]
+                options:
+                  enabled: true
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher example", "code starter-money");
+        assertThat(result.skipped()).containsExactly(
+            "voucher money: vouchers.yml is inactive, since settings.file-system in CrazyVouchers/config.yml is"
+                + " MULTIPLE, so CrazyVouchers loads only the vouchers folder",
+            "voucher rankup: vouchers.yml is inactive, since settings.file-system in CrazyVouchers/config.yml is"
+                + " MULTIPLE, so CrazyVouchers loads only the vouchers folder",
+            "code starter-money: codes.yml is inactive, since settings.file-system in CrazyVouchers/config.yml is"
+                + " MULTIPLE, so CrazyVouchers loads only the codes folder");
+    }
+
+    @Test
+    void importsOnlyTheSingleFileLayoutWhenTheConfigSelectsIt() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        writeVoucher("Example", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeCode("Starter-Money", """
+            voucher-code:
+              code: 'startermoney'
+              commands: [ 'eco give {player} 10000' ]
+              options:
+                enabled: true
+            """);
+        Path cv = plugins.resolve("CrazyVouchers");
+        Files.writeString(cv.resolve("vouchers.yml"), """
+            vouchers:
+              Starter Kit:
+                item: 'chest'
+                commands: [ 'kit starter {player}' ]
+              starter_kit:
+                item: 'chest'
+                commands: [ 'kit other {player}' ]
+              broken: 'not a section'
+            """);
+        Files.writeString(cv.resolve("codes.yml"), """
+            codes:
+              Starter-Money:
+                code: 'startermoney'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher starter_kit");
+        assertThat(importedVoucher("starter_kit").rewards().get(0).payload()).isEqualTo("kit starter %player%");
+        assertThat(result.skipped()).containsExactly(
+            "vouchers.yml entry 'broken': not imported, since it is not a section",
+            "voucher starter_kit: vouchers.yml entry 'starter_kit' is not imported, since vouchers.yml entry"
+                + " 'Starter Kit', read first, also becomes this id (names are lowercased, and each character other"
+                + " than a-z, 0-9, _ and - becomes _)",
+            "codes.yml: not imported, since it has no voucher-codes: section",
+            "voucher example: vouchers/Example.yml is inactive, since settings.file-system in"
+                + " CrazyVouchers/config.yml is SINGLE, so CrazyVouchers loads only vouchers.yml",
+            "code starter-money: codes/Starter-Money.yml is inactive, since settings.file-system in"
+                + " CrazyVouchers/config.yml is SINGLE, so CrazyVouchers loads only codes.yml");
+    }
+
+    @Test
+    void importsCodesFromCodesYmlWhenTheConfigSelectsSingle() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Path cv = plugins.resolve("CrazyVouchers");
+        Files.writeString(cv.resolve("codes.yml"), """
+            voucher-codes:
+              Welcome-Gift:
+                code: 'welcomegift'
+                commands:
+                  - 'eco give {player} 2500'
+                options:
+                  enabled: true
+                  limiter:
+                    toggle: false
+              Member-Bonus:
+                code: 'MEMBERBONUS'
+                commands: [ 'eco give {player} 50' ]
+                options:
+                  enabled: true
+                  case-sensitive: 'true'
+                  limiter:
+                    toggle: true
+                    amount: 2
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("code welcome-gift", "code member-bonus");
+        VoucherCode welcome = importedCode("welcome-gift");
+        assertThat(welcome.code()).isEqualTo("welcomegift");
+        assertThat(welcome.enabled()).isTrue();
+        assertThat(welcome.maxUses()).isEqualTo(1);
+        assertThat(welcome.rewards()).extracting(reward -> reward.payload()).containsExactly("eco give %player% 2500");
+        VoucherCode member = importedCode("member-bonus");
+        assertThat(member.caseSensitive()).isTrue();
+        assertThat(member.usesPerPlayer()).isEqualTo(2);
+        assertThat(member.maxUses()).isEqualTo(-1);
+        assertThat(result.skipped()).isEmpty();
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsOnlyFolderFilesWhoseNamesEndInLowercaseYml() throws Exception {
+        writeVoucher("Example", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        Path vouchers = plugins.resolve("CrazyVouchers/vouchers");
+        Files.writeString(vouchers.resolve("Vip.YML"), """
+            voucher:
+              item: 'paper'
+              commands: [ 'kit vip {player}' ]
+            """);
+        Path codes = Files.createDirectories(plugins.resolve("CrazyVouchers/codes"));
+        Files.writeString(codes.resolve("Gift.Yml"), """
+            voucher-code:
+              code: 'GIFT'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher example");
+        assertThat(result.skipped()).containsExactly(
+            "vouchers/Vip.YML: not imported, since CrazyVouchers loads only files whose names end in .yml in"
+                + " lowercase",
+            "codes/Gift.Yml: not imported, since CrazyVouchers loads only files whose names end in .yml in"
+                + " lowercase");
+    }
+
+    @Test
+    void holdsACodeWhitelistThatListsABlankPermission() throws Exception {
+        writeCode("Vip-Code", """
+            voucher-code:
+              code: 'VIPCODE'
+              commands: [ 'eco give {player} 100' ]
+              options:
+                enabled: true
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: [ 'vip.code', '' ]
+            """);
+        writeCode("Blank-Node", """
+            voucher-code:
+              code: 'BLANKNODE'
+              commands: [ 'eco give {player} 100' ]
+              options:
+                enabled: true
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    node: ' '
+                    permissions: [ 'group.member' ]
+            """);
+        writeVoucher("Vip-Voucher", """
+            voucher:
+              item: 'paper'
+              commands: [ 'kit vip {player}' ]
+              options:
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: [ 'vouchers.use.vip', '' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        VoucherCode code = importedCode("vip-code");
+        assertThat(code.enabled()).isFalse();
+        assertThat(code.conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("permission", "vip.code"));
+        assertThat(importedCode("blank-node").enabled()).isFalse();
+        Voucher voucher = importedVoucher("vip-voucher");
+        assertThat(voucher.enabled()).as("a voucher needs any one listed permission").isTrue();
+        assertThat(voucher.conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("permission", "vouchers.use.vip"));
+        String reason = ": options.permission.whitelist-permission lists a blank permission, and CrazyVouchers"
+            + " requires every listed permission on a code, so it refused every player who is not an operator and"
+            + " has no crazyvouchers.bypass, while the import writes no condition for it";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: code vip-code" + reason,
+            "held for review: code blank-node" + reason);
+    }
+
+    @Test
+    void readsTheFireworkAndHideTooltipTogglesAsCrazyVouchersDoes() throws Exception {
+        writeVoucher("Toggles", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              components:
+                hide-tooltip: 1
+              options:
+                firework:
+                  toggle: 'true'
+                  colors: 'Red, Blue'
+            """);
+        writeCode("Firework-Code", """
+            voucher-code:
+              code: 'FIREWORK'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+                firework:
+                  toggle: 'yes'
+                  colors: 'Lime'
+            """);
+        importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("toggles");
+        assertThat(voucher.item().hideTooltip()).isTrue();
+        assertThat(voucher.effects().firework()).isNotNull();
+        assertThat(voucher.effects().firework().colors()).hasSize(2);
+        assertThat(importedCode("firework-code").effects().firework().colors()).hasSize(1);
+    }
+
+    @Test
+    void listsAnUnreadableFileOfTheInactiveLayoutAsInactive() throws Exception {
+        Path cv = Files.createDirectories(plugins.resolve("CrazyVouchers"));
+        Files.writeString(cv.resolve("vouchers.yml"), "vouchers: [ 'unclosed'\n");
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).isEmpty();
+        assertThat(result.skipped()).containsExactly("vouchers.yml is inactive, since settings.file-system in"
+            + " CrazyVouchers/config.yml is MULTIPLE, so CrazyVouchers loads only the vouchers folder");
+    }
+
+    @Test
+    void holdsAWhitelistWhoseOnlyEntryIsBlank() throws Exception {
+        writeVoucher("Blank-Node", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} apple 1' ]
+              options:
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: ' '
+                whitelist-worlds:
+                  toggle: true
+                  worlds: ''
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("blank-node").conditionMaps()).isEmpty();
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher blank-node: options.whitelist-worlds is on, but no world was read from it",
+            "held for review: voucher blank-node: options.permission.whitelist-permission is on, but no permission"
+                + " was read from it");
+    }
+
+    @Test
+    void namesBothFilesWhoseNamesBecomeOneId() throws Exception {
+        writeVoucher("Rank Up", """
+            voucher:
+              item: 'paper'
+              commands: [ 'lp user {player} parent set vip' ]
+            """);
+        writeVoucher("rank_up", """
+            voucher:
+              item: 'paper'
+              commands: [ 'lp user {player} parent set mvp' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher rank_up");
+        assertThat(importedVoucher("rank_up").rewards().get(0).payload()).isEqualTo("lp user %player% parent set vip");
+        assertThat(result.skipped()).containsExactly("voucher rank_up: vouchers/rank_up.yml is not imported, since"
+            + " vouchers/Rank Up.yml, read first, also becomes this id (names are lowercased, and each character"
+            + " other than a-z, 0-9, _ and - becomes _)");
+    }
+
+    @Test
+    void listsFilesThatAreEmptyUnreadableOrHaveNoRootSection() throws Exception {
+        writeVoucher("Empty", "");
+        writeVoucher("Comments", "# nothing but a comment\n");
+        writeVoucher("Wrong-Root", """
+            voucher-code:
+              code: 'WRONG'
+            """);
+        writeVoucher("Broken", """
+            voucher:
+              item: [ 'paper'
+            """);
+        writeCode("Text-Root", "voucher-code: 'just text'\n");
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).isEmpty();
+        assertThat(result.skipped()).hasSize(5).containsSubsequence(
+                "vouchers/Comments.yml: not imported, since it is empty",
+                "vouchers/Empty.yml: not imported, since it is empty",
+                "vouchers/Wrong-Root.yml: not imported, since it has no voucher: section",
+                "codes/Text-Root.yml: not imported, since it has no voucher-code: section")
+            .first().asString().startsWith("vouchers/Broken.yml: not imported, since it could not be read as YAML (");
+    }
+
+    @Test
+    void writesStackableFalseWhileCrazyVouchersDupeProtectionIsOn() throws Exception {
+        writeConfig("""
+            settings:
+              dupe-protection:
+                enabled: true
+            """);
+        writeVoucher("Protected", """
+            voucher:
+              item: 'paper'
+              override-anti-dupe: false
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Unset", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Overridden", """
+            voucher:
+              item: 'paper'
+              override-anti-dupe: true
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("protected").stackable()).isFalse();
+        assertThat(importedVoucher("unset").stackable()).isFalse();
+        assertThat(importedVoucher("overridden").stackable()).isTrue();
+        assertThat(result.warnings()).noneMatch(w -> w.contains("override-anti-dupe"));
+    }
+
+    @Test
+    void warnsAboutACooldownThatCrazyVouchersChecksOnlyWithTheLimiterOn() throws Exception {
+        writeVoucher("Cooldown-Only", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              cooldown:
+                toggle: 'true'
+                interval: '60'
+            """);
+        writeVoucher("Cooldown-Limited", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              cooldown:
+                toggle: true
+                interval: 30
+              options:
+                limiter:
+                  toggle: true
+                  amount: 5
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("cooldown-only").cooldownSeconds()).as("a quoted interval").isEqualTo(60);
+        assertThat(importedVoucher("cooldown-limited").cooldownSeconds()).isEqualTo(30);
+        assertThat(result.warnings()).contains("cooldown-only: CrazyVouchers checks the cooldown only while"
+                + " options.limiter is on, which it is not here, so the cooldown of 60 seconds never applied there,"
+                + " while ProVouchers applies it to every redeem")
+            .noneMatch(w -> w.startsWith("cooldown-limited: CrazyVouchers checks the cooldown"));
+    }
+
+    @Test
+    void namesEachWhitelistedWorldAsItIsLoaded() throws Exception {
+        writeVoucher("Worlds", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                whitelist-worlds:
+                  toggle: true
+                  message: '{prefix}Not in this world.'
+                  worlds: [ 'WORLD', 'spawn_hub', 'world', 'Mining' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("worlds").conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("type", "world").containsEntry("worlds", List.of("world", "Spawn_Hub", "Mining"))
+            .containsEntry("deny", "Not in this world."));
+        assertThat(result.warnings()).filteredOn(w -> w.startsWith("worlds: world ")).containsExactly(
+            "worlds: world 'Mining' in options.whitelist-worlds matches no world loaded on this server, and the world"
+                + " condition admits only a world named exactly 'Mining', while CrazyVouchers ignored case, so check"
+                + " its spelling");
+    }
+
+    @Test
+    void reportsWhitelistPermissionMessagesInsteadOfWritingThemAsDenyText() throws Exception {
+        writeVoucher("Vip", """
+            voucher:
+              item: 'paper'
+              commands: [ 'kit vip {player}' ]
+              options:
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    message: '{prefix}You have {permission}, enjoy.'
+                    permissions: [ 'vouchers.use.vip' ]
+            """);
+        writeVoucher("Vip-Off", """
+            voucher:
+              item: 'paper'
+              commands: [ 'kit vip {player}' ]
+              options:
+                permission:
+                  whitelist-permission:
+                    toggle: false
+                    message: '{prefix}You have {permission}, enjoy.'
+                    permissions: [ 'vouchers.use.vip' ]
+            """);
+        writeCode("Vip-Code", """
+            voucher-code:
+              code: 'VIPCODE'
+              commands: [ 'eco give {player} 100' ]
+              options:
+                enabled: true
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    message: '{prefix}You need {permission}.'
+                    permissions: [ 'group.vip' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("vip").conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("permission", "vouchers.use.vip").doesNotContainKey("deny"));
+        assertThat(importedVoucher("vip-off").conditionMaps()).isEmpty();
+        assertThat(importedCode("vip-code").conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("permission", "group.vip").doesNotContainKey("deny"));
+        assertThat(result.warnings()).contains(
+                "vip: options.permission.whitelist-permission.message is not imported, since CrazyVouchers shows it"
+                    + " to a player who has the permission each time that check passes, while a condition shows its"
+                    + " text only to a player it refuses",
+                "vip-code: options.permission.whitelist-permission.message is not imported, since CrazyVouchers"
+                    + " refuses a code with its own no-permission message and never shows this one")
+            .noneMatch(w -> w.startsWith("vip-off:"));
+    }
+
+    @Test
+    void dropsRequiredPlaceholdersOnACodeAndReportsBlacklistCommands() throws Exception {
+        writeCode("Level-Code", """
+            voucher-code:
+              code: 'LEVELCODE'
+              commands: [ 'eco give {player} 100' ]
+              options:
+                enabled: true
+                required-placeholders-message: '{prefix}Not eligible.'
+                required-placeholders:
+                  one:
+                    placeholder: '%player_level%'
+                    value: '30'
+            """);
+        writeVoucher("Blacklisted", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                permission:
+                  blacklist-permission:
+                    toggle: true
+                    permissions: [ 'group.staff' ]
+                    commands: [ 'say {player} is staff' ]
+            """);
+        writeVoucher("Blacklist-Off", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    node: 'vouchers.use'
+                    commands: [ 'say {player} may redeem' ]
+                  blacklist-permission:
+                    toggle: false
+                    permissions: [ 'group.staff' ]
+                    commands: [ 'say {player} is staff' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        VoucherCode code = importedCode("level-code");
+        assertThat(code.enabled()).isTrue();
+        assertThat(code.conditionMaps()).isEmpty();
+        assertThat(importedVoucher("blacklisted").enabled()).isFalse();
+        assertThat(importedVoucher("blacklist-off").enabled()).as("the whitelist runs commands").isFalse();
+        assertThat(result.warnings())
+            .contains("level-code: options.required-placeholders is not imported, since CrazyVouchers never checks it"
+                    + " on a code",
+                "blacklisted: no equivalent for 'options.permission.blacklist-permission.commands', not imported")
+            .noneMatch(w -> w.startsWith("blacklist-off: no equivalent"))
+            .noneMatch(w -> w.contains("no equivalent for 'options.permission.whitelist-permission.commands'"));
+    }
+
+    @Test
+    void readsListedItemsAndHoldsKeyedOnesWhileTheKeyedLayoutIsOff() throws Exception {
+        writeVoucher("Keyed", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              items:
+                "1":
+                  material: 'diamond'
+            """);
+        writeVoucher("Single-Item", """
+            voucher:
+              item: 'paper'
+              items: 'Item:emerald, Amount:3'
+            """);
+        writeCode("Keyed-Code", """
+            voucher-code:
+              code: 'KEYEDCODE'
+              commands: [ 'eco give {player} 5' ]
+              items:
+                "1":
+                  material: 'diamond'
+              options:
+                enabled: true
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher keyed = importedVoucher("keyed");
+        assertThat(keyed.enabled()).isFalse();
+        assertThat(keyed.definedItems()).isEmpty();
+        assertThat(importedCode("keyed-code").enabled()).isFalse();
+        Voucher single = importedVoucher("single-item");
+        assertThat(single.enabled()).isTrue();
+        assertThat(single.definedItems().get("imported_1").item().material()).isEqualTo("EMERALD");
+        assertThat(single.rewards()).extracting(reward -> reward.payload()).containsExactly("@imported_1 3");
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher keyed: items is a keyed map while root.use-different-items-layout is off in"
+                + " CrazyVouchers/config.yml, so CrazyVouchers fails to load this voucher and no player could redeem"
+                + " it there",
+            "held for review: code keyed-code: items is a keyed map while root.use-different-items-layout is off in"
+                + " CrazyVouchers/config.yml, so CrazyVouchers fails to load this code and no player could redeem it"
+                + " there");
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("keyed: items"));
+    }
+
+    @Test
+    void readsOnlyListedItemsWhileTheKeyedLayoutIsOn() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Keyed", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              items:
+                "1":
+                  material: 'diamond'
+            """);
+        writeVoucher("Single-Item", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              items: 'Item:emerald, Amount:3'
+            """);
+        writeVoucher("Listed", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:gold_ingot, Amount:2'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("keyed").definedItems()).isEmpty();
+        assertThat(importedVoucher("single-item").definedItems()).as("CrazyVouchers reads it as a keyed map").isEmpty();
+        assertThat(importedVoucher("listed").definedItems().get("imported_1").item().material())
+            .isEqualTo("GOLD_INGOT");
+        assertThat(result.warnings())
+            .contains("keyed: items is a keyed map, which this import does not convert; not imported")
+            .noneMatch(w -> w.startsWith("single-item: items"));
+    }
+
+    @Test
+    void usesTheDefaultsWhenTheConfigCannotBeRead() throws Exception {
+        writeConfig("settings: [ 'unclosed'\n");
+        writeVoucher("Example", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher example");
+        assertThat(result.warnings().getFirst()).startsWith("CrazyVouchers/config.yml could not be read as YAML (")
+            .endsWith("), so the import used its defaults: settings.file-system MULTIPLE, and"
+                + " settings.dupe-protection.enabled and root.use-different-items-layout off");
+    }
+
+    @Test
+    void readsAnUnknownFileSystemAsMultiple() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: BOTH
+            """);
+        writeVoucher("Example", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher example");
+        assertThat(result.warnings().getFirst()).isEqualTo("CrazyVouchers/config.yml sets settings.file-system to"
+            + " 'BOTH', which is neither SINGLE nor MULTIPLE, so the import read the vouchers and codes folders, as for"
+            + " MULTIPLE");
+    }
+
+    @Test
+    void endsTheReportWithTheThreeFixedLinesOnce() throws Exception {
+        writeVoucher("Kit", """
+            voucher:
+              item: 'paper'
+              commands: [ 'kit starter {player}' ]
+              cooldown:
+                toggle: true
+                interval: 60
+            """);
+        writeCode("Kit-Code", """
+            voucher-code:
+              code: 'KITCODE'
+              commands: [ 'kit starter {player}' ]
+              options:
+                enabled: true
+                case-sensitive: true
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        List<String> warnings = result.warnings();
+        assertThat(warnings.getFirst()).startsWith("kit: ");
+        assertThat(warnings.subList(warnings.size() - 3, warnings.size())).containsExactly(
+            "CrazyVouchers use counts, offline deliveries and the voucher items it gave out are not carried over, so"
+                + " a code already used up in CrazyVouchers can be redeemed again until you disable it or lower its"
+                + " max-uses",
+            "crazyvouchers.redeem, which /crazyvouchers redeem needs, is for operators only by default, while"
+                + " provouchers.redeem, which /voucher redeem needs, is given to every player by default",
+            "CrazyVouchers let operators skip the permission and world checks of vouchers and codes, and let players"
+                + " with crazyvouchers.bypass skip those of codes, while ProVouchers checks conditions for every"
+                + " player, so test the imported vouchers and codes as a player who is not an operator");
+        assertThat(warnings).filteredOn(CrazyVouchersMigrator.CLOSING_LINES::contains).hasSize(3);
+        assertThat(importedCode("kit-code").caseSensitive()).isTrue();
+    }
+
+    private void writeConfig(String content) throws Exception {
+        Path cv = Files.createDirectories(plugins.resolve("CrazyVouchers"));
+        Files.writeString(cv.resolve("config.yml"), content);
     }
 
     private void writeVoucher(String name, String content) throws Exception {
