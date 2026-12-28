@@ -367,16 +367,15 @@ class ConfigManagerTest {
               - type: Permission
                 permission: "vouchers.code.{arg}"
             """);
-        Files.writeString(codes.resolve("deny.yml"), """
+        Files.writeString(codes.resolve("curly.yml"), """
             rewards:
-              - "command: eco give %player% 25"
+              - "command: eco give {player} 25"
             conditions:
               - type: permission
-                permission: "vouchers.code.spring"
-                deny: "<red>Not for you, {player}."
+                permission: "vouchers.code.{player}"
             """);
 
-        assertThat(manager.reload()).containsExactly("deny.yml: uses deprecated curly-brace placeholders ({player},"
+        assertThat(manager.reload()).containsExactly("curly.yml: uses deprecated curly-brace placeholders ({player},"
             + " {arg}, {random:..}); switch to %player%, %arg%, and %random:..% (the curly-brace form still works for"
             + " now)");
         assertThat(registry.getVoucher("gate")).isPresent();

@@ -27,14 +27,19 @@ All notable changes to ProVouchers are documented here. This project follows
   - an `items` map while `root.use-different-items-layout` is off in
     `plugins/CrazyVouchers/config.yml`, since CrazyVouchers then fails to load the voucher or
     code;
-  - `has-argument: true`, or `{arg}` in any converted line of a voucher;
+  - `has-argument: true`, or `{arg}` or `%arg%` in any converted line of a voucher;
   - on a code, no `code` value, or a blank one;
   - `chance-commands`, which are converted but which CrazyVouchers 6.0.2 never runs;
   - a `random-commands` entry with no commands that is not written, while another entry of
     the same kind, weighted or without a weight, has commands, so the line names its key and
-    weight;
+    weight. A weighted entry is not held for this when two or more entries without a weight
+    have commands, since it is then paired with each of them, or when the weights add up to
+    infinity, since CrazyVouchers then draws only the last weighted entry;
   - a `random-commands` entry with a weight of `.nan`, or, on a code, of 0 or below other
     than -1, which CrazyVouchers never draws, so the entry is not written;
+  - a `random-commands` key with a dot, such as `tier.gold`, which CrazyVouchers reads as
+    one entry, while the import reads it as a section inside entry `tier`, so that entry
+    is not written;
   - `random-commands` with two or more entries without a weight that, with the weighted
     entries, make more than 100 pairs, which would take more than 100 `random-rewards` sets,
     so it is not written;
@@ -42,7 +47,18 @@ All notable changes to ProVouchers are documented here. This project follows
     earlier command of the redeem draws, such as `{random}:1-100` after `{random}:1-10`,
     since CrazyVouchers can write the shorter one's number over the start of the longer one;
   - a command that holds `{random:min-max}` or `%random:min-max%`, which CrazyVouchers leaves
-    as written, while ProVouchers draws a number for it;
+    as written, while ProVouchers draws a number for it. On a code this includes one that
+    `{arg}` forms once it is written as the code, such as `{random:1-{arg}}`;
+  - a command that holds `%player%`, or on a code `%arg%`, which CrazyVouchers leaves as
+    written, while ProVouchers fills `%player%` with the player's name and `%arg%` with
+    nothing;
+  - a command that holds a PlaceholderAPI placeholder with parameters, such as
+    `%player_name%`, which CrazyVouchers fills through PlaceholderAPI when that is
+    installed, while ProVouchers runs a command without PlaceholderAPI;
+  - a command that holds `{world}`, `{x}`, `{y}`, `{z}` or `{prefix}`, which CrazyVouchers
+    fills in every command it runs, or, on a voucher whose `whitelist-permission` is on and
+    `blacklist-permission` off, `{permission}`, which CrazyVouchers fills with the permission
+    that let the player through. ProVouchers leaves them as written;
   - a `limiter` that is on with the older `limit` key and no `amount`, or with an `amount` of
     0 or below, or none. CrazyVouchers refused a code with a negative `amount` to every
     player, operators included, let a voucher with one be redeemed once on the whole server,
@@ -138,7 +154,8 @@ All notable changes to ProVouchers are documented here. This project follows
   a line naming it. After a token whose min equals its max, such as `{random}:2-2`,
   CrazyVouchers fills a later token of that command only with the number an earlier command
   of the same redeem drew for it, and the import writes the same. `/voucher reload` also
-  names each file that still holds `{random}:`, which ProVouchers never fills.
+  names each file that still holds `{random}:`, which ProVouchers never fills, outside the
+  `permission` of a `permission` condition, which the condition checks as written.
 - `random-commands` with entries both with and without a `weight` keep the odds of
   CrazyVouchers, which runs one entry without a weight and one weighted entry on every
   redeem. With two or more entries without a weight, each `random-rewards` set pairs one of
@@ -152,9 +169,9 @@ All notable changes to ProVouchers are documented here. This project follows
   on a code a weight of -1 does, as in CrazyVouchers. A quoted weight, such as
   `weight: '50'`, imports as that number, and a weight that is text but not a number, such as
   `weight: heavy`, marks an entry without a weight. When the weights add up to infinity, as
-  with `weight: .inf`, CrazyVouchers runs the last weighted entry on every redeem, so it is
-  the only weighted entry imported, with weight 1, and the import prints a line naming it.
-  Each used to be written as a weight ProVouchers refuses, so the file did not load.
+  with `weight: .inf`, CrazyVouchers runs the last weighted entry on every redeem, so the
+  import writes no other weighted entry, gives that one weight 1, and prints a line naming
+  it. Each used to be written as a weight ProVouchers refuses, so the file did not load.
 - A `random-commands` command that starts with a number, such as `70 eco give {player} 100`,
   imports as written, since CrazyVouchers 6.0.2 runs the number as part of the command, and
   the import prints a line naming it. The number used to be dropped when the entry had a
@@ -177,7 +194,10 @@ All notable changes to ProVouchers are documented here. This project follows
 - The import prints a line for each written line that holds `{world}`, `{x}`, `{y}`, `{z}`,
   `{prefix}` or `{permission}`, which ProVouchers does not fill, so they stay as written.
   `{prefix}` in a `two-step-authentication-message` is not named, since ProVouchers fills it
-  there.
+  there, and neither is a token a command is held for.
+- The import prints a line for an `options.message` that holds `{random:min-max}`,
+  `%random:min-max%` or `%player%`, or on a code `%arg%`, which CrazyVouchers shows as
+  written, while ProVouchers fills them.
 - `/voucher reload` no longer tells you to switch `{player}` or `{arg}` to `%player%` or
   `%arg%` in the `permission` of a `permission` condition. The condition checks the node
   exactly as written, with no placeholder filled, so following the advice changed the node

@@ -811,14 +811,25 @@ class CrazyVouchersMigratorTest {
               commands:
                 - 'give {player} paper 1'
             """);
+        writeVoucher("Rank-Percent", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'lp user {player} parent set %arg%'
+            """);
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
         assertThat(importedVoucher("rank-command").enabled()).isFalse();
         assertThat(importedVoucher("rank-lore").enabled()).isFalse();
+        assertThat(importedVoucher("rank-percent").enabled()).isFalse();
+        assertThat(importedVoucher("rank-percent").rewards()).extracting(reward -> reward.payload())
+            .containsExactly("lp user %player% parent set %arg%");
+        String elsewhere = ": a converted line other than the name and lore uses {arg} or %arg%, which CrazyVouchers"
+            + " leaves as written on a voucher without has-argument, while ProVouchers writes {arg} as %arg%, which a"
+            + " reward fills with nothing";
         assertThat(heldLines(result)).containsExactlyInAnyOrder(
-            "held for review: voucher rank-command: a converted line other than the name and lore uses {arg},"
-                + " which CrazyVouchers leaves as written on a voucher without has-argument, while ProVouchers"
-                + " writes %arg%, which a reward fills with nothing",
+            "held for review: voucher rank-command" + elsewhere,
+            "held for review: voucher rank-percent" + elsewhere,
             "held for review: voucher rank-lore: the name or lore uses {arg}, which CrazyVouchers fills with the"
                 + " argument of /crazyvouchers give, or with nothing when none is given, while /voucher give takes"
                 + " no argument, so %arg% there is always empty");
@@ -2700,6 +2711,78 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
+    void holdsNoEmptyWeightedEntryWhenTheWeightsAddUpToInfinity() throws Exception {
+        writeVoucher("Endless-Gap", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "a":
+                  weight: .inf
+                  commands: []
+                "b":
+                  weight: 5
+                  commands: [ 'give {player} stone 1' ]
+            """);
+        writeVoucher("Endless-Empty-Last", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "a":
+                  weight: .inf
+                  commands: [ 'give {player} diamond 64' ]
+                "b":
+                  weight: 5
+                  commands: []
+                "c":
+                  commands: [ 'give {player} bread 1' ]
+            """);
+        writeVoucher("Endless-Empty-Paired", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "c":
+                  commands: [ 'give {player} bread 1' ]
+                "d":
+                  commands: [ 'give {player} apple 1' ]
+                "a":
+                  weight: .inf
+                  commands: [ 'give {player} diamond 64' ]
+                "b":
+                  weight: 5
+                  commands: []
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher gap = importedVoucher("endless-gap");
+        assertThat(gap.enabled()).isTrue();
+        assertThat(gap.randomRewards()).singleElement().satisfies(set -> {
+            assertThat(set.weight()).isEqualTo(1.0);
+            assertThat(set.rewards()).extracting(reward -> reward.payload()).containsExactly("give %player% stone 1");
+        });
+        Voucher emptyLast = importedVoucher("endless-empty-last");
+        assertThat(emptyLast.enabled()).isTrue();
+        assertThat(emptyLast.rewards()).extracting(reward -> reward.payload()).containsExactly("give %player% bread 1");
+        assertThat(emptyLast.randomRewards()).isEmpty();
+        Voucher emptyPaired = importedVoucher("endless-empty-paired");
+        assertThat(emptyPaired.enabled()).isTrue();
+        assertThat(emptyPaired.rewards()).isEmpty();
+        assertThat(emptyPaired.randomRewards()).extracting(set -> set.weight()).containsExactly(1.0, 1.0);
+        assertThat(emptyPaired.randomRewards())
+            .extracting(set -> set.rewards().stream().map(reward -> reward.payload()).toList())
+            .containsExactly(List.of("give %player% bread 1"), List.of("give %player% apple 1"));
+        assertThat(heldLines(result)).isEmpty();
+        String draws = ": the random-commands weights add up to infinity, with which CrazyVouchers draws the last"
+            + " weighted entry, '";
+        String noCommands = "', on every redeem and never another weighted entry, and that entry has no commands, so"
+            + " no command of a weighted entry is imported";
+        assertThat(result.warnings()).contains(
+            "endless-gap" + draws + "b', on every redeem and never another weighted entry, so only that entry is"
+                + " imported as a weighted entry, with weight 1",
+            "endless-empty-last" + draws + "b" + noCommands,
+            "endless-empty-paired" + draws + "b" + noCommands);
+    }
+
+    @Test
     void givesACarriedTokenTheNumberOfItsLatestDrawOnTheRedeemPath() throws Exception {
         writeVoucher("Redrawn", """
             voucher:
@@ -2762,6 +2845,205 @@ class CrazyVouchersMigratorTest {
                 + leaves + "it",
             "held for review: voucher curly: the command 'say {player} {random:1-3} {random:1-3} %random:2-4:x%'"
                 + " holds {random:1-3} and %random:2-4:x%" + leaves + "each");
+    }
+
+    @Test
+    void holdsACommandWithAPercentPlayerOrOnACodeAPercentArgThatCrazyVouchersLeavesAsWritten() throws Exception {
+        writeVoucher("Percent-Player", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'eco give %player% 100'
+                - 'say {player} redeemed it'
+              random-commands:
+                "1":
+                  weight: 10
+                  commands: [ 'give %player% diamond 1' ]
+              options:
+                message: '&7Enjoy, %player%.'
+            """);
+        writeCode("Percent-Arg", """
+            voucher-code:
+              code: 'SPRING'
+              options:
+                enabled: true
+              commands:
+                - 'eco give {player} 5 %arg%'
+                - 'say {arg} for %player%'
+                - 'give {player} bread {arg}'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("percent-player");
+        assertThat(voucher.enabled()).isFalse();
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "eco give %player% 100", "say %player% redeemed it", "<gray>Enjoy, %player%.");
+        assertThat(voucher.randomRewards()).singleElement().satisfies(set -> assertThat(set.rewards())
+            .extracting(reward -> reward.payload()).containsExactly("give %player% diamond 1"));
+        VoucherCode code = importedCode("percent-arg");
+        assertThat(code.enabled()).isFalse();
+        assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "eco give %player% 5 %arg%", "say SPRING for %player%", "give %player% bread SPRING");
+        String player = " holds %player%, which CrazyVouchers leaves as written, while ProVouchers fills it with the"
+            + " player's name";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher percent-player: the command 'eco give %player% 100'" + player,
+            "held for review: voucher percent-player: the command 'give %player% diamond 1'" + player,
+            "held for review: code percent-arg: the command 'eco give {player} 5 %arg%' holds %arg%, which"
+                + " CrazyVouchers leaves as written, while ProVouchers fills it with nothing, since an imported code"
+                + " takes no argument",
+            "held for review: code percent-arg: the command 'say {arg} for %player%'" + player);
+    }
+
+    @Test
+    void holdsACommandWithAPlaceholderApiPlaceholderThatProVouchersDoesNotFillInACommand() throws Exception {
+        writeVoucher("Papi", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'eco give %player_name% 100'
+                - 'say {player} has %vault_eco_balance% and %server_online%'
+                - 'say 50% off for {player}'
+                - 'give {player} diamond %random:1-3:my_roll%'
+              options:
+                message: '&7Balance: %vault_eco_balance%'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("papi");
+        assertThat(voucher.enabled()).isFalse();
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "eco give %player_name% 100", "say %player% has %vault_eco_balance% and %server_online%",
+            "say 50% off for %player%", "give %player% diamond %random:1-3:my_roll%",
+            "<gray>Balance: %vault_eco_balance%");
+        String papi = ", which CrazyVouchers fills through PlaceholderAPI when that is installed, while ProVouchers"
+            + " runs a command without PlaceholderAPI, so ";
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher papi: the command 'eco give %player_name% 100' holds %player_name%" + papi
+                + "it stays as written",
+            "held for review: voucher papi: the command 'say {player} has %vault_eco_balance% and %server_online%'"
+                + " holds %vault_eco_balance% and %server_online%" + papi + "they stay as written",
+            "held for review: voucher papi: the command 'give {player} diamond %random:1-3:my_roll%' holds"
+                + " %random:1-3:my_roll%, which CrazyVouchers leaves as written, while ProVouchers draws a number"
+                + " for it");
+        assertThat(result.warnings()).noneMatch(w -> w.contains(" the message '"));
+    }
+
+    @Test
+    void holdsACodeCommandWhoseArgFormsARandomAmountOnceItIsWrittenAsTheCode() throws Exception {
+        writeCode("Hundred", """
+            voucher-code:
+              code: '100'
+              options:
+                enabled: true
+              commands:
+                - 'eco give {player} {random:1-{arg}}'
+                - 'eco give {player} %random:1-{arg}%'
+                - 'say {player} redeemed {arg}'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        VoucherCode code = importedCode("hundred");
+        assertThat(code.enabled()).isFalse();
+        assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "eco give %player% {random:1-100}", "eco give %player% %random:1-100%", "say %player% redeemed 100");
+        String once = " once {arg} is written as the code, which CrazyVouchers leaves as written, while ProVouchers"
+            + " draws a number for it";
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: code hundred: the command 'eco give {player} {random:1-{arg}}' holds {random:1-100}"
+                + once,
+            "held for review: code hundred: the command 'eco give {player} %random:1-{arg}%' holds %random:1-100%"
+                + once);
+    }
+
+    @Test
+    void warnsAboutAMessageThatCrazyVouchersShowsAsWrittenWhileProVouchersFillsIt() throws Exception {
+        writeVoucher("Shown", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                message: '&aYou won {random:1-10} coins, %player%, and %random:2-4%'
+            """);
+        writeCode("Shown-Code", """
+            voucher-code:
+              code: '25'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                enabled: true
+                message: 'You got %random:1-{arg}% for %arg%.'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("shown").enabled()).isTrue();
+        assertThat(importedVoucher("shown").rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "give %player% diamond 1", "<green>You won %random:1-10% coins, %player%, and %random:2-4%");
+        assertThat(importedCode("shown-code").enabled()).isTrue();
+        assertThat(importedCode("shown-code").rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "give %player% diamond 1", "You got %random:1-25% for %arg%.");
+        assertThat(heldLines(result)).isEmpty();
+        String voucherMessage = "shown: the message '&aYou won {random:1-10} coins, %player%, and %random:2-4%'";
+        String codeMessage = "shown-code: the message 'You got %random:1-{arg}% for %arg%.'";
+        assertThat(result.warnings()).filteredOn(w -> w.contains(" the message '")).containsExactly(
+            voucherMessage + " holds {random:1-10} and %random:2-4%, which CrazyVouchers shows as written, while"
+                + " ProVouchers draws a number for each",
+            voucherMessage + " holds %player%, which CrazyVouchers shows as written, while ProVouchers fills it with"
+                + " the player's name",
+            codeMessage + " holds %random:1-25% once {arg} is written as the code, which CrazyVouchers shows as"
+                + " written, while ProVouchers draws a number for it",
+            codeMessage + " holds %arg%, which CrazyVouchers shows as written, while ProVouchers fills it with"
+                + " nothing, since an imported code takes no argument");
+    }
+
+    @Test
+    void holdsARandomCommandsEntryReadFromAKeyWithADot() throws Exception {
+        writeVoucher("Dotted", """
+            voucher:
+              item: 'paper'
+              commands: [ 'say hi' ]
+              random-commands:
+                "1":
+                  weight: 50
+                  commands: [ 'eco give {player} 100' ]
+                tier.gold:
+                  weight: 50
+                  commands: [ 'eco give {player} 1000' ]
+            """);
+        writeVoucher("Dotted-Number", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "1":
+                  weight: 10
+                  commands: [ 'eco give {player} 10' ]
+                1.5:
+                  weight: 10
+                  commands: [ 'eco give {player} 15' ]
+                "2":
+                  weight: 10
+                  commands: [ 'eco give {player} 20' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher dotted = importedVoucher("dotted");
+        assertThat(dotted.enabled()).isFalse();
+        assertThat(dotted.rewards()).extracting(reward -> reward.payload()).containsExactly("say hi");
+        assertThat(dotted.randomRewards()).singleElement().satisfies(set -> {
+            assertThat(set.weight()).isEqualTo(50.0);
+            assertThat(set.rewards()).extracting(reward -> reward.payload())
+                .containsExactly("eco give %player% 100");
+        });
+        Voucher number = importedVoucher("dotted-number");
+        assertThat(number.enabled()).isFalse();
+        assertThat(number.randomRewards()).singleElement().satisfies(set -> assertThat(set.rewards())
+            .extracting(reward -> reward.payload()).containsExactly("eco give %player% 20"));
+        String dot = ", which is how the import reads a key with a dot, such as ";
+        String oneEntry = ", while CrazyVouchers reads such a key as one entry, so entry ";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher dotted: random-commands entry 'tier' holds the section 'gold'" + dot
+                + "'tier.gold'" + oneEntry + "'tier' is not written",
+            "held for review: voucher dotted-number: random-commands entry '1' holds the section '5'" + dot
+                + "'1.5'" + oneEntry + "'1' is not written");
     }
 
     @Test
@@ -2831,7 +3113,7 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
-    void warnsAboutEachWrittenLineWithATokenProVouchersDoesNotFill() throws Exception {
+    void holdsEachCommandAndWarnsAboutEachOtherLineWithATokenProVouchersDoesNotFill() throws Exception {
         writeVoucher("Tokens", """
             voucher:
               item: 'paper'
@@ -2841,6 +3123,7 @@ class CrazyVouchersMigratorTest {
                 - 'say {player} is in {world}'
                 - 'tp {player} {x} {y} {z}'
                 - 'msg {player} {prefix}Enjoy.'
+                - 'say {player} used {permission}'
                 - 'give {player} diamond 1'
               options:
                 message: '{prefix}You used {permission} in {world}.'
@@ -2848,18 +3131,76 @@ class CrazyVouchersMigratorTest {
                   toggle: true
                   message: '{prefix}Click again in {world}.'
             """);
+        writeVoucher("Gated-Tokens", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'say {player} passed with {permission}'
+              options:
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: [ 'vouchers.vip' ]
+            """);
+        writeVoucher("Both-Lists", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'say {player} used {permission}'
+              options:
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: [ 'vouchers.vip' ]
+                  blacklist-permission:
+                    toggle: true
+                    permissions: [ 'vouchers.banned' ]
+            """);
+        writeCode("Code-Tokens", """
+            voucher-code:
+              code: 'TOKENS'
+              commands:
+                - 'say {player} used {permission}'
+                - 'tp {player} {x} {y} {z}'
+              options:
+                enabled: true
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    permissions: [ 'vouchers.code' ]
+            """);
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
         String fill = ", which ProVouchers does not fill, so ";
-        assertThat(result.warnings()).filteredOn(w -> w.startsWith("tokens: '")).containsExactly(
+        assertThat(result.warnings()).filteredOn(w -> w.contains(fill)).containsExactly(
+            "both-lists: 'command: say %player% used {permission}' holds {permission}" + fill
+                + "it stays as written",
             "tokens: '<gray>Found in {world}' holds {world}" + fill + "it stays as written",
             "tokens: '{prefix}Click again in {world}.' holds {world}" + fill + "it stays as written",
-            "tokens: 'command: say %player% is in {world}' holds {world}" + fill + "it stays as written",
-            "tokens: 'command: tp %player% {x} {y} {z}' holds {x}, {y} and {z}" + fill + "they stay as written",
-            "tokens: 'command: msg %player% {prefix}Enjoy.' holds {prefix}" + fill + "it stays as written",
+            "tokens: 'command: say %player% used {permission}' holds {permission}" + fill + "it stays as written",
             "tokens: 'message: You used {permission} in {world}.' holds {world} and {permission}" + fill
-                + "they stay as written");
-        assertThat(importedVoucher("tokens").enabled()).isTrue();
+                + "they stay as written",
+            "code-tokens: 'command: say %player% used {permission}' holds {permission}" + fill
+                + "it stays as written");
+        String runs = ", which CrazyVouchers fills when it runs the command, while ProVouchers does not fill ";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher tokens: the command 'say {player} is in {world}' holds {world}" + runs + "it",
+            "held for review: voucher tokens: the command 'tp {player} {x} {y} {z}' holds {x}, {y} and {z}" + runs
+                + "them",
+            "held for review: voucher tokens: the command 'msg {player} {prefix}Enjoy.' holds {prefix}" + runs + "it",
+            "held for review: voucher gated-tokens: the command 'say {player} passed with {permission}' holds"
+                + " {permission}, which CrazyVouchers fills with the permission that let a player who is not an"
+                + " operator through options.permission.whitelist-permission, while ProVouchers does not fill it",
+            "held for review: code code-tokens: the command 'tp {player} {x} {y} {z}' holds {x}, {y} and {z}" + runs
+                + "them",
+            "held for review: voucher both-lists: options.permission.whitelist-permission and blacklist-permission"
+                + " are both on, so CrazyVouchers checks the blacklist permissions as the whitelist and refuses every"
+                + " player who is not an operator");
+        assertThat(importedVoucher("tokens").enabled()).isFalse();
+        assertThat(importedVoucher("gated-tokens").enabled()).isFalse();
+        assertThat(importedCode("code-tokens").enabled()).isFalse();
+        assertThat(importedVoucher("gated-tokens").rewards()).extracting(reward -> reward.payload())
+            .containsExactly("say %player% passed with {permission}");
     }
 
     @Test
