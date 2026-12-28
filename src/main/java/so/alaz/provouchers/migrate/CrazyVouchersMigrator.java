@@ -11,10 +11,13 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.SequencedMap;
 
 /**
  * Imports CrazyVouchers configs into ProVouchers files. Vouchers come from the per-file
@@ -23,8 +26,14 @@ import java.util.Map;
  * ({@code voucher-code:}) and the legacy {@code codes.yml} ({@code voucher-codes:}).
  * Existing ProVouchers ids are never overwritten. Text converts from legacy color codes
  * and curly tokens, and every key with no ProVouchers equivalent is reported as a warning.
+ * A definition whose access, limits or rewards ProVouchers cannot reproduce exactly is held
+ * for review: the first key of its file is {@code enabled: false}, and the report has one warning
+ * starting with {@code held for review:} for each reason.
  */
 public final class CrazyVouchersMigrator implements Migrator {
+
+    /** The start of every report line that names why a definition was held for review. */
+    static final String HELD = "held for review: ";
 
     private final File sourceDir;
     private final File vouchersDir;
@@ -116,13 +125,55 @@ public final class CrazyVouchersMigrator implements Migrator {
             skipped.add("voucher " + id + ": a ProVouchers voucher with this id already exists");
             return;
         }
-        write(target, convertVoucher(voucher, warnings, id), id, imported, skipped, "voucher");
+        List<String> holds = new ArrayList<>();
+        SequencedMap<String, Object> data = convertVoucher(voucher, warnings, holds, id);
+        hold(data, holds, warnings, "voucher " + id);
+        write(target, data, id, imported, skipped, "voucher");
     }
 
-    private Map<String, Object> convertVoucher(ConfigurationSection v, List<String> warnings, String id) {
-        Map<String, Object> out = new LinkedHashMap<>();
+    /**
+     * Holds a converted definition for review when {@code reasons} is not empty: {@code enabled: false} becomes the
+     * first key of {@code data}, and {@code warnings} gets one line for each reason, starting with {@link #HELD} and
+     * {@code label}. A converter writes {@code enabled: false} only for a definition that is disabled in
+     * CrazyVouchers, so when {@code data} already has it, one more such line says the definition stays disabled.
+     */
+    private static void hold(SequencedMap<String, Object> data, List<String> reasons, List<String> warnings,
+                             String label) {
+        if (reasons.isEmpty()) {
+            return;
+        }
+        boolean disabledInSource = Boolean.FALSE.equals(data.get("enabled"));
+        data.putFirst("enabled", false);
+        for (String reason : reasons) {
+            warnings.add(HELD + label + ": " + reason);
+        }
+        if (disabledInSource) {
+            warnings.add(HELD + label + ": it is disabled in CrazyVouchers too, so keep enabled: false after the"
+                + " review");
+        }
+    }
+
+    /**
+     * Whether the value at {@code path} is on as CrazyVouchers reads a toggle through Configurate: a boolean as it is,
+     * a number other than the integer 0, or the text true, t, yes, y or 1 in any case. Anything else is off.
+     */
+    private static boolean isOn(ConfigurationSection section, String path) {
+        return switch (section.get(path)) {
+            case Boolean on -> on;
+            case Number number -> !number.equals(0);
+            case String text -> switch (text.toLowerCase(Locale.ROOT)) {
+                case "true", "t", "yes", "y", "1" -> true;
+                default -> false;
+            };
+            case null, default -> false;
+        };
+    }
+
+    private SequencedMap<String, Object> convertVoucher(ConfigurationSection v, List<String> warnings,
+                                                        List<String> holds, String id) {
+        SequencedMap<String, Object> out = new LinkedHashMap<>();
         convertAppearance(v, out, warnings, id);
-        if (v.getBoolean("has-argument", false)) {
+        if (isOn(v, "has-argument")) {
             out.put("has-argument", true);
         }
         if (v.getBoolean("options.two-step-authentication", false)) {
@@ -131,7 +182,7 @@ public final class CrazyVouchersMigrator implements Migrator {
 
         List<String> rewards = convertRewards(v, warnings, id);
         Map<String, Object> definedItems = convertDefinedItems(v, warnings, id, rewards);
-        List<Map<String, Object>> random = convertRandomRewards(v, rewards, warnings, id);
+        List<Map<String, Object>> random = convertRandomRewards(v, rewards, warnings, holds, id, false);
         if (!definedItems.isEmpty()) {
             out.put("items", definedItems);
         }
@@ -146,14 +197,69 @@ public final class CrazyVouchersMigrator implements Migrator {
             out.put("cooldown", v.getInt("cooldown.interval", 5));
         }
         convertEffects(v, out, warnings, id);
-        applyLimiter(v, out, warnings, id);
-        List<Map<String, Object>> conditions = buildConditions(v, warnings, id);
+        applyLimiter(v, out, holds, warnings, id);
+        List<Map<String, Object>> conditions = buildConditions(v, holds, false);
         if (!conditions.isEmpty()) {
             out.put("conditions", conditions);
         }
 
         reportUnmapped(v, warnings, id, VOUCHER_HANDLED);
+        if (out.containsKey("has-argument")) {
+            holds.add("has-argument is true, and a voucher given with /voucher give has no argument, so %arg%"
+                + " is empty when it is redeemed");
+        } else {
+            holdArgumentLines(out, holds);
+        }
+        holdWithoutRewards(out, holds);
         return out;
+    }
+
+    /**
+     * Adds a reason to {@code holds} when the converted name or lore uses {@code {arg}}, which CrazyVouchers fills when
+     * it builds the item, and another when any other converted line does, which CrazyVouchers fills at redeem only on
+     * a voucher with has-argument.
+     */
+    private static void holdArgumentLines(Map<String, Object> out, List<String> holds) {
+        boolean inNameOrLore = false;
+        boolean elsewhere = false;
+        for (Map.Entry<String, Object> entry : out.entrySet()) {
+            if (mentionsArgument(entry.getValue())) {
+                if (entry.getKey().equals("display-name") || entry.getKey().equals("lore")) {
+                    inNameOrLore = true;
+                } else {
+                    elsewhere = true;
+                }
+            }
+        }
+        if (inNameOrLore) {
+            holds.add("the name or lore uses {arg}, which CrazyVouchers fills with the argument of /crazyvouchers"
+                + " give, or with nothing when none is given, while /voucher give takes no argument, so %arg% there"
+                + " is always empty");
+        }
+        if (elsewhere) {
+            holds.add("a converted line other than the name and lore uses {arg}, which CrazyVouchers leaves as"
+                + " written on a voucher without has-argument, while ProVouchers writes %arg%, which a reward fills"
+                + " with nothing");
+        }
+    }
+
+    /**
+     * Whether any text in {@code value}, a converted value or a collection or map of them, holds {@code %arg%}, which
+     * is what {@link LegacyText} turns {@code {arg}} into.
+     */
+    private static boolean mentionsArgument(@Nullable Object value) {
+        return switch (value) {
+            case String text -> text.contains("%arg%");
+            case Collection<?> values -> values.stream().anyMatch(CrazyVouchersMigrator::mentionsArgument);
+            case Map<?, ?> map -> mentionsArgument(map.values());
+            case null, default -> false;
+        };
+    }
+
+    private static void holdWithoutRewards(Map<String, Object> out, List<String> holds) {
+        if (!out.containsKey("rewards") && !out.containsKey("random-rewards")) {
+            holds.add("no reward was converted, so a redeem would give nothing");
+        }
     }
 
     /** Name, lore, and every item-appearance key, including the alternate {@code settings.} block. */
@@ -249,14 +355,21 @@ public final class CrazyVouchersMigrator implements Migrator {
             skipped.add("code " + id + ": a ProVouchers code with this id or input already exists");
             return;
         }
-        write(target, convertCode(code, warnings, id), id, imported, skipped, "code");
+        List<String> holds = new ArrayList<>();
+        SequencedMap<String, Object> data = convertCode(code, warnings, holds, id);
+        hold(data, holds, warnings, "code " + id);
+        write(target, data, id, imported, skipped, "code");
     }
 
-    private Map<String, Object> convertCode(ConfigurationSection c, List<String> warnings, String id) {
-        Map<String, Object> out = new LinkedHashMap<>();
+    private SequencedMap<String, Object> convertCode(ConfigurationSection c, List<String> warnings,
+                                                     List<String> holds, String id) {
+        SequencedMap<String, Object> out = new LinkedHashMap<>();
         String code = c.getString("code");
         if (code != null && !code.isBlank()) {
             out.put("code", code);
+        } else {
+            holds.add("the code value is missing or blank, so CrazyVouchers never redeems it, while ProVouchers"
+                + " would take '" + id + "' as the code");
         }
         if (c.isBoolean("options.case-sensitive")) {
             out.put("case-sensitive", c.getBoolean("options.case-sensitive"));
@@ -266,21 +379,22 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
 
         List<String> rewards = convertRewards(c, warnings, id);
-        List<Map<String, Object>> random = convertRandomRewards(c, rewards, warnings, id);
+        List<Map<String, Object>> random = convertRandomRewards(c, rewards, warnings, holds, id, true);
         if (!rewards.isEmpty()) {
             out.put("rewards", rewards);
         }
         if (!random.isEmpty()) {
             out.put("random-rewards", random);
         }
-        applyLimiter(c, out, warnings, id);
+        applyLimiter(c, out, holds, warnings, id);
         convertEffects(c, out, warnings, id);
-        List<Map<String, Object>> conditions = buildConditions(c, warnings, id);
+        List<Map<String, Object>> conditions = buildConditions(c, holds, true);
         if (!conditions.isEmpty()) {
             out.put("conditions", conditions);
         }
 
         reportUnmapped(c, warnings, id, CODE_HANDLED);
+        holdWithoutRewards(out, holds);
         return out;
     }
 
@@ -303,9 +417,13 @@ public final class CrazyVouchersMigrator implements Migrator {
      * per redeem. Weighted entries become {@code random-rewards}. A single unweighted entry always
      * runs, so it is appended to the guaranteed {@code rewards}. Several unweighted entries become
      * equal-weight sets, and combining them with weighted entries is reported as a warning.
+     * Converted {@code chance-commands} add a reason to {@code holds}, and so does each
+     * {@code random-commands} entry with no commands or, on a {@code code}, with a weight of 0 or
+     * below other than -1; such an entry is not written.
      */
     private List<Map<String, Object>> convertRandomRewards(ConfigurationSection v, List<String> rewards,
-                                                           List<String> warnings, String id) {
+                                                           List<String> warnings, List<String> holds, String id,
+                                                           boolean code) {
         List<Map<String, Object>> sets = new ArrayList<>();
         boolean weighted = false;
         // The legacy list form: each line is "<chance> <command>".
@@ -319,6 +437,10 @@ public final class CrazyVouchersMigrator implements Migrator {
                 sets.add(rewardSet(1.0, line));
             }
         }
+        if (!sets.isEmpty()) {
+            holds.add("chance-commands are converted to random-rewards, but CrazyVouchers 6.0.2 never runs them,"
+                + " though earlier versions did");
+        }
         ConfigurationSection rc = v.getConfigurationSection("random-commands");
         if (rc == null) {
             return sets;
@@ -326,7 +448,15 @@ public final class CrazyVouchersMigrator implements Migrator {
         List<List<String>> unweighted = new ArrayList<>();
         for (String key : rc.getKeys(false)) {
             ConfigurationSection entry = rc.getConfigurationSection(key);
+            Object weightValue = entry == null ? null : entry.get("weight");
+            OptionalDouble weight = number(weightValue);
+            if (code && weight.isPresent() && weight.getAsDouble() <= 0 && weight.getAsDouble() != -1) {
+                holds.add("random-commands entry '" + key + "' has weight " + weightValue + ", which CrazyVouchers"
+                    + " never draws on a code (only -1 marks an entry without a weight), so it is not written");
+                continue;
+            }
             if (entry == null || entry.getStringList("commands").isEmpty()) {
+                holds.add(emptyEntryReason(key, weightValue, weight.isPresent() && weight.getAsDouble() > 0));
                 continue;
             }
             List<String> commands = entry.getStringList("commands");
@@ -355,6 +485,35 @@ public final class CrazyVouchersMigrator implements Migrator {
             }
         }
         return sets;
+    }
+
+    /**
+     * Why a {@code random-commands} entry with no commands holds its definition. {@code weighted} is whether
+     * CrazyVouchers draws the entry by its weight, which it does for a weight above 0.
+     */
+    private static String emptyEntryReason(String key, @Nullable Object weightValue, boolean weighted) {
+        String entry = "random-commands entry '" + key + "' ("
+            + (weightValue == null ? "no weight" : "weight " + weightValue)
+            + ") has no commands and is not written, so";
+        return weighted
+            ? entry + " the other weighted sets are picked more often than in CrazyVouchers until a set with weight "
+                + weightValue + " is added"
+            : entry + " the other entries without a weight run more often than in CrazyVouchers";
+    }
+
+    /** A number, or a string that parses as one, as CrazyVouchers reads a weight; otherwise empty. */
+    private static OptionalDouble number(@Nullable Object value) {
+        if (value instanceof Number n) {
+            return OptionalDouble.of(n.doubleValue());
+        }
+        if (value instanceof String text) {
+            try {
+                return OptionalDouble.of(Double.parseDouble(text.trim()));
+            } catch (NumberFormatException ex) {
+                return OptionalDouble.empty();
+            }
+        }
+        return OptionalDouble.empty();
     }
 
     private static List<String> commandRewards(List<String> commands, boolean stripWeight) {
@@ -388,9 +547,17 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
     }
 
-    /** A CrazyVouchers limiter caps total redemptions, which maps to {@code max-uses}. */
-    private void applyLimiter(ConfigurationSection v, Map<String, Object> out, List<String> warnings, String id) {
-        if (v.getBoolean("options.limiter.toggle", false)) {
+    /**
+     * A CrazyVouchers limiter caps total redemptions, which maps to {@code max-uses}. An enabled limiter with the
+     * older {@code limit} key and no {@code amount} adds a reason to {@code holds}.
+     */
+    private void applyLimiter(ConfigurationSection v, Map<String, Object> out, List<String> holds,
+                              List<String> warnings, String id) {
+        if (isOn(v, "options.limiter.toggle")) {
+            if (v.isSet("options.limiter.limit") && !v.isSet("options.limiter.amount")) {
+                holds.add("options.limiter has only the older limit key and no amount, and CrazyVouchers 6.0.2"
+                    + " reads only amount");
+            }
             // "limit" is the v4 key; earlier versions use "amount".
             int limit = v.getInt("options.limiter.limit", v.getInt("options.limiter.amount", -1));
             if (limit > 0) {
@@ -403,32 +570,74 @@ public final class CrazyVouchersMigrator implements Migrator {
 
     /**
      * World and permission whitelists become {@code world} and {@code permission} conditions, and
-     * required placeholders become {@code papi} equality conditions. A blacklist permission (deny
-     * if held) has no equivalent and is reported.
+     * required placeholders become {@code papi} equality conditions. Each gate the conditions
+     * cannot express as CrazyVouchers checks it adds a reason to {@code holds}: a blacklist
+     * permission that is on, a world whitelist on a {@code code}, which writes no condition, a
+     * whitelist that is on with nothing read from it, and on a voucher, a permission whitelist
+     * with two or more nodes or both permission lists on.
      */
-    private List<Map<String, Object>> buildConditions(ConfigurationSection v, List<String> warnings, String id) {
+    private static void holdGateCommands(ConfigurationSection v, String gate, String when, List<String> holds) {
+        Object raw = v.get(gate + ".commands");
+        List<String> commands = raw instanceof List<?> list
+            ? list.stream().map(String::valueOf).filter(s -> !s.isBlank()).toList()
+            : raw instanceof String s && !s.isBlank() ? List.of(s) : List.of();
+        if (!commands.isEmpty()) {
+            holds.add(gate + " runs " + commands.size() + (commands.size() == 1 ? " command" : " commands")
+                + " each time it " + when + ", which ProVouchers conditions cannot run");
+        }
+    }
+
+    private List<Map<String, Object>> buildConditions(ConfigurationSection v, List<String> holds, boolean code) {
         List<Map<String, Object>> conditions = new ArrayList<>();
-        if (v.getBoolean("options.whitelist-worlds.toggle", false)) {
+        if (isOn(v, "options.whitelist-worlds.toggle")) {
             List<String> worlds = v.getStringList("options.whitelist-worlds.worlds");
-            if (!worlds.isEmpty()) {
+            if (worlds.isEmpty()) {
+                holds.add("options.whitelist-worlds is on, but no world was read from it");
+            } else if (code) {
+                holds.add("options.whitelist-worlds is on, and CrazyVouchers refuses a code to players inside "
+                    + String.join(", ", worlds) + ", which ProVouchers conditions cannot express, so no world"
+                    + " condition is written");
+            } else {
                 conditions.add(condition("world", "worlds", worlds,
                     v.getString("options.whitelist-worlds.message")));
             }
+            holdGateCommands(v, "options.whitelist-worlds", "refuses a player", holds);
         }
-        boolean wlOn = v.getBoolean("options.permission.whitelist-permission.toggle", false);
+        boolean wlOn = isOn(v, "options.permission.whitelist-permission.toggle");
+        boolean blOn = isOn(v, "options.permission.blacklist-permission.toggle");
+        boolean bothOnVoucher = wlOn && blOn && !code;
         if (wlOn) {
             String message = v.getString("options.permission.whitelist-permission.message");
+            int nodes = 0;
             for (String node : v.getStringList("options.permission.whitelist-permission.permissions")) {
                 conditions.add(condition("permission", "permission", node, message));
+                nodes++;
             }
             // Some configs use a single "node" instead of the permissions list.
             String single = v.getString("options.permission.whitelist-permission.node");
             if (single != null && !single.isBlank()) {
                 conditions.add(condition("permission", "permission", single, message));
+                nodes++;
+            }
+            if (bothOnVoucher) {
+                holds.add("options.permission.whitelist-permission and blacklist-permission are both on, so"
+                    + " CrazyVouchers checks the blacklist permissions as the whitelist and refuses every player"
+                    + " who is not an operator");
+            } else if (nodes == 0) {
+                holds.add("options.permission.whitelist-permission is on, but no permission was read from it");
+            } else if (nodes > 1 && !code) {
+                holds.add("options.permission.whitelist-permission lists " + nodes + " permissions, and"
+                    + " CrazyVouchers lets a player redeem a voucher with any one of them, while ProVouchers"
+                    + " conditions require all of them");
             }
         }
-        if (v.getBoolean("options.permission.blacklist-permission.toggle", false)) {
-            warnings.add(id + ": blacklist-permission (deny if held) has no equivalent, not imported");
+        if (wlOn) {
+            holdGateCommands(v, "options.permission.whitelist-permission",
+                code ? "refuses a player" : "lets a player through", holds);
+        }
+        if (blOn && !bothOnVoucher) {
+            holds.add("options.permission.blacklist-permission is on, and ProVouchers conditions cannot refuse a"
+                + " player for holding a permission");
         }
         ConfigurationSection required = v.getConfigurationSection("options.required-placeholders");
         if (required != null) {

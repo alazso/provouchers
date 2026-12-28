@@ -6,6 +6,44 @@ All notable changes to ProVouchers are documented here. This project follows
 
 ## [Unreleased]
 
+### Changed
+- `/voucher import crazyvouchers` imports a voucher or code that ProVouchers cannot match
+  exactly with `enabled: false` as the first key of its file, so it loads but refuses every
+  redeem and Stash claim until you review it. The import prints one line starting with
+  `held for review:` for each reason, naming the voucher or code. Fix what the line names,
+  set `enabled: true` and run `/voucher reload <id>`. A definition is held when it has:
+  - a `blacklist-permission` that is on;
+  - on a voucher, a `whitelist-permission` with two or more permissions, since CrazyVouchers
+    accepts any one of them, or both permission lists on. A voucher whitelist with one
+    permission, and a code whitelist with one or more, still import enabled, since
+    CrazyVouchers requires every permission listed on a code;
+  - on a code, a `whitelist-worlds` that is on. CrazyVouchers refuses the code inside the
+    listed worlds, so the import writes no `world` condition for it;
+  - a `whitelist-permission` or `whitelist-worlds` that is on but lists nothing the import
+    could read, or that runs `commands` when CrazyVouchers checks it;
+  - `has-argument: true`, or `{arg}` in any converted line of a voucher;
+  - on a code, no `code` value, or a blank one;
+  - `chance-commands`, which are converted but which CrazyVouchers 6.0.2 never runs;
+  - a `random-commands` entry with no commands, which is not written, so the line names its
+    key and weight, or, on a code, a `random-commands` weight of 0 or below other than -1,
+    whose entry is not written;
+  - a `limiter` that is on with the older `limit` key and no `amount`;
+  - no rewards at all.
+
+  A held code that is also disabled in CrazyVouchers gets one more line that says so: leave
+  it disabled.
+- The import still skips a voucher or code whose id, or whose code, ProVouchers already has,
+  so vouchers and codes imported before 1.9.1 keep what that import wrote. To import them
+  again with these checks, move their files out of `plugins/ProVouchers/vouchers` and
+  `plugins/ProVouchers/codes`, run `/voucher reload` so ProVouchers unloads them, run
+  `/voucher import crazyvouchers`, then copy back any edits you had made.
+
+### Fixed
+- `/voucher import crazyvouchers` reads the `toggle` of `whitelist-worlds`,
+  `whitelist-permission`, `blacklist-permission` and `limiter`, and `has-argument`, as
+  CrazyVouchers does. A value such as `1`, `'true'` or `'yes'` was read as off, so the gate,
+  limit or argument it turns on was not imported.
+
 ## [1.9.0] - 2026-12-25
 
 ### Added
