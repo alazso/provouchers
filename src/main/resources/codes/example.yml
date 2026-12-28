@@ -36,7 +36,9 @@ case-sensitive: false             # true = "WELCOME2026" and "welcome2026" are d
 max-uses: 100                     # global cap across all players; -1 = unlimited
 uses-per-player: 1                # how many times one player may redeem it (>= 1)
 # expiry: "2026-12-31T23:59:59Z"  # absolute ISO instant. Codes have no give time, so
-                                  # use an absolute date, not a relative duration.
+                                  # use an absolute date, not a relative duration: 30d
+                                  # never expires, 0d is always expired, and
+                                  # /voucher reload warns about both.
 # has-argument: false             # true: /voucher redeem needs an argument after the code, exposed to
 #                                 # rewards as %arg%; false: an argument is refused
                                   # e.g. /voucher redeem REFER Steve  ->  %arg% is "Steve"

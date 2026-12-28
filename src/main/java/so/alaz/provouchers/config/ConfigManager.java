@@ -12,6 +12,8 @@ import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
 import so.alaz.provouchers.reward.WebhookPayload;
+import so.alaz.provouchers.reward.WebhookSpec;
+import so.alaz.provouchers.util.Durations;
 import so.alaz.provouchers.util.Placeholders;
 import so.alaz.provouchers.voucher.CustomItemRef;
 import so.alaz.provouchers.voucher.DefinedItem;
@@ -28,6 +30,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -35,12 +38,14 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 /**
@@ -49,8 +54,10 @@ import java.util.function.Predicate;
  * each {@code codes/*.yml} file is one code, or with a {@code codes:} list a pool of codes, and each
  * {@code bundles/*.yml} file is one bundle. A file that fails
  * validation is reported and skipped; the other files still load. Files load sorted by name in character-code
- * order (every uppercase letter before every lowercase one), so when two files define the same voucher id or code,
- * the one whose name sorts last is kept, and a code defined twice is reported.
+ * order (every uppercase letter before every lowercase one), so when two files define the same voucher id, bundle
+ * id or code, the one whose name sorts last is kept. A full reload reports a voucher or bundle id, compared
+ * ignoring case, that two files define; reloading one file reports a voucher or bundle it loads in place of one
+ * loaded from another file that still defines that id; and every reload reports a code defined twice.
  */
 public final class ConfigManager {
 
@@ -62,6 +69,10 @@ public final class ConfigManager {
     private final Predicate<Material> obtainable;
     /** Held by {@link #reload()} and {@link #reloadOne(String)}, so one never overwrites what the other loaded. */
     private final Object loading = new Object();
+    /** The name of the file each loaded voucher came from, by its id in lower case; guarded by {@link #loading}. */
+    private final Map<String, String> voucherSources = new HashMap<>();
+    /** The name of the file each loaded bundle came from, by its id in lower case; guarded by {@link #loading}. */
+    private final Map<String, String> bundleSources = new HashMap<>();
 
     /**
      * @param knownEffect whether a potion effect key names an effect; an {@code effect} reward whose key it
@@ -89,10 +100,14 @@ public final class ConfigManager {
         synchronized (loading) {
             VoucherRegistry loaded = new VoucherRegistry();
             List<String> errors = new ArrayList<>();
-            loadVouchers(errors, loaded);
+            Map<String, String> vouchers = loadVouchers(errors, loaded);
             loadCodes(errors, loaded);
-            loadBundles(errors, loaded);
+            Map<String, String> bundles = loadBundles(errors, loaded);
             registry.replaceWith(loaded);
+            voucherSources.clear();
+            voucherSources.putAll(vouchers);
+            bundleSources.clear();
+            bundleSources.putAll(bundles);
             return errors;
         }
     }
@@ -103,9 +118,10 @@ public final class ConfigManager {
      * several files with that id, the one whose name sorts last is read, and for a code file that fails to load, the
      * one before it, as {@link #reload()} keeps them. An id that starts with a dot names no file, as
      * {@link #reload()} skips such files. A file that fails to parse is
-     * reported, and its previously loaded entry stays registered. A code file that loads drops the codes it no
-     * longer lists, and a loaded code file whose id matches {@code id} ignoring case but names no file any more
-     * drops all of its codes.
+     * reported, and its previously loaded entry stays registered. A voucher or bundle that replaces one with the same
+     * id, ignoring case, loaded from another file that still defines that id is loaded and reported. A code file that
+     * loads drops the codes it no longer lists, and a loaded code file whose id matches {@code id} ignoring case but
+     * names no file any more drops all of its codes.
      *
      * @return the per-file errors, or {@code null} when no voucher, code or bundle file by that id exists and no
      *     code file by that id is loaded
@@ -130,17 +146,24 @@ public final class ConfigManager {
             return null;
         }
         synchronized (loading) {
-            List<File> voucherFiles = vouchers ? sameId(files(new File(dataFolder, "vouchers")), id) : List.of();
+            List<File> allVoucherFiles = vouchers ? files(new File(dataFolder, "vouchers")) : List.of();
+            List<File> voucherFiles = sameId(allVoucherFiles, id);
             List<File> codeFiles = files(new File(dataFolder, "codes"));
             List<File> sameIdCodeFiles = sameId(codeFiles, id);
             List<String> gone = goneCodeFiles(codeFiles, id);
-            List<File> bundleFiles = vouchers ? sameId(files(new File(dataFolder, "bundles")), id) : List.of();
+            List<File> allBundleFiles = vouchers ? files(new File(dataFolder, "bundles")) : List.of();
+            List<File> bundleFiles = sameId(allBundleFiles, id);
             if (voucherFiles.isEmpty() && sameIdCodeFiles.isEmpty() && gone.isEmpty() && bundleFiles.isEmpty()) {
                 return null;
             }
             List<String> errors = new ArrayList<>();
             if (!voucherFiles.isEmpty()) {
-                loadVoucherFile(voucherFiles.getLast(), errors, registry);
+                File file = voucherFiles.getLast();
+                Voucher voucher = loadVoucherFile(file, errors, registry);
+                if (voucher != null) {
+                    recordSource(voucherSources, voucher.id(), file, allVoucherFiles, ConfigManager::definesVoucher,
+                        "voucher", errors);
+                }
             }
             gone.forEach(registry::removeCodeFile);
             Map.Entry<File, CodeFile> pick = sameIdCodeFiles.isEmpty() ? null : pickCodeFile(sameIdCodeFiles, errors);
@@ -148,7 +171,12 @@ public final class ConfigManager {
                 registerCodeFile(pick.getKey(), pick.getValue(), errors, registry, CodeIndex.of(registry));
             }
             if (!bundleFiles.isEmpty()) {
-                loadBundleFile(bundleFiles.getLast(), errors, registry);
+                File file = bundleFiles.getLast();
+                VoucherBundle bundle = loadBundleFile(file, errors, registry);
+                if (bundle != null) {
+                    recordSource(bundleSources, bundle.id(), file, allBundleFiles, (other, bundleId) -> true,
+                        "bundle", errors);
+                }
             }
             return errors;
         }
@@ -191,18 +219,27 @@ public final class ConfigManager {
             .toList();
     }
 
-    private void loadVouchers(List<String> errors, VoucherRegistry into) {
+    /** Loads every voucher file into {@code into}, and returns the name of the file each loaded voucher came from. */
+    private Map<String, String> loadVouchers(List<String> errors, VoucherRegistry into) {
+        Map<String, List<String>> filesById = new LinkedHashMap<>();
         for (File file : ConfigFile.yamlFiles(new File(dataFolder, "vouchers"))) {
-            loadVoucherFile(file, errors, into);
+            Voucher voucher = loadVoucherFile(file, errors, into);
+            if (voucher != null) {
+                filesById.computeIfAbsent(voucher.id().toLowerCase(Locale.ROOT), id -> new ArrayList<>())
+                    .add(file.getName());
+            }
         }
+        return reportSameIds(filesById, "voucher", errors);
     }
 
-    private void loadVoucherFile(File file, List<String> errors, VoucherRegistry into) {
+    /** Loads one voucher file into {@code into} and returns the voucher it registered, or {@code null} for none. */
+    private @Nullable Voucher loadVoucherFile(File file, List<String> errors, VoucherRegistry into) {
         String id = stripExtension(file.getName());
         YamlConfiguration yaml = read(file, errors);
         if (yaml == null) {
-            return;
+            return null;
         }
+        Voucher registered = null;
         try {
             Voucher voucher = VoucherParser.parseVoucher(yaml, id);
             requireKnownConditions(voucher.conditionMaps());
@@ -212,6 +249,7 @@ public final class ConfigManager {
                 requireObtainable(defined.getValue().item(), "items." + defined.getKey() + ".material");
             }
             into.register(voucher);
+            registered = voucher;
             warnUnavailableProvider(file.getName(), voucher.item().customItem(), errors);
             warnVoucherPlaceholders(file.getName(), voucher, errors);
             warnRewardLore(file.getName(), voucher, errors);
@@ -221,6 +259,50 @@ public final class ConfigManager {
             errors.add(file.getName() + ": " + ex.getClass().getSimpleName() + " "
                 + ex.getMessage());
         }
+        return registered;
+    }
+
+    /**
+     * Reports, for each id in {@code filesById} that more than one file loaded, every file but the one loaded last,
+     * which is the one the registry keeps. Each list holds the names of the files that loaded one id, in load order.
+     * Returns the name of the file loaded last for each id.
+     */
+    private static Map<String, String> reportSameIds(Map<String, List<String>> filesById, String kind,
+                                                     List<String> errors) {
+        Map<String, String> used = new HashMap<>();
+        for (Map.Entry<String, List<String>> entry : filesById.entrySet()) {
+            List<String> names = entry.getValue();
+            String last = names.getLast();
+            used.put(entry.getKey(), last);
+            for (String earlier : names.subList(0, names.size() - 1)) {
+                errors.add(earlier + ": not loaded, as " + last + " has the same " + kind + " id");
+            }
+        }
+        return used;
+    }
+
+    /**
+     * Records {@code file} in {@code sources} as the file the {@code kind} {@code id} is loaded from, and reports it
+     * when the id was loaded from another of {@code files} that, as {@code defines} tells, still defines that id.
+     */
+    private static void recordSource(Map<String, String> sources, String id, File file, List<File> files,
+                                     BiPredicate<File, String> defines, String kind, List<String> errors) {
+        String before = sources.put(id.toLowerCase(Locale.ROOT), file.getName());
+        if (before == null || before.equals(file.getName())) {
+            return;
+        }
+        for (File other : files) {
+            if (other.getName().equals(before) && defines.test(other, id)) {
+                errors.add(file.getName() + ": loaded in place of " + before + ", which has the same " + kind + " id");
+                return;
+            }
+        }
+    }
+
+    /** Whether the voucher file {@code file} reads as YAML and defines the voucher id {@code id}, ignoring case. */
+    private static boolean definesVoucher(File file, String id) {
+        YamlConfiguration yaml = read(file, new ArrayList<>());
+        return yaml != null && id.equalsIgnoreCase(yaml.getString("id", stripExtension(file.getName())));
     }
 
     private void loadCodes(List<String> errors, VoucherRegistry into) {
@@ -247,24 +329,33 @@ public final class ConfigManager {
         }
     }
 
-    private void loadBundles(List<String> errors, VoucherRegistry into) {
+    /** Loads every bundle file into {@code into}, and returns the name of the file each loaded bundle came from. */
+    private Map<String, String> loadBundles(List<String> errors, VoucherRegistry into) {
+        Map<String, List<String>> filesById = new LinkedHashMap<>();
         for (File file : ConfigFile.yamlFiles(new File(dataFolder, "bundles"))) {
-            loadBundleFile(file, errors, into);
+            VoucherBundle bundle = loadBundleFile(file, errors, into);
+            if (bundle != null) {
+                filesById.computeIfAbsent(bundle.id().toLowerCase(Locale.ROOT), id -> new ArrayList<>())
+                    .add(file.getName());
+            }
         }
+        return reportSameIds(filesById, "bundle", errors);
     }
 
     /**
      * Loads one bundle file into {@code into}, and reports the vouchers it lists that {@code into} has not loaded;
-     * call it after the vouchers are loaded.
+     * call it after the vouchers are loaded. Returns the bundle it registered, or {@code null} for none.
      */
-    private static void loadBundleFile(File file, List<String> errors, VoucherRegistry into) {
+    private static @Nullable VoucherBundle loadBundleFile(File file, List<String> errors, VoucherRegistry into) {
         YamlConfiguration yaml = read(file, errors);
         if (yaml == null) {
-            return;
+            return null;
         }
+        VoucherBundle registered = null;
         try {
             VoucherBundle bundle = VoucherParser.parseBundle(yaml, stripExtension(file.getName()));
             into.register(bundle);
+            registered = bundle;
             List<String> unknown = bundle.entries().stream()
                 .map(VoucherBundle.Entry::voucherId)
                 .filter(voucherId -> into.getVoucher(voucherId).isEmpty())
@@ -278,6 +369,7 @@ public final class ConfigManager {
         } catch (RuntimeException ex) {
             errors.add(file.getName() + ": " + ex.getClass().getSimpleName() + " " + ex.getMessage());
         }
+        return registered;
     }
 
     /**
@@ -330,6 +422,7 @@ public final class ConfigManager {
             warnSharedCodes(file.getName(), id, codes.codes(), into, index, errors);
             index.add(id, file.getName(), codes.codes());
             warnCodePlaceholders(file.getName(), codes.settings(), errors);
+            warnRelativeExpiry(file.getName(), codes.settings(), errors);
         } catch (RuntimeException ex) {
             errors.add(file.getName() + ": " + ex.getClass().getSimpleName() + " "
                 + ex.getMessage());
@@ -520,7 +613,10 @@ public final class ConfigManager {
         }
     }
 
-    /** Notes, without blocking the load, when a voucher uses deprecated curly-brace placeholders. */
+    /**
+     * Notes, without blocking the load, when a voucher uses deprecated curly-brace placeholders, and when its rewards
+     * or its webhook payload templates use the argument, which only a Stash card given with one fills.
+     */
     private static void warnVoucherPlaceholders(String fileName, Voucher voucher, List<String> errors) {
         List<String> texts = new ArrayList<>(voucher.lore());
         addIfPresent(texts, voucher.displayName());
@@ -528,6 +624,10 @@ public final class ConfigManager {
         addRewardAndConditionText(texts, voucher.rewards(), voucher.randomRewards(), voucher.conditionMaps());
         if (texts.stream().anyMatch(ConfigManager::usesDeprecatedPlaceholder)) {
             errors.add(deprecationNotice(fileName));
+        }
+        if (usesArgument(voucher.rewards(), voucher.randomRewards(), voucher.discordWebhooks())) {
+            errors.add(fileName + ": uses %arg%, which is always empty when a held voucher is redeemed; only a Stash"
+                + " card from /voucher stashgive with an argument fills it");
         }
     }
 
@@ -571,17 +671,38 @@ public final class ConfigManager {
         if (texts.stream().anyMatch(ConfigManager::usesDeprecatedPlaceholder)) {
             errors.add(deprecationNotice(fileName));
         }
-        if (!code.hasArgument() && usesArgument(code)) {
+        if (!code.hasArgument() && usesArgument(code.rewards(), code.randomRewards(), code.discordWebhooks())) {
             errors.add(fileName + ": uses %arg% without has-argument: true, so /voucher redeem refuses an argument"
                 + " for it and %arg% is always empty; add has-argument: true to take one");
         }
     }
 
-    private static boolean usesArgument(VoucherCode code) {
+    /**
+     * Notes, without blocking the load, a code expiry written as a relative duration. A redeem counts it from the
+     * moment of the redeem, so a positive one never ends the code and one of zero or less refuses every redeem.
+     */
+    private static void warnRelativeExpiry(String fileName, VoucherCode code, List<String> errors) {
+        String expiry = code.expiry();
+        Duration relative = expiry == null ? null : Durations.parseOrNull(expiry.trim());
+        if (relative == null) {
+            return;
+        }
+        if (relative.isPositive()) {
+            errors.add(fileName + ": expiry '" + expiry + "' is a relative duration, and a code has no give"
+                + " time to count it from, so the code never expires; set a date such as 2026-12-31 instead");
+        } else {
+            errors.add(fileName + ": expiry '" + expiry + "' is a relative duration of zero or less, so /voucher"
+                + " redeem refuses the code as expired every time; set a date such as 2026-12-31 instead, or leave"
+                + " expiry out for a code that never expires");
+        }
+    }
+
+    private static boolean usesArgument(List<RewardLine> rewards, List<RewardSet> random,
+                                        Map<String, WebhookSpec> webhooks) {
         List<String> rewardTexts = new ArrayList<>();
-        addRewardAndConditionText(rewardTexts, code.rewards(), code.randomRewards(), List.of());
+        addRewardAndConditionText(rewardTexts, rewards, random, List.of());
         return rewardTexts.stream().anyMatch(Placeholders::mentionsArg)
-            || code.discordWebhooks().values().stream().anyMatch(webhook -> webhook.payload() != null
+            || webhooks.values().stream().anyMatch(webhook -> webhook.payload() != null
                 && WebhookPayload.anyString(webhook.payload(), Placeholders::mentionsArg));
     }
 
