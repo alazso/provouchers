@@ -37,9 +37,6 @@ All notable changes to ProVouchers are documented here. This project follows
     infinity, since CrazyVouchers then draws only the last weighted entry;
   - a `random-commands` entry with a weight of `.nan`, or, on a code, of 0 or below other
     than -1, which CrazyVouchers never draws, so the entry is not written;
-  - a `random-commands` key with a dot, such as `tier.gold`, which CrazyVouchers reads as
-    one entry, while the import reads it as a section inside entry `tier`, so that entry
-    is not written;
   - `random-commands` with two or more entries without a weight that, with the weighted
     entries, make more than 100 pairs, which would take more than 100 `random-rewards` sets,
     so it is not written;
@@ -57,8 +54,9 @@ All notable changes to ProVouchers are documented here. This project follows
     installed, while ProVouchers runs a command without PlaceholderAPI;
   - a command that holds `{world}`, `{x}`, `{y}`, `{z}` or `{prefix}`, which CrazyVouchers
     fills in every command it runs, or, on a voucher whose `whitelist-permission` is on and
-    `blacklist-permission` off, `{permission}`, which CrazyVouchers fills with the permission
-    that let the player through. ProVouchers leaves them as written;
+    lists a permission and whose `blacklist-permission` is off, `{permission}`, which
+    CrazyVouchers fills with the permission that let the player through. ProVouchers leaves
+    them as written;
   - a `limiter` that is on with the older `limit` key and no `amount`, or with an `amount` of
     0 or below, or none. CrazyVouchers refused a code with a negative `amount` to every
     player, operators included, let a voucher with one be redeemed once on the whole server,
@@ -170,8 +168,12 @@ All notable changes to ProVouchers are documented here. This project follows
   `weight: '50'`, imports as that number, and a weight that is text but not a number, such as
   `weight: heavy`, marks an entry without a weight. When the weights add up to infinity, as
   with `weight: .inf`, CrazyVouchers runs the last weighted entry on every redeem, so the
-  import writes no other weighted entry, gives that one weight 1, and prints a line naming
-  it. Each used to be written as a weight ProVouchers refuses, so the file did not load.
+  import writes no other weighted entry and prints a line naming that one, which it imports
+  with weight 1 when it has commands. Each used to be written as a weight ProVouchers
+  refuses, so the file did not load.
+- A `random-commands` key with a dot, such as `tier.gold`, imports as one entry, as
+  CrazyVouchers reads it. The import used to read it as a section inside an entry `tier`,
+  so its commands were not imported.
 - A `random-commands` command that starts with a number, such as `70 eco give {player} 100`,
   imports as written, since CrazyVouchers 6.0.2 runs the number as part of the command, and
   the import prints a line naming it. The number used to be dropped when the entry had a
