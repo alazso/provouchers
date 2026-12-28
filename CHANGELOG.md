@@ -17,17 +17,28 @@ All notable changes to ProVouchers are documented here. This project follows
     accepts any one of them, or both permission lists on. A voucher whitelist with one
     permission, and a code whitelist with one or more, still import enabled, since
     CrazyVouchers requires every permission listed on a code;
+  - on a code, a `whitelist-permission` that is on and lists a blank permission, which
+    CrazyVouchers requires like the others, so it refused every player who is not an operator
+    and has no `crazyvouchers.bypass`;
   - on a code, a `whitelist-worlds` that is on. CrazyVouchers refuses the code inside the
     listed worlds, so the import writes no `world` condition for it;
   - a `whitelist-permission` or `whitelist-worlds` that is on but lists nothing the import
     could read, or that runs `commands` when CrazyVouchers checks it;
+  - an `items` map while `root.use-different-items-layout` is off in
+    `plugins/CrazyVouchers/config.yml`, since CrazyVouchers then fails to load the voucher or
+    code;
   - `has-argument: true`, or `{arg}` in any converted line of a voucher;
   - on a code, no `code` value, or a blank one;
   - `chance-commands`, which are converted but which CrazyVouchers 6.0.2 never runs;
   - a `random-commands` entry with no commands, which is not written, so the line names its
     key and weight, or, on a code, a `random-commands` weight of 0 or below other than -1,
     whose entry is not written;
-  - a `limiter` that is on with the older `limit` key and no `amount`;
+  - a `limiter` that is on with the older `limit` key and no `amount`, or with an `amount` of
+    0 or below, or none. CrazyVouchers refused a code with a negative `amount` to every
+    player, operators included, let a voucher with one be redeemed once on the whole server,
+    and with an `amount` of 0 limited only the first player who redeemed it, to one redeem. A
+    voucher is not held for this while `settings.dupe-protection.enabled` is on, since
+    CrazyVouchers then never applied its limiter;
   - no rewards at all.
 
   A held code that is also disabled in CrazyVouchers gets one more line that says so: leave
@@ -37,6 +48,20 @@ All notable changes to ProVouchers are documented here. This project follows
   again with these checks, move their files out of `plugins/ProVouchers/vouchers` and
   `plugins/ProVouchers/codes`, run `/voucher reload` so ProVouchers unloads them, run
   `/voucher import crazyvouchers`, then copy back any edits you had made.
+- `/voucher import crazyvouchers` imports only the layout that CrazyVouchers loads, which
+  `settings.file-system` in `plugins/CrazyVouchers/config.yml` selects: the `vouchers` and
+  `codes` folders for `MULTIPLE`, the default, or `vouchers.yml` and `codes.yml` for
+  `SINGLE`. It used to import both, including files CrazyVouchers was not loading. Each
+  voucher and code of the other layout is listed as skipped and inactive. In the folders, only
+  files whose names end in `.yml` in lowercase are imported, as CrazyVouchers loads only those,
+  and a file such as `Vip.YML` is listed as skipped.
+- The import ends with three lines about what no import carries over. CrazyVouchers use
+  counts, offline deliveries and the voucher items it gave out stay behind, so a code already
+  used up in CrazyVouchers can be redeemed again until you disable it or lower its
+  `max-uses`. `crazyvouchers.redeem` is for operators only by default, while
+  `provouchers.redeem`, which `/voucher redeem` needs, is given to every player. CrazyVouchers
+  let operators skip permission and world checks, while ProVouchers conditions apply to
+  operators too, so test imported vouchers and codes as a player who is not an operator.
 - The `imports_run` metric counts each `/voucher import crazyvouchers` run that finds the
   `plugins/CrazyVouchers` folder, including a run that imports nothing. The
   `definitions_imported` metric counts the vouchers and codes those runs write, and
@@ -46,9 +71,72 @@ All notable changes to ProVouchers are documented here. This project follows
 
 ### Fixed
 - `/voucher import crazyvouchers` reads the `toggle` of `whitelist-worlds`,
-  `whitelist-permission`, `blacklist-permission` and `limiter`, and `has-argument`, as
-  CrazyVouchers does. A value such as `1`, `'true'` or `'yes'` was read as off, so the gate,
-  limit or argument it turns on was not imported.
+  `whitelist-permission`, `blacklist-permission`, `limiter`, `cooldown`, `sound` and
+  `firework`, and `has-argument`, `two-step-authentication`, `components.hide-tooltip` and a
+  code's `case-sensitive`, as CrazyVouchers does. A value such as `1`, `'true'` or `'yes'`
+  was read as off, so the gate, limit, argument or effect it turns on was not imported.
+- The import writes limits as CrazyVouchers applies them. A code whose `limiter` is off
+  imports with `max-uses: 1`, since CrazyVouchers lets it be redeemed once on the whole
+  server; it used to import with no limit for the server, so every player could redeem it
+  once. A `limiter` that is on, on a voucher or a code, imports its `amount` as
+  `uses-per-player` with no `max-uses`, the limit for each player that the setting
+  describes, and the import prints a line saying so. CrazyVouchers 6.0.2 counts the redeems
+  of only the first player who redeems, so this import is stricter than CrazyVouchers there.
+  It used to become `max-uses`, a limit for the whole server, and the older `limit` key was
+  read before `amount`; only `amount` is read now. While `settings.dupe-protection.enabled`
+  is on, CrazyVouchers records no redeem of a voucher whose `limiter` is on, so neither that
+  limiter nor the voucher's `cooldown` applied there. The import still writes both, and
+  prints a line saying so.
+- An imported code is disabled unless its `options.enabled` is on, as in CrazyVouchers, which
+  refuses a code without the key or with `'false'`. Such a code used to import enabled.
+- `options.two-factor` imports. While its `toggle` is on, the voucher gets
+  `two-step-authentication: true`, and the lines of its `message` become one
+  `two-step-authentication-message`, which keeps `{prefix}`. The older
+  `options.two-step-authentication` still decides when it is set. The block used to be
+  reported as having no equivalent.
+- A single text where CrazyVouchers reads a list, such as `permissions: 'vouchers.vip'` or
+  `worlds: 'world'`, imports as a list of one in permissions, worlds, commands, lore,
+  sounds, `items` and `random-commands` entries. It used to be dropped, which removed a
+  permission or world gate.
+- A quoted whole number, such as `interval: '30'` in a voucher's `cooldown` or `amount: '3'`
+  in a `limiter`, imports as that number, as in CrazyVouchers. The cooldown used to import as
+  5 seconds, and the limiter as having no limit.
+- A voucher's `whitelist-worlds` names each world as the server's loaded world is named,
+  since CrazyVouchers ignored case and a `world` condition does not. A world that matches no
+  loaded world prints a line.
+- With `settings.dupe-protection.enabled` on in `plugins/CrazyVouchers/config.yml`, a voucher
+  imports with `stackable: false`, unless its `override-anti-dupe` is on.
+- The `message` of a `whitelist-permission` is no longer written as the `deny` text of its
+  conditions, and the import prints a line instead. On a voucher, CrazyVouchers sends it to a
+  player who has the permission, and on a code it never sends it. The `message` of a
+  voucher's `whitelist-worlds` is still the `deny` text.
+- A code's `required-placeholders` are not imported, and the import prints a line, since
+  CrazyVouchers never checks them on a code. They used to become `papi` conditions.
+- The import prints a line for a voucher `cooldown` while its `limiter` is off, since
+  CrazyVouchers checks the cooldown only while the limiter is on; for the `commands` of a
+  `blacklist-permission` that is on; for an `items` map in the keyed layout, which is not
+  converted; for each file that is empty, cannot be read as YAML or has no `voucher:`,
+  `voucher-code:`, `vouchers:` or `voucher-codes:` section; and for two files or entries whose
+  names become the same id, naming both. These used to be skipped without a line, and a
+  second file with a shared id was reported as an id ProVouchers already had.
+- `/voucher reload` and the load at startup report two voucher files that define one voucher
+  id, through an `id:` key or with ids that differ only in case. Each file not loaded gets
+  one error naming the file loaded instead, such as `starter.yml: not loaded, as welcome.yml
+  has the same voucher id`, and two bundle files whose names differ only in case are reported
+  the same way. The file whose name sorts last, with uppercase letters before lowercase ones,
+  is still the one loaded; the other used to be dropped without a word. `/voucher reload <id>`
+  still loads the file it names and reports the file it replaces.
+- A code whose `expiry` is a relative duration loads with a warning from `/voucher reload`,
+  since a code has no give time to count the duration from. For a positive duration, such
+  as `expiry: 30d`, the warning says the code never expires; for zero or less, such as
+  `expiry: 0d`, it says `/voucher redeem` refuses the code as expired every time. Set a date
+  such as `2026-12-31` instead.
+- A voucher whose rewards or `discord-webhooks` payload templates use `%arg%` loads with a
+  note from `/voucher reload` that `%arg%` is always empty when a held voucher is redeemed,
+  and that only a Stash card given by `/voucher stashgive <player> <id> <amount> <argument>`
+  fills it. `has-argument` has no effect on a voucher.
+- `/voucher import` lists the reload errors that follow an import with their count and text.
+  Each one used to print as `{error}`.
 
 ## [1.9.0] - 2026-12-25
 

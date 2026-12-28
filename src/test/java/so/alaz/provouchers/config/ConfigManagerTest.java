@@ -6,13 +6,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import so.alaz.provouchers.condition.ConditionRegistry;
 import so.alaz.provouchers.hook.HookRegistry;
+import so.alaz.provouchers.migrate.CrazyVouchersMigrator;
 import so.alaz.provouchers.platform.Text;
+import so.alaz.provouchers.util.Expiry;
 import so.alaz.provouchers.voucher.ItemResolver;
 import so.alaz.provouchers.voucher.VoucherBundle;
+import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -44,6 +49,8 @@ class ConfigManagerTest {
     private static final Set<Material> NOT_ITEMS = Set.of(Material.CARROTS, Material.POTATOES, Material.REDSTONE_WIRE);
     private static final String TAB_PROBLEM =
         "found character '\\t(TAB)' that cannot start any token. (Do not use \\t(TAB) for indentation)";
+    private static final String VOUCHER_ARG_NOTE = ": uses %arg%, which is always empty when a held voucher is"
+        + " redeemed; only a Stash card from /voucher stashgive with an argument fills it";
 
     @TempDir
     Path data;
@@ -58,9 +65,25 @@ class ConfigManagerTest {
         vouchers = Files.createDirectories(data.resolve("vouchers"));
         codes = Files.createDirectories(data.resolve("codes"));
         registry = new VoucherRegistry();
+        manager = manager(data, registry);
+    }
+
+    private static ConfigManager manager(Path dataFolder, VoucherRegistry into) {
         HookRegistry hooks = new HookRegistry();
-        manager = new ConfigManager(data.toFile(), registry, new ConditionRegistry(new Text(), hooks),
+        return new ConfigManager(dataFolder.toFile(), into, new ConditionRegistry(new Text(), hooks),
             new ItemResolver(hooks), ConfigManagerTest::knownEffect, material -> !NOT_ITEMS.contains(material));
+    }
+
+    /** A voucher file whose one reward is the command {@code command}. */
+    private static String voucher(String command) {
+        return "item:\n  material: PAPER\nrewards:\n  - \"command: " + command + "\"\n";
+    }
+
+    private static void copyResource(String resource, Path folder) throws Exception {
+        try (InputStream in = ConfigManagerTest.class.getResourceAsStream(resource)) {
+            assertThat(in).as("bundled resource %s", resource).isNotNull();
+            Files.copy(in, folder.resolve(Path.of(resource).getFileName().toString()));
+        }
     }
 
     private static boolean knownEffect(String key) {
@@ -297,6 +320,169 @@ class ConfigManagerTest {
 
         assertThat(manager.reload()).containsExactly("refer.yml: uses %arg% without has-argument: true, so /voucher"
             + " redeem refuses an argument for it and %arg% is always empty; add has-argument: true to take one");
+    }
+
+    @Test
+    void notesAVoucherWrittenLikeTheCrazyVouchersArgumentExampleAndStillLoadsIt() throws Exception {
+        Files.writeString(vouchers.resolve("rank-voucher.yml"), """
+            display-name: "<blue>Rank Voucher <aqua>%arg%"
+            lore:
+              - "<gray>Ranks you up to <red>%arg%"
+              - "<dark_gray>Right click to redeem."
+            item:
+              material: PAPER
+            has-argument: true
+            rewards:
+              - "command: lp user %player% parent group set %arg%"
+              - "message: <gray>You are now ranked <gold>%arg%<gray>."
+            """);
+
+        assertThat(manager.reload()).containsExactly("rank-voucher.yml" + VOUCHER_ARG_NOTE);
+        assertThat(registry.getVoucher("rank-voucher")).isPresent();
+    }
+
+    @Test
+    void notesAnImportedCopyOfTheCrazyVouchersArgumentExampleOnce(@TempDir Path plugins) throws Exception {
+        Path cv = Files.createDirectories(plugins.resolve("CrazyVouchers/vouchers"));
+        Files.writeString(cv.resolve("Example-Arg.yml"), """
+            voucher:
+              item: 'paper'
+              name: '<blue>Rank Voucher <aqua>{arg}'
+              lore:
+                - '<gray>Ranks you up to <red>{arg}'
+              glowing: 'none'
+              has-argument: true
+              commands:
+                - 'lp user {player} parent group set {arg}'
+              options:
+                message: '<gray>You are now ranked <gold>{arg}<gray>.'
+            """);
+        Path imported = Files.createDirectories(plugins.resolve("ProVouchers"));
+        VoucherRegistry loaded = new VoucherRegistry();
+        assertThat(new CrazyVouchersMigrator(imported.toFile(), loaded, List::of).migrate().imported())
+            .containsExactly("voucher example-arg");
+
+        assertThat(manager(imported, loaded).reload()).filteredOn(error -> error.contains("%arg%"))
+            .containsExactly("example-arg.yml" + VOUCHER_ARG_NOTE);
+        assertThat(loaded.getVoucher("example-arg")).isPresent();
+    }
+
+    @Test
+    void notesAVoucherForStashgiveThatUsesTheArgumentEverywhereOnce() throws Exception {
+        Files.writeString(vouchers.resolve("tag.yml"), """
+            item:
+              material: NAME_TAG
+            discord-webhooks:
+              log:
+                url: "https://discord.com/api/webhooks/1/abc"
+                payload:
+                  content: "%player% unlocked the %arg% tag"
+            rewards:
+              - "command: lp user %player% permission settemp tags.%arg% true 30d"
+              - "message: <green>You unlocked the %arg% tag."
+              - "discord: @log"
+            random-rewards:
+              - weight: 1
+                rewards:
+                  - "broadcast: <gold>%player% unlocked %arg%"
+            """);
+        Files.writeString(vouchers.resolve("webhook.yml"), """
+            item:
+              material: PAPER
+            discord-webhooks:
+              log:
+                url: "https://discord.com/api/webhooks/1/abc"
+                payload:
+                  content: "Given for %arg%"
+            rewards:
+              - "discord: @log"
+            """);
+        Files.writeString(vouchers.resolve("legacy.yml"), """
+            item:
+              material: PAPER
+            rewards:
+              - "command: lp user {player} parent add {arg}"
+            """);
+
+        assertThat(manager.reload()).containsExactly(
+            "legacy.yml: uses deprecated curly-brace placeholders ({player}, {arg}, {random:..}); switch to %player%,"
+                + " %arg%, and %random:..% (the curly-brace form still works for now)",
+            "legacy.yml" + VOUCHER_ARG_NOTE,
+            "tag.yml" + VOUCHER_ARG_NOTE,
+            "webhook.yml" + VOUCHER_ARG_NOTE);
+        assertThat(manager.reloadOne("tag")).containsExactly("tag.yml" + VOUCHER_ARG_NOTE);
+    }
+
+    @Test
+    void theBundledExamplesAndValidFilesThatDoNotUseTheArgumentInAVoucherLoadWithNothingToNote() throws Exception {
+        Path bundles = Files.createDirectories(data.resolve("bundles"));
+        copyResource("/vouchers/example.yml", vouchers);
+        copyResource("/codes/example.yml", codes);
+        copyResource("/bundles/example.yml", bundles);
+        Files.writeString(vouchers.resolve("timed.yml"), """
+            lore:
+              - "<gray>Expires %expiry%."
+            item:
+              material: PAPER
+            expiry: 30d
+            rewards:
+              - "command: give %player% diamond 1"
+            """);
+        Files.writeString(codes.resolve("refer.yml"), """
+            has-argument: true
+            expiry: "2027-01-01"
+            rewards:
+              - "command: eco give %arg% 100"
+            """);
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + """
+            expiry: "2027-01-01T00:00:00Z"
+            active-from: "2026-03-01"
+            codes: [SPRING-A, SPRING-B]
+            """);
+        Files.writeString(bundles.resolve("timed.yml"), "vouchers: [timed 2, example]\n");
+
+        assertThat(manager.reload()).isEmpty();
+        assertThat(registry.voucherIds()).containsExactly("example", "timed");
+        assertThat(registry.codeCount()).isEqualTo(4);
+        assertThat(registry.bundleIds()).containsExactly("example", "timed");
+        assertThat(manager.reloadOne("timed")).isEmpty();
+    }
+
+    @Test
+    void warnsOfACodeWhoseExpiryIsARelativeDurationAndStillLoadsIt() throws Exception {
+        Files.writeString(codes.resolve("promo.yml"), GOOD_CODE + "expiry: 30d\n");
+        Files.writeString(codes.resolve("spring.yml"), GOOD_CODE + "expiry: 12h\ncodes: [SPRING-A, SPRING-B]\n");
+
+        assertThat(manager.reload()).containsExactly(
+            "promo.yml: expiry '30d' is a relative duration, and a code has no give time to count it from, so the"
+                + " code never expires; set a date such as 2026-12-31 instead",
+            "spring.yml: expiry '12h' is a relative duration, and a code has no give time to count it from, so the"
+                + " code never expires; set a date such as 2026-12-31 instead");
+        assertThat(registry.findCode("promo")).isNotNull();
+        assertThat(registry.findCode("SPRING-B")).isNotNull();
+        assertThat(manager.reloadOne("promo")).containsExactly(
+            "promo.yml: expiry '30d' is a relative duration, and a code has no give time to count it from, so the"
+                + " code never expires; set a date such as 2026-12-31 instead");
+    }
+
+    @Test
+    void warnsThatEveryRedeemRefusesACodeWhoseRelativeExpiryIsZeroOrLessAndStillLoadsIt() throws Exception {
+        Files.writeString(codes.resolve("never.yml"), GOOD_CODE + "expiry: 0d\n");
+        Files.writeString(codes.resolve("past.yml"), GOOD_CODE + "expiry: -1h\n");
+
+        assertThat(manager.reload()).containsExactly(
+            "never.yml: expiry '0d' is a relative duration of zero or less, so /voucher redeem refuses the code as"
+                + " expired every time; set a date such as 2026-12-31 instead, or leave expiry out for a code that"
+                + " never expires",
+            "past.yml: expiry '-1h' is a relative duration of zero or less, so /voucher redeem refuses the code as"
+                + " expired every time; set a date such as 2026-12-31 instead, or leave expiry out for a code that"
+                + " never expires");
+        Instant now = Instant.now();
+        for (String key : List.of("never", "past")) {
+            VoucherCode code = registry.findCode(key);
+            assertThat(code).as(key).isNotNull();
+            assertThat(Expiry.isExpired(Expiry.resolve(code.expiry(), now), now)).as(key).isTrue();
+        }
     }
 
     @Test
@@ -693,6 +879,121 @@ class ConfigManagerTest {
             "promo.yml: code 'SUMMER' is also in promo.old.yml; the one in promo.yml is used");
         assertThat(registry.codeFile("summer")).isEqualTo("promo");
         assertThat(registry.codeFileName("promo")).isEqualTo("promo.yml");
+    }
+
+    @Test
+    void ofTwoVoucherFilesWithOneIdKeyTheOneWhoseNameSortsLastIsLoadedAndTheOtherReported() throws Exception {
+        Files.writeString(vouchers.resolve("first.yml"), "id: vip\n" + voucher("first"));
+        Files.writeString(vouchers.resolve("second.yml"), "id: vip\n" + voucher("second"));
+
+        assertThat(manager.reload()).containsExactly("first.yml: not loaded, as second.yml has the same voucher id");
+        assertThat(registry.voucherIds()).containsExactly("vip");
+        assertThat(registry.getVoucher("vip")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("second");
+    }
+
+    @Test
+    void reportsVoucherIdsThatDifferOnlyInCaseAgainstTheFileLoadedLast() throws Exception {
+        Files.writeString(vouchers.resolve("Crate.yml"), voucher("file name"));
+        Files.writeString(vouchers.resolve("b.yml"), "id: crate\n" + voucher("b"));
+        Files.writeString(vouchers.resolve("c.yml"), "id: CRATE\n" + voucher("c"));
+        Files.writeString(vouchers.resolve("d.yml"), "id: other\n" + voucher("d"));
+
+        assertThat(manager.reload()).containsExactly(
+            "Crate.yml: not loaded, as c.yml has the same voucher id",
+            "b.yml: not loaded, as c.yml has the same voucher id");
+        assertThat(registry.voucherIds()).containsExactly("CRATE", "other");
+        assertThat(registry.getVoucher("crate")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("c");
+    }
+
+    @Test
+    void aVoucherFileThatFailsToLoadLeavesItsIdToTheFileLoadedBefore() throws Exception {
+        Files.writeString(vouchers.resolve("a.yml"), "id: starter\n" + voucher("a"));
+        Files.writeString(vouchers.resolve("starter.yml"), "item:\n  material: carrots\n");
+
+        assertThat(manager.reload())
+            .containsExactly("starter.yml: item.material 'carrots' is not an obtainable item");
+        assertThat(registry.getVoucher("starter")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("a");
+
+        Files.writeString(vouchers.resolve("starter.yml"), voucher("starter"));
+        assertThat(manager.reloadOne("starter"))
+            .containsExactly("starter.yml: loaded in place of a.yml, which has the same voucher id");
+        assertThat(registry.getVoucher("starter")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("starter");
+    }
+
+    @Test
+    void reloadingOneFileLoadsItInPlaceOfTheFileWithTheSameVoucherIdAndReportsThatFile() throws Exception {
+        Files.writeString(vouchers.resolve("first.yml"), "id: vip\n" + voucher("first"));
+        Files.writeString(vouchers.resolve("second.yml"), "id: VIP\n" + voucher("second"));
+        assertThat(manager.reload()).containsExactly("first.yml: not loaded, as second.yml has the same voucher id");
+
+        assertThat(manager.reloadOne("first"))
+            .containsExactly("first.yml: loaded in place of second.yml, which has the same voucher id");
+        assertThat(registry.getVoucher("vip")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("first");
+        assertThat(manager.reloadOne("first")).isEmpty();
+        assertThat(manager.reloadOne("second"))
+            .containsExactly("second.yml: loaded in place of first.yml, which has the same voucher id");
+        assertThat(registry.voucherIds()).containsExactly("VIP");
+        assertThat(manager.reload()).containsExactly("first.yml: not loaded, as second.yml has the same voucher id");
+    }
+
+    @Test
+    void reloadingOneFileReportsNothingWhenTheFileItsIdWasLoadedFromNoLongerDefinesIt() throws Exception {
+        Path bundles = Files.createDirectories(data.resolve("bundles"));
+        Files.writeString(vouchers.resolve("old.yml"), "id: vip\n" + voucher("old"));
+        Files.writeString(vouchers.resolve("spare.yml"), "id: spare\n" + voucher("spare"));
+        Files.writeString(bundles.resolve("Kit.yml"), "vouchers: [vip]\n");
+        assertThat(manager.reload()).isEmpty();
+
+        Files.delete(vouchers.resolve("old.yml"));
+        Files.writeString(vouchers.resolve("renamed.yml"), "id: vip\n" + voucher("renamed"));
+        Files.writeString(vouchers.resolve("spare.yml"), "id: other\n" + voucher("spare"));
+        Files.writeString(vouchers.resolve("moved.yml"), "id: spare\n" + voucher("moved"));
+        Files.delete(bundles.resolve("Kit.yml"));
+        Files.writeString(bundles.resolve("kit.yml"), "vouchers: [vip 2]\n");
+
+        assertThat(manager.reloadOne("renamed")).isEmpty();
+        assertThat(manager.reloadOne("moved")).isEmpty();
+        assertThat(manager.reloadOne("kit")).isEmpty();
+        assertThat(registry.getVoucher("vip")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("renamed");
+        assertThat(registry.getVoucher("spare")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("moved");
+        assertThat(registry.getBundle("kit")).get().extracting(VoucherBundle::entries)
+            .isEqualTo(List.of(new VoucherBundle.Entry("vip", 2)));
+    }
+
+    @Test
+    void reportsVoucherAndBundleFilesWhoseNamesDifferOnlyInCase() throws Exception {
+        Path bundles = Files.createDirectories(data.resolve("bundles"));
+        Files.writeString(vouchers.resolve("Starter.yml"), voucher("upper"));
+        Files.writeString(vouchers.resolve("starter.yml"), voucher("lower"));
+        Files.writeString(bundles.resolve("Starter.yml"), "vouchers: [starter]\n");
+        Files.writeString(bundles.resolve("starter.yml"), "vouchers: [starter 2]\n");
+        try (var voucherFiles = Files.list(vouchers); var bundleFiles = Files.list(bundles)) {
+            assumeTrue(voucherFiles.count() == 2 && bundleFiles.count() == 2, "needs a case-sensitive file system");
+        }
+
+        assertThat(manager.reload()).containsExactly(
+            "Starter.yml: not loaded, as starter.yml has the same voucher id",
+            "Starter.yml: not loaded, as starter.yml has the same bundle id");
+        assertThat(registry.voucherIds()).containsExactly("starter");
+        assertThat(registry.getVoucher("Starter")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("lower");
+        assertThat(registry.getBundle("starter")).get().extracting(VoucherBundle::entries)
+            .isEqualTo(List.of(new VoucherBundle.Entry("starter", 2)));
+
+        assertThat(manager.reloadOne("Starter")).containsExactly(
+            "Starter.yml: loaded in place of starter.yml, which has the same voucher id",
+            "Starter.yml: loaded in place of starter.yml, which has the same bundle id");
+        assertThat(registry.getVoucher("starter")).get().extracting(voucher -> voucher.rewards().getFirst().payload())
+            .isEqualTo("upper");
+        assertThat(registry.getBundle("starter")).get().extracting(VoucherBundle::entries)
+            .isEqualTo(List.of(new VoucherBundle.Entry("starter", 1)));
     }
 
     @Test
