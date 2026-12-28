@@ -359,7 +359,7 @@ class ConfigManagerTest {
             """);
         Path imported = Files.createDirectories(plugins.resolve("ProVouchers"));
         VoucherRegistry loaded = new VoucherRegistry();
-        assertThat(new CrazyVouchersMigrator(imported.toFile(), loaded).migrate().imported())
+        assertThat(new CrazyVouchersMigrator(imported.toFile(), loaded, List::of).migrate().imported())
             .containsExactly("voucher example-arg");
 
         assertThat(manager(imported, loaded).reload()).filteredOn(error -> error.contains("%arg%"))
