@@ -164,9 +164,9 @@ All notable changes to ProVouchers are documented here. This project follows
   without a weight had weight 1, so a redeem ran only one entry and the entries without a
   weight almost never ran.
 - On a voucher, a `random-commands` weight of 0 or below marks an entry without a weight,
-  and on a code a weight of -1 does, as in CrazyVouchers. A quoted weight, such as `weight:
-  '50'`, imports as that number, and a weight that is text but not a number, such as
-  `weight: heavy`, marks an entry without a weight. Each used to be written as a weight
+  and on a code a weight of -1 does, as in CrazyVouchers. A quoted weight, such as
+  `weight: '50'`, imports as that number, and a weight that is text but not a number, such
+  as `weight: heavy`, marks an entry without a weight. Each used to be written as a weight
   ProVouchers refuses, so the file did not load. When the weights add up to infinity, as
   with `weight: .inf`, CrazyVouchers runs the last weighted entry on every redeem, so the
   import writes no other weighted entry and prints a line naming that one, which it imports
@@ -206,11 +206,12 @@ All notable changes to ProVouchers are documented here. This project follows
   it checks.
 - `/voucher reload` and the load at startup report two voucher files that define one voucher
   id, through an `id:` key or with ids that differ only in case. Each file not loaded gets
-  one error naming the file loaded instead, such as `starter.yml: not loaded, as welcome.yml
-  has the same voucher id`, and two bundle files whose names differ only in case are reported
-  the same way. The file whose name sorts last, with uppercase letters before lowercase ones,
-  is still the one loaded; the other used to be dropped without a word. `/voucher reload <id>`
-  still loads the file it names and reports the file it replaces.
+  one error naming the file loaded instead, such as
+  `starter.yml: not loaded, as welcome.yml has the same voucher id`, and two bundle files
+  whose names differ only in case are reported the same way. The file whose name sorts last,
+  with uppercase letters before lowercase ones, is still the one loaded; the other used to
+  be dropped without a word. `/voucher reload <id>` still loads the file it names and
+  reports the file it replaces.
 - A code whose `expiry` is a relative duration loads with a warning from `/voucher reload`,
   since a code has no give time to count the duration from. For a positive duration, such
   as `expiry: 30d`, the warning says the code never expires; for zero or less, such as
