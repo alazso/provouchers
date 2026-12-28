@@ -6,6 +6,26 @@ All notable changes to ProVouchers are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+- `/voucher reload` and the load at startup report two voucher files that define one voucher
+  id, through an `id:` key or with ids that differ only in case. Each file not loaded gets
+  one error naming the file loaded instead, such as `starter.yml: not loaded, as welcome.yml
+  has the same voucher id`, and two bundle files whose names differ only in case are reported
+  the same way. The file whose name sorts last, with uppercase letters before lowercase ones,
+  is still the one loaded; the other used to be dropped without a word. `/voucher reload <id>`
+  still loads the file it names and reports the file it replaces.
+- A code whose `expiry` is a relative duration loads with a warning from `/voucher reload`,
+  since a code has no give time to count the duration from. For a positive duration, such
+  as `expiry: 30d`, the warning says the code never expires; for zero or less, such as
+  `expiry: 0d`, it says `/voucher redeem` refuses the code as expired every time. Set a date
+  such as `2026-12-31` instead.
+- A voucher whose rewards or `discord-webhooks` payload templates use `%arg%` loads with a
+  note from `/voucher reload` that `%arg%` is always empty when a held voucher is redeemed,
+  and that only a Stash card given by `/voucher stashgive <player> <id> <amount> <argument>`
+  fills it. `has-argument` has no effect on a voucher.
+- `/voucher import` lists the reload errors that follow an import with their count and text.
+  Each one used to print as `{error}`.
+
 ## [1.9.0] - 2026-12-25
 
 ### Added

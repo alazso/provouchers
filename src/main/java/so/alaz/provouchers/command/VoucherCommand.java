@@ -879,7 +879,9 @@ public final class VoucherCommand {
             "imported", result.imported().size(), "skipped", result.skipped().size()));
         reportLines(source, viewer, "command.import.skipped-line", result.skipped());
         reportLines(source, viewer, "command.import.warning-line", result.warnings());
-        reportLines(source, viewer, "command.reload.error-line", loadErrors);
+        if (!loadErrors.isEmpty()) {
+            reportReloadErrors(source, viewer, loadErrors);
+        }
     }
 
     /** Reports every line, without truncation. */
