@@ -163,14 +163,14 @@ All notable changes to ProVouchers are documented here. This project follows
   more entries without a weight, these used to be merged into one draw where each entry
   without a weight had weight 1, so a redeem ran only one entry and the entries without a
   weight almost never ran.
-- On a voucher, a `random-commands` weight of 0 or below marks an entry without a weight, and
-  on a code a weight of -1 does, as in CrazyVouchers. A quoted weight, such as
-  `weight: '50'`, imports as that number, and a weight that is text but not a number, such as
-  `weight: heavy`, marks an entry without a weight. When the weights add up to infinity, as
+- On a voucher, a `random-commands` weight of 0 or below marks an entry without a weight,
+  and on a code a weight of -1 does, as in CrazyVouchers. A quoted weight, such as `weight:
+  '50'`, imports as that number, and a weight that is text but not a number, such as
+  `weight: heavy`, marks an entry without a weight. Each used to be written as a weight
+  ProVouchers refuses, so the file did not load. When the weights add up to infinity, as
   with `weight: .inf`, CrazyVouchers runs the last weighted entry on every redeem, so the
   import writes no other weighted entry and prints a line naming that one, which it imports
-  with weight 1 when it has commands. Each used to be written as a weight ProVouchers
-  refuses, so the file did not load.
+  with weight 1 when it has commands.
 - A `random-commands` key with a dot, such as `tier.gold`, imports as one entry, as
   CrazyVouchers reads it. The import used to read it as a section inside an entry `tier`,
   so its commands were not imported.
