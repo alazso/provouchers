@@ -616,7 +616,8 @@ public final class ConfigManager {
     /**
      * Notes, without blocking the load, when a voucher uses deprecated curly-brace placeholders, when any of its
      * text, its {@code items:} map included, holds the CrazyVouchers random amount {@code {random}:}, and when its
-     * rewards or its webhook payload templates use the argument, which only a Stash card given with one fills.
+     * rewards or its webhook payload templates use the argument, which only a Stash card given with one fills. The
+     * node of a {@code permission} condition is left out of both text checks, since no placeholder fills it.
      */
     private static void warnVoucherPlaceholders(String fileName, Voucher voucher, List<String> errors) {
         List<String> texts = new ArrayList<>(voucher.lore());
@@ -681,7 +682,8 @@ public final class ConfigManager {
     /**
      * Notes, without blocking the load, when a code uses deprecated curly-brace placeholders, when its text holds the
      * CrazyVouchers random amount {@code {random}:}, and when its rewards or its webhook payload templates use the
-     * argument without {@code has-argument: true}.
+     * argument without {@code has-argument: true}. The node of a {@code permission} condition is left out of both
+     * text checks, since no placeholder fills it.
      */
     private static void warnCodePlaceholders(String fileName, VoucherCode code, List<String> errors) {
         List<String> texts = new ArrayList<>();
@@ -729,6 +731,10 @@ public final class ConfigManager {
                 && WebhookPayload.anyString(webhook.payload(), Placeholders::mentionsArg));
     }
 
+    /**
+     * Adds to {@code out} the payload of each reward and each text value of each condition, except the node of a
+     * {@code permission} condition, which the condition checks exactly as written, with no placeholder filled.
+     */
     private static void addRewardAndConditionText(List<String> out, List<RewardLine> rewards,
                                                   List<RewardSet> random, List<Map<String, Object>> conditions) {
         for (RewardLine reward : rewards) {
@@ -740,8 +746,9 @@ public final class ConfigManager {
             }
         }
         for (Map<String, Object> condition : conditions) {
-            for (Object value : condition.values()) {
-                if (value instanceof String text) {
+            boolean permission = condition.get("type") instanceof String type && type.equalsIgnoreCase("permission");
+            for (Map.Entry<String, Object> entry : condition.entrySet()) {
+                if (entry.getValue() instanceof String text && !(permission && entry.getKey().equals("permission"))) {
                     out.add(text);
                 }
             }

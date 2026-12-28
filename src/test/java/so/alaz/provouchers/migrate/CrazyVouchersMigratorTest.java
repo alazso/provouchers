@@ -104,9 +104,11 @@ class CrazyVouchersMigratorTest {
         assertThat(voucher.definedItems().get("imported_1").lore())
             .containsExactly("<yellow>line one", "<gray>line two");
         assertThat(voucher.randomRewards()).hasSize(2);
-        // An inline weight is dropped when the entry sets an explicit weight.
         assertThat(voucher.randomRewards().get(0).rewards().get(0).payload())
-            .isEqualTo("eco give %player% 100");
+            .isEqualTo("70 eco give %player% 100");
+        assertThat(result.warnings()).contains("rank-up: random-commands entry '1' runs '70 eco give {player} 100',"
+            + " which starts with a number, as the older inline weight did; CrazyVouchers 6.0.2 runs the number as part"
+            + " of the command, so it is imported as written");
         assertThat(voucher.effects().sound()).startsWith("block.amethyst_block.step");
     }
 
@@ -2323,6 +2325,8 @@ class CrazyVouchersMigratorTest {
         writeVoucher("Hundred", "voucher:\n  item: 'paper'\n  random-commands:\n" + randomEntries(10, 10));
         writeVoucher("Too-Many", "voucher:\n  item: 'paper'\n  commands: [ 'say {player} opened it' ]\n"
             + "  random-commands:\n" + randomEntries(11, 10));
+        writeVoucher("Gap-Too-Many", "voucher:\n  item: 'paper'\n  commands: [ 'say {player} opened it' ]\n"
+            + "  random-commands:\n" + randomEntries(10, 10) + "    \"gap\":\n      weight: 1\n      commands: []\n");
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
         Voucher hundred = importedVoucher("hundred");
@@ -2332,10 +2336,14 @@ class CrazyVouchersMigratorTest {
         assertThat(tooMany.enabled()).isFalse();
         assertThat(tooMany.randomRewards()).isEmpty();
         assertThat(tooMany.rewards()).extracting(reward -> reward.payload()).containsExactly("say %player% opened it");
-        assertThat(heldLines(result)).containsExactly("held for review: voucher too-many: random-commands has 11"
-            + " entries without a weight and 10 with one, and CrazyVouchers runs one of each on every redeem, which"
-            + " takes 110 random-rewards sets, one for each pair, while the import writes at most 100, so"
-            + " random-commands is not written");
+        assertThat(importedVoucher("gap-too-many").randomRewards()).isEmpty();
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher gap-too-many: random-commands has 10 entries without a weight and 11 with one,"
+                + " and CrazyVouchers runs one of each on every redeem, which takes 110 random-rewards sets, one for"
+                + " each pair, while the import writes at most 100, so random-commands is not written",
+            "held for review: voucher too-many: random-commands has 11 entries without a weight and 10 with one, and"
+                + " CrazyVouchers runs one of each on every redeem, which takes 110 random-rewards sets, one for each"
+                + " pair, while the import writes at most 100, so random-commands is not written");
     }
 
     @Test
@@ -2533,6 +2541,230 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
+    void dropsAnEntryWithNoCommandsWithoutAHoldWhenNoOtherEntryOfItsPoolHasCommands() throws Exception {
+        writeVoucher("Empty-First", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "a":
+                  commands: []
+                "b":
+                  weight: 10
+                  commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Empty-Weighted", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "a":
+                  commands: [ 'give {player} bread 1' ]
+                "b":
+                  weight: 30
+                  commands: []
+            """);
+        writeVoucher("Empty-Beside-Weights", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "1":
+                  weight: 60
+                  commands: [ 'give {player} iron_ingot 1' ]
+                "2":
+                  weight: 40
+                  commands: [ 'give {player} gold_ingot 1' ]
+                "3":
+                  commands: []
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher emptyFirst = importedVoucher("empty-first");
+        assertThat(emptyFirst.enabled()).isTrue();
+        assertThat(emptyFirst.rewards()).isEmpty();
+        assertThat(emptyFirst.randomRewards()).singleElement().satisfies(set -> {
+            assertThat(set.weight()).isEqualTo(10.0);
+            assertThat(set.rewards()).extracting(reward -> reward.payload()).containsExactly("give %player% diamond 1");
+        });
+        Voucher emptyWeighted = importedVoucher("empty-weighted");
+        assertThat(emptyWeighted.enabled()).isTrue();
+        assertThat(emptyWeighted.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("give %player% bread 1");
+        assertThat(emptyWeighted.randomRewards()).isEmpty();
+        Voucher besideWeights = importedVoucher("empty-beside-weights");
+        assertThat(besideWeights.enabled()).isTrue();
+        assertThat(besideWeights.randomRewards()).extracting(set -> set.weight()).containsExactly(60.0, 40.0);
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void holdsAnEntryWeightedNanAndDrawsOnlyTheLastWeightedEntryWhenTheWeightsAddUpToInfinity() throws Exception {
+        writeVoucher("Nan-Weight", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "a":
+                  weight: .nan
+                  commands: [ 'give {player} diamond 64' ]
+                "b":
+                  weight: 10
+                  commands: [ 'give {player} dirt 1' ]
+            """);
+        writeCode("Nan-Code", """
+            voucher-code:
+              code: 'NANCODE'
+              options:
+                enabled: true
+              random-commands:
+                "a":
+                  weight: 'NaN'
+                  commands: [ 'eco give {player} 500' ]
+                "b":
+                  commands: [ 'eco give {player} 5' ]
+                "c":
+                  weight: 10
+                  commands: [ 'eco give {player} 50' ]
+            """);
+        writeVoucher("Endless", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "a":
+                  weight: .inf
+                  commands: [ 'give {player} diamond 64' ]
+                "b":
+                  weight: 10
+                  commands: [ '10 give {player} dirt 1' ]
+                "c":
+                  weight: 5
+                  commands: [ 'give {player} stone 1' ]
+                "d":
+                  commands: [ 'give {player} bread 1' ]
+                "e":
+                  weight: -.inf
+                  commands: [ 'give {player} apple 1' ]
+            """);
+        writeCode("Endless-Code", """
+            voucher-code:
+              code: 'ENDLESS'
+              options:
+                enabled: true
+              random-commands:
+                "a":
+                  weight: -.inf
+                  commands: [ 'eco give {player} 9' ]
+                "b":
+                  weight: 1.0e+308
+                  commands: [ 'eco give {player} 1' ]
+                "c":
+                  weight: 1.0e+308
+                  commands: [ 'eco give {player} 2' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher nan = importedVoucher("nan-weight");
+        assertThat(nan.enabled()).isFalse();
+        assertThat(nan.rewards()).isEmpty();
+        assertThat(nan.randomRewards()).singleElement().satisfies(set -> {
+            assertThat(set.weight()).isEqualTo(10.0);
+            assertThat(set.rewards()).extracting(reward -> reward.payload()).containsExactly("give %player% dirt 1");
+        });
+        VoucherCode nanCode = importedCode("nan-code");
+        assertThat(nanCode.enabled()).isFalse();
+        assertThat(nanCode.rewards()).extracting(reward -> reward.payload()).containsExactly("eco give %player% 5");
+        assertThat(nanCode.randomRewards()).singleElement().satisfies(set -> assertThat(set.weight()).isEqualTo(10.0));
+        Voucher endless = importedVoucher("endless");
+        assertThat(endless.enabled()).isTrue();
+        assertThat(endless.randomRewards()).extracting(set -> set.weight()).containsExactly(1.0, 1.0);
+        assertThat(endless.randomRewards())
+            .extracting(set -> set.rewards().stream().map(reward -> reward.payload()).toList())
+            .containsExactly(
+                List.of("give %player% bread 1", "give %player% stone 1"),
+                List.of("give %player% apple 1", "give %player% stone 1"));
+        VoucherCode endlessCode = importedCode("endless-code");
+        assertThat(endlessCode.enabled()).isFalse();
+        assertThat(endlessCode.randomRewards()).singleElement().satisfies(set -> {
+            assertThat(set.weight()).isEqualTo(1.0);
+            assertThat(set.rewards()).extracting(reward -> reward.payload()).containsExactly("eco give %player% 2");
+        });
+        String nanReason = ", which is neither above 0 nor 0 or below, so CrazyVouchers never draws it, and it is not"
+            + " written";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher nan-weight: random-commands entry 'a' has weight NaN" + nanReason,
+            "held for review: code nan-code: random-commands entry 'a' has weight NaN" + nanReason,
+            "held for review: code endless-code: random-commands entry 'a' has weight -Infinity, which CrazyVouchers"
+                + " never draws on a code (only -1 marks an entry without a weight), so it is not written");
+        String endlessLine = ": the random-commands weights add up to infinity, with which CrazyVouchers draws the last"
+            + " weighted entry, 'c', on every redeem and never another weighted entry, so only that entry is imported"
+            + " as a weighted entry, with weight 1";
+        assertThat(result.warnings()).contains("endless" + endlessLine, "endless-code" + endlessLine)
+            .noneMatch(w -> w.startsWith("endless: random-commands entry"));
+    }
+
+    @Test
+    void givesACarriedTokenTheNumberOfItsLatestDrawOnTheRedeemPath() throws Exception {
+        writeVoucher("Redrawn", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'eco give {player} {random}:10-20'
+                - 'give {player} diamond {random}:10-20'
+                - 'say {player} got {random}:2-2 {random}:10-20'
+            """);
+        writeVoucher("Carried-Into-Set", """
+            voucher:
+              item: 'paper'
+              random-commands:
+                "1":
+                  commands: [ 'give {player} gold_ingot {random}:5-8' ]
+                "2":
+                  weight: 50
+                  commands: [ 'say {player} rolled {random}:2-2 {random}:5-8' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("redrawn").rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "eco give %player% %random:10-19:cv1%",
+            "give %player% diamond %random:10-19:cv2%",
+            "say %player% got {random}:2-2 %random:10-19:cv2%");
+        Voucher intoSet = importedVoucher("carried-into-set");
+        assertThat(intoSet.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("give %player% gold_ingot %random:5-7:cv1%");
+        assertThat(intoSet.randomRewards()).singleElement().satisfies(set -> assertThat(set.rewards())
+            .extracting(reward -> reward.payload())
+            .containsExactly("say %player% rolled {random}:2-2 %random:5-7:cv1%"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void holdsACommandWithARandomAmountThatCrazyVouchersLeavesAsWritten() throws Exception {
+        writeVoucher("Curly", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'give {player} diamond {random:1-10}'
+                - 'eco give {player} %random:5-50%'
+                - 'say {player} {random:1-3} {random:1-3} %random:2-4:x%'
+                - 'give {player} emerald {random}:1-3'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("curly");
+        assertThat(voucher.enabled()).isFalse();
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "give %player% diamond {random:1-10}",
+            "eco give %player% %random:5-50%",
+            "say %player% {random:1-3} {random:1-3} %random:2-4:x%",
+            "give %player% emerald %random:1-2%");
+        String leaves = ", which CrazyVouchers leaves as written, while ProVouchers draws a number for ";
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher curly: the command 'give {player} diamond {random:1-10}' holds {random:1-10}"
+                + leaves + "it",
+            "held for review: voucher curly: the command 'eco give {player} %random:5-50%' holds %random:5-50%"
+                + leaves + "it",
+            "held for review: voucher curly: the command 'say {player} {random:1-3} {random:1-3} %random:2-4:x%'"
+                + " holds {random:1-3} and %random:2-4:x%" + leaves + "each");
+    }
+
+    @Test
     void leavesNoRandomTextInTheExampleVoucherAndTheStarterMoneyCode() throws Exception {
         String randomCommands = """
               random-commands:
@@ -2665,7 +2897,7 @@ class CrazyVouchersMigratorTest {
         assertThat(code.conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
             .containsEntry("type", "permission").containsEntry("permission", "vouchers.code.{arg}"));
         assertThat(heldLines(result)).isEmpty();
-        assertThat(configManager(registry).reload()).noneMatch(line -> line.contains("without has-argument"));
+        assertThat(configManager(registry).reload()).isEmpty();
     }
 
     @Test
@@ -2685,8 +2917,35 @@ class CrazyVouchersMigratorTest {
         VoucherCode code = importedCode("lab");
         assertThat(code.code()).isEqualTo("R&D");
         assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly(
-            "say R&D <green>ready", "lp user %player% parent add &R&D", "<green>R&D redeemed.");
+            "say R&D &aready", "lp user %player% parent add &R&D", "<green>R&D redeemed.");
         assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void keepsTheColorCodesOfACommandAsWritten() throws Exception {
+        writeVoucher("Vip-Tag", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'lp user {player} meta setprefix "&a[VIP] "'
+              random-commands:
+                "1":
+                  weight: 10
+                  commands: [ 'broadcast &6{player} &ropened a &#FFAA00crate' ]
+              chance-commands:
+                - '50 say §cluck'
+              options:
+                message: '&aYou are a VIP now.'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("vip-tag");
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload()).containsExactly(
+            "lp user %player% meta setprefix \"&a[VIP] \"", "<green>You are a VIP now.");
+        assertThat(voucher.randomRewards()).extracting(set -> set.rewards().getFirst().payload())
+            .containsExactly("say §cluck", "broadcast &6%player% &ropened a &#FFAA00crate");
+        assertThat(heldLines(result)).containsExactly("held for review: voucher vip-tag: chance-commands are"
+            + " converted to random-rewards, but CrazyVouchers 6.0.2 never runs them, though earlier versions did");
     }
 
     @Test

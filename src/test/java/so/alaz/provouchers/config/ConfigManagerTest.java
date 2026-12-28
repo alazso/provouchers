@@ -350,6 +350,40 @@ class ConfigManagerTest {
     }
 
     @Test
+    void leavesTheNodeOfAPermissionConditionOutOfThePlaceholderNotes() throws Exception {
+        Files.writeString(vouchers.resolve("gate.yml"), """
+            item:
+              material: PAPER
+            rewards:
+              - "command: give %player% diamond 1"
+            conditions:
+              - type: permission
+                permission: "vouchers.{player}.{random}:1-2"
+            """);
+        Files.writeString(codes.resolve("spring.yml"), """
+            rewards:
+              - "command: eco give %player% 25"
+            conditions:
+              - type: Permission
+                permission: "vouchers.code.{arg}"
+            """);
+        Files.writeString(codes.resolve("deny.yml"), """
+            rewards:
+              - "command: eco give %player% 25"
+            conditions:
+              - type: permission
+                permission: "vouchers.code.spring"
+                deny: "<red>Not for you, {player}."
+            """);
+
+        assertThat(manager.reload()).containsExactly("deny.yml: uses deprecated curly-brace placeholders ({player},"
+            + " {arg}, {random:..}); switch to %player%, %arg%, and %random:..% (the curly-brace form still works for"
+            + " now)");
+        assertThat(registry.getVoucher("gate")).isPresent();
+        assertThat(registry.findCode("spring")).isNotNull();
+    }
+
+    @Test
     void notesACodeWhoseWebhookTemplateUsesTheArgumentWithoutHasArgument() throws Exception {
         Files.writeString(codes.resolve("refer.yml"), """
             discord-webhooks:
