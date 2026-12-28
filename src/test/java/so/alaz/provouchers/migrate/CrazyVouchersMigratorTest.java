@@ -1000,6 +1000,94 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
+    void countsEachRunItsWrittenDefinitionsAndEachHeldDefinitionOnceForTheImportMetrics() throws Exception {
+        writeVoucher("Daily-Kit", """
+            voucher:
+              item: 'chest'
+              commands:
+                - 'kit daily {player}'
+            """);
+        writeVoucher("Taken", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'give {player} apple 1'
+            """);
+        writeCode("Welcome", """
+            voucher-code:
+              code: 'WELCOME'
+              commands:
+                - 'eco give {player} 100'
+              options:
+                enabled: true
+            """);
+        writeCode("Retired", """
+            voucher-code:
+              code: 'RETIRED'
+              commands:
+                - 'eco give {player} 50'
+              options:
+                enabled: false
+                whitelist-worlds:
+                  toggle: true
+                  worlds: [ 'world_nether' ]
+                permission:
+                  blacklist-permission:
+                    toggle: true
+                    permissions: [ 'group.staff' ]
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        registry.register(VoucherParser.parseVoucher(yaml("item:\n  material: PAPER\n"), "taken"));
+        CrazyVouchersMigrator migrator = importer(registry);
+        MetricCounters counters = new MetricCounters();
+
+        MigrationReport result = migrator.migrate();
+        counters.recordImport(result);
+
+        assertThat(result.imported()).containsExactlyInAnyOrder("voucher daily-kit", "code welcome", "code retired");
+        assertThat(result.held()).containsExactly("code retired");
+        assertThat(heldLines(result)).as("two reasons and the line that it is disabled in CrazyVouchers too")
+            .hasSize(3).allMatch(line -> line.startsWith("held for review: code retired: "));
+        assertThat(result.skipped()).singleElement().asString().startsWith("voucher taken: ");
+        assertThat(counters.importsRun()).isEqualTo(1);
+        assertThat(counters.definitionsImported()).isEqualTo(3);
+        assertThat(counters.definitionsHeld()).isEqualTo(1);
+
+        MigrationReport again = migrator.migrate();
+        counters.recordImport(again);
+
+        assertThat(again.imported()).as("every id exists after the first run").isEmpty();
+        assertThat(again.held()).isEmpty();
+        assertThat(heldLines(again)).isEmpty();
+        assertThat(counters.importsRun()).isEqualTo(2);
+        assertThat(counters.definitionsImported()).isEqualTo(3);
+        assertThat(counters.definitionsHeld()).isEqualTo(1);
+    }
+
+    @Test
+    void reportsAHeldDefinitionWhoseFileCannotBeWrittenAsSkippedAndNotHeld() throws Exception {
+        writeVoucher("No-Staff", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'give {player} diamond 1'
+              options:
+                permission:
+                  blacklist-permission:
+                    toggle: true
+                    permissions: [ 'group.staff' ]
+            """);
+        Files.createDirectories(plugins.resolve("ProVouchers/vouchers/no-staff.yml"));
+
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).isEmpty();
+        assertThat(result.held()).isEmpty();
+        assertThat(result.skipped()).singleElement().asString()
+            .startsWith("voucher no-staff: could not write file");
+    }
+
+    @Test
     void heldDefinitionsLoadAndRefuseEveryPlayerAfterTheReload() throws Exception {
         writeVoucher("No-Staff", """
             voucher:

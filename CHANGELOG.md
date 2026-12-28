@@ -37,6 +37,12 @@ All notable changes to ProVouchers are documented here. This project follows
   again with these checks, move their files out of `plugins/ProVouchers/vouchers` and
   `plugins/ProVouchers/codes`, run `/voucher reload` so ProVouchers unloads them, run
   `/voucher import crazyvouchers`, then copy back any edits you had made.
+- The `imports_run` metric counts each `/voucher import crazyvouchers` run that finds the
+  `plugins/CrazyVouchers` folder, including a run that imports nothing. The
+  `definitions_imported` metric counts the vouchers and codes those runs write, and
+  `definitions_held` counts those of them written with `enabled: false` for review, once for
+  each voucher or code however many `held for review:` lines name it. A voucher or code the
+  import skips counts in neither. The metrics count runs and definitions, never an id.
 
 ### Fixed
 - `/voucher import crazyvouchers` reads the `toggle` of `whitelist-worlds`,

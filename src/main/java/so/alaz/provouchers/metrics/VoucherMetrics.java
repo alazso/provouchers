@@ -141,7 +141,11 @@ public final class VoucherMetrics {
             MetricChart.counter("code_limits_reached", counters::codeLimitsReached),
             // Shop
             MetricChart.number("shop_listings", () -> shopEnabled ? shopListings(config.get()) : 0),
-            MetricChart.counter("shop_purchases", counters::shopPurchases));
+            MetricChart.counter("shop_purchases", counters::shopPurchases),
+            // Imports
+            MetricChart.counter("imports_run", counters::importsRun),
+            MetricChart.counter("definitions_imported", counters::definitionsImported),
+            MetricChart.counter("definitions_held", counters::definitionsHeld));
     }
 
     private static List<String> activeIntegrations() {

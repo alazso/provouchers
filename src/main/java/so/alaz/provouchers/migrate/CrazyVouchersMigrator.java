@@ -65,17 +65,18 @@ public final class CrazyVouchersMigrator implements Migrator {
     @Override
     public MigrationReport migrate() {
         List<String> imported = new ArrayList<>();
+        List<String> held = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
 
         forEachSection(new File(sourceDir, "vouchers"), "voucher",
             new File(sourceDir, "vouchers.yml"), "vouchers",
-            (name, section) -> importVoucher(name, section, imported, skipped, warnings));
+            (name, section) -> importVoucher(name, section, imported, held, skipped, warnings));
         forEachSection(new File(sourceDir, "codes"), "voucher-code",
             new File(sourceDir, "codes.yml"), "voucher-codes",
-            (name, section) -> importCode(name, section, imported, skipped, warnings));
+            (name, section) -> importCode(name, section, imported, held, skipped, warnings));
 
-        return new MigrationReport(imported, skipped, warnings);
+        return new MigrationReport(imported, held, skipped, warnings);
     }
 
     @FunctionalInterface
@@ -117,8 +118,8 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
     }
 
-    private void importVoucher(String name, ConfigurationSection voucher,
-                               List<String> imported, List<String> skipped, List<String> warnings) {
+    private void importVoucher(String name, ConfigurationSection voucher, List<String> imported, List<String> held,
+                               List<String> skipped, List<String> warnings) {
         String id = sanitizeId(name);
         File target = new File(vouchersDir, id + ".yml");
         if (target.isFile() || registry.getVoucher(id).isPresent()) {
@@ -128,7 +129,9 @@ public final class CrazyVouchersMigrator implements Migrator {
         List<String> holds = new ArrayList<>();
         SequencedMap<String, Object> data = convertVoucher(voucher, warnings, holds, id);
         hold(data, holds, warnings, "voucher " + id);
-        write(target, data, id, imported, skipped, "voucher");
+        if (write(target, data, id, imported, skipped, "voucher") && !holds.isEmpty()) {
+            held.add("voucher " + id);
+        }
     }
 
     /**
@@ -344,8 +347,8 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
     }
 
-    private void importCode(String name, ConfigurationSection code,
-                            List<String> imported, List<String> skipped, List<String> warnings) {
+    private void importCode(String name, ConfigurationSection code, List<String> imported, List<String> held,
+                            List<String> skipped, List<String> warnings) {
         String id = sanitizeId(name);
         File target = new File(codesDir, id + ".yml");
         // The code value defaults to the id when unset, as in VoucherParser.parseCode.
@@ -358,7 +361,9 @@ public final class CrazyVouchersMigrator implements Migrator {
         List<String> holds = new ArrayList<>();
         SequencedMap<String, Object> data = convertCode(code, warnings, holds, id);
         hold(data, holds, warnings, "code " + id);
-        write(target, data, id, imported, skipped, "code");
+        if (write(target, data, id, imported, skipped, "code") && !holds.isEmpty()) {
+            held.add("code " + id);
+        }
     }
 
     private SequencedMap<String, Object> convertCode(ConfigurationSection c, List<String> warnings,
@@ -827,8 +832,12 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
     }
 
-    private void write(File target, Map<String, Object> data, String id,
-                       List<String> imported, List<String> skipped, String kind) {
+    /**
+     * Saves {@code data} to {@code target} and adds the definition to {@code imported}, or to {@code skipped} when the
+     * file cannot be written. Returns whether it was saved.
+     */
+    private boolean write(File target, Map<String, Object> data, String id,
+                          List<String> imported, List<String> skipped, String kind) {
         YamlConfiguration out = new YamlConfiguration();
         out.options().setHeader(List.of(
             "Imported from CrazyVouchers by /voucher import.",
@@ -840,8 +849,10 @@ public final class CrazyVouchersMigrator implements Migrator {
             target.getParentFile().mkdirs();
             out.save(target);
             imported.add(kind + " " + id);
+            return true;
         } catch (IOException ex) {
             skipped.add(kind + " " + id + ": could not write file (" + ex.getMessage() + ")");
+            return false;
         }
     }
 

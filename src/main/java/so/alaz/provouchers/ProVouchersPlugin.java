@@ -316,7 +316,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             counters::recordCodesGenerated);
         new VoucherCommand(registry, giveService, redeemHandler, configManager, previewGui, text,
             messages, diagnostics, storage, scheduler, fromhandGui, migrationService, stashService, bundleService,
-            codeBatches, this::onConfigReloaded, () -> liveSettings.get().shop().problems())
+            codeBatches, this::onConfigReloaded, () -> liveSettings.get().shop().problems(), counters)
             .register(this, getConfig().getStringList("command-aliases"));
 
         getServer().getServicesManager().register(VoucherService.class,
