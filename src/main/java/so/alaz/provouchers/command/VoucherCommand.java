@@ -35,6 +35,7 @@ import so.alaz.provouchers.gui.FromhandGui;
 import so.alaz.provouchers.gui.PreviewGui;
 import so.alaz.provouchers.limit.RewardCommands;
 import so.alaz.provouchers.locale.Messages;
+import so.alaz.provouchers.metrics.MetricCounters;
 import so.alaz.provouchers.platform.ItemBuilder;
 import so.alaz.provouchers.platform.Text;
 import so.alaz.provouchers.platform.Scheduler;
@@ -144,6 +145,7 @@ public final class VoucherCommand {
     private final BooleanSupplier configReloaded;
     /** The problems of the config.yml settings in effect, such as a shop listing that was skipped. */
     private final Supplier<List<String>> settingsProblems;
+    private final MetricCounters counters;
     /** Set when the command is registered; used to re-read config.yml on reload. */
     private Plugin plugin;
 
@@ -164,7 +166,8 @@ public final class VoucherCommand {
         BundleService bundles,
         CodeBatches codeBatches,
         BooleanSupplier configReloaded,
-        Supplier<List<String>> settingsProblems
+        Supplier<List<String>> settingsProblems,
+        MetricCounters counters
     ) {
         this.registry = registry;
         this.giveService = giveService;
@@ -183,6 +186,7 @@ public final class VoucherCommand {
         this.codeBatches = codeBatches;
         this.configReloaded = configReloaded;
         this.settingsProblems = settingsProblems;
+        this.counters = counters;
     }
 
     /** Builds and registers {@code /voucher} (with {@code aliases}) for {@code plugin}. Call during {@code onEnable}. */
@@ -874,12 +878,15 @@ public final class VoucherCommand {
             return;
         }
         MigrationReport result = migrator.migrate();
+        counters.recordImport(result);
         List<String> loadErrors = result.imported().isEmpty() ? List.of() : configManager.reload();
         reply(source, messages.get(viewer, "command.import.summary",
             "imported", result.imported().size(), "skipped", result.skipped().size()));
         reportLines(source, viewer, "command.import.skipped-line", result.skipped());
         reportLines(source, viewer, "command.import.warning-line", result.warnings());
-        reportLines(source, viewer, "command.reload.error-line", loadErrors);
+        if (!loadErrors.isEmpty()) {
+            reportReloadErrors(source, viewer, loadErrors);
+        }
     }
 
     /** Reports every line, without truncation. */

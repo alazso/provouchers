@@ -1,7 +1,10 @@
 package so.alaz.provouchers.metrics;
 
 import org.junit.jupiter.api.Test;
+import so.alaz.provouchers.migrate.MigrationReport;
 import so.alaz.provouchers.reward.RewardType;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -141,5 +144,24 @@ class MetricCountersTest {
         assertThat(bStats.takeDelta()).isEqualTo(1);
         assertThat(fastStats.peekDelta()).isEqualTo(1);
         assertThat(counters.totalRedemptions()).isZero();
+    }
+
+    @Test
+    void countsEachImportRunWithTheDefinitionsItWroteAndHeld() {
+        MetricCounters counters = new MetricCounters();
+        assertThat(counters.importsRun()).isZero();
+        assertThat(counters.definitionsImported()).isZero();
+        assertThat(counters.definitionsHeld()).isZero();
+
+        counters.recordImport(new MigrationReport(List.of("voucher daily-kit", "code welcome", "code retired"),
+            List.of("code retired"), List.of("voucher taken: a ProVouchers voucher with this id already exists"),
+            List.of("held for review: code retired: first reason", "held for review: code retired: second reason")));
+        counters.recordImport(new MigrationReport(List.of(), List.of(), List.of(), List.of()));
+
+        assertThat(counters.importsRun()).isEqualTo(2);
+        assertThat(counters.definitionsImported()).isEqualTo(3);
+        assertThat(counters.definitionsHeld()).isEqualTo(1);
+        assertThat(counters.totalRedemptions()).isZero();
+        assertThat(counters.codesGenerated()).isZero();
     }
 }

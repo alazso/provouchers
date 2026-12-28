@@ -1,5 +1,6 @@
 package so.alaz.provouchers.metrics;
 
+import so.alaz.provouchers.migrate.MigrationReport;
 import so.alaz.provouchers.reward.RewardType;
 
 import java.util.EnumMap;
@@ -33,6 +34,9 @@ public final class MetricCounters {
     private final LongAdder codeLimitsReached = new LongAdder();
     private final LongAdder shopPurchases = new LongAdder();
     private final LongAdder chanceRolls = new LongAdder();
+    private final LongAdder importsRun = new LongAdder();
+    private final LongAdder definitionsImported = new LongAdder();
+    private final LongAdder definitionsHeld = new LongAdder();
     private final Map<RewardType, LongAdder> rewardsGranted = new EnumMap<>(RewardType.class);
     private final LongAdder placeholderRequests = new LongAdder();
     private final Set<String> placeholdersRequested = ConcurrentHashMap.newKeySet();
@@ -115,6 +119,16 @@ public final class MetricCounters {
         chanceRolls.add(count);
     }
 
+    /**
+     * Records one {@code /voucher import} run that found its source, whether or not it imported anything: the
+     * definitions it wrote, and those of them it held for review.
+     */
+    public void recordImport(MigrationReport report) {
+        importsRun.increment();
+        definitionsImported.add(report.imported().size());
+        definitionsHeld.add(report.held().size());
+    }
+
     /** Records a request for one of ProVouchers' own placeholders, by its name or prefix. */
     public void recordPlaceholderRequest(String name) {
         placeholderRequests.increment();
@@ -184,6 +198,18 @@ public final class MetricCounters {
 
     public long placeholderRequests() {
         return placeholderRequests.sum();
+    }
+
+    public long importsRun() {
+        return importsRun.sum();
+    }
+
+    public long definitionsImported() {
+        return definitionsImported.sum();
+    }
+
+    public long definitionsHeld() {
+        return definitionsHeld.sum();
     }
 
     /** The placeholder names asked for since enable, sorted. */

@@ -67,6 +67,12 @@ All notable changes to ProVouchers are documented here. This project follows
   `provouchers.redeem`, which `/voucher redeem` needs, is given to every player. CrazyVouchers
   let operators skip permission and world checks, while ProVouchers conditions apply to
   operators too, so test imported vouchers and codes as a player who is not an operator.
+- The `imports_run` metric counts each `/voucher import crazyvouchers` run that finds the
+  `plugins/CrazyVouchers` folder, including a run that imports nothing. The
+  `definitions_imported` metric counts the vouchers and codes those runs write, and
+  `definitions_held` counts those of them written with `enabled: false` for review, once for
+  each voucher or code however many `held for review:` lines name it. A voucher or code the
+  import skips counts in neither. The metrics count runs and definitions, never an id.
 
 ### Fixed
 - `/voucher import crazyvouchers` reads the `toggle` of `whitelist-worlds`,
@@ -156,6 +162,24 @@ All notable changes to ProVouchers are documented here. This project follows
   `{prefix}` or `{permission}`, which ProVouchers does not fill, so they stay as written.
   `{prefix}` in a `two-step-authentication-message` is not named, since ProVouchers fills it
   there.
+- `/voucher reload` and the load at startup report two voucher files that define one voucher
+  id, through an `id:` key or with ids that differ only in case. Each file not loaded gets
+  one error naming the file loaded instead, such as `starter.yml: not loaded, as welcome.yml
+  has the same voucher id`, and two bundle files whose names differ only in case are reported
+  the same way. The file whose name sorts last, with uppercase letters before lowercase ones,
+  is still the one loaded; the other used to be dropped without a word. `/voucher reload <id>`
+  still loads the file it names and reports the file it replaces.
+- A code whose `expiry` is a relative duration loads with a warning from `/voucher reload`,
+  since a code has no give time to count the duration from. For a positive duration, such
+  as `expiry: 30d`, the warning says the code never expires; for zero or less, such as
+  `expiry: 0d`, it says `/voucher redeem` refuses the code as expired every time. Set a date
+  such as `2026-12-31` instead.
+- A voucher whose rewards or `discord-webhooks` payload templates use `%arg%` loads with a
+  note from `/voucher reload` that `%arg%` is always empty when a held voucher is redeemed,
+  and that only a Stash card given by `/voucher stashgive <player> <id> <amount> <argument>`
+  fills it. `has-argument` has no effect on a voucher.
+- `/voucher import` lists the reload errors that follow an import with their count and text.
+  Each one used to print as `{error}`.
 
 ## [1.9.0] - 2026-12-25
 

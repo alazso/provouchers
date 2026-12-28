@@ -3,6 +3,7 @@ package so.alaz.provouchers.metrics;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import so.alaz.provouchers.config.VoucherParser;
+import so.alaz.provouchers.migrate.MigrationReport;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
@@ -13,6 +14,7 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -77,7 +79,10 @@ class VoucherMetricsTest {
             "rate_limited:COUNTER",
             "code_limits_reached:COUNTER",
             "shop_listings:NUMBER",
-            "shop_purchases:COUNTER");
+            "shop_purchases:COUNTER",
+            "imports_run:COUNTER",
+            "definitions_imported:COUNTER",
+            "definitions_held:COUNTER");
     }
 
     @Test
@@ -220,6 +225,27 @@ class VoucherMetricsTest {
     }
 
     @Test
+    void reportsEachImportRunAndItsWrittenAndHeldDefinitionsOnceToEachProvider() {
+        MetricCounters counters = new MetricCounters();
+        List<MetricChart> configured = VoucherMetrics.charts(new VoucherRegistry(), counters, () -> "sqlite",
+            () -> "none", YamlConfiguration::new, false);
+        List<CounterMark> bStats = importMarks(configured);
+        List<CounterMark> fastStats = importMarks(configured);
+
+        counters.recordImport(new MigrationReport(List.of("voucher daily-kit", "code welcome", "code retired"),
+            List.of("code retired"), List.of(), List.of()));
+
+        assertThat(bStats).extracting(CounterMark::takeDelta).containsExactly(1L, 3L, 1L);
+        assertThat(fastStats).extracting(CounterMark::peekDelta).containsExactly(1L, 3L, 1L);
+        fastStats.forEach(CounterMark::commit);
+
+        counters.recordImport(new MigrationReport(List.of(), List.of(), List.of(), List.of()));
+
+        assertThat(bStats).extracting(CounterMark::takeDelta).containsExactly(1L, 0L, 0L);
+        assertThat(fastStats).extracting(CounterMark::peekDelta).containsExactly(1L, 0L, 0L);
+    }
+
+    @Test
     void chartsRewardChanceAdoptionAndRolls() {
         MetricCounters counters = new MetricCounters();
         VoucherRegistry registry = new VoucherRegistry();
@@ -260,6 +286,13 @@ class VoucherMetricsTest {
     private static VoucherCode code(String value) {
         return new VoucherCode(value, false, -1, 1, null, null, List.<Map<String, Object>>of(), List.of(), List.of(),
             Map.of(), false, true, null, Map.of(), Map.of());
+    }
+
+    /** A provider's marks on the imports_run, definitions_imported and definitions_held charts, in that order. */
+    private static List<CounterMark> importMarks(List<MetricChart> charts) {
+        return Stream.of("imports_run", "definitions_imported", "definitions_held")
+            .map(id -> new CounterMark(chart(charts, id).counterSupplier))
+            .toList();
     }
 
     private static MetricChart chart(List<MetricChart> charts, String id) {
