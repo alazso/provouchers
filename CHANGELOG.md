@@ -63,6 +63,48 @@ All notable changes to ProVouchers are documented here. This project follows
     and with an `amount` of 0 limited only the first player who redeemed it, to one redeem. A
     voucher is not held for this while `settings.dupe-protection.enabled` is on, since
     CrazyVouchers then never applied its limiter;
+  - an `item`, an `Item:` of an `items` line, the `material` of a keyed `items` entry or a
+    `sound` that CrazyVouchers 6.0.2 fails on: one with a namespace, such as
+    `minecraft:diamond`, or with a character other than `a-z`, `0-9`, `/`, `.`, `_` and `-`,
+    which for a `material` and a `sound` includes an uppercase letter, such as the
+    `BLOCK_AMETHYST_CLUSTER_STEP` of the bundled CrazyVouchers example. It also fails on a
+    blank `item`, on `paper#` with nothing after the `#` and on `#5` with nothing before it.
+    A voucher or code with any of these does not load in CrazyVouchers, while an `items`
+    line gives a red terracotta named ERROR in place of its item;
+  - an `items` line that gives that ERROR item for another reason: a `Trim` with no `!`, a
+    trim key or enchantment name with such a character, which includes the part of a
+    `Name` or `Lore` after a comma and a space, a level outside 1 to 255 on an enchantment
+    of Minecraft, or, on a banner or shield, a pattern key with such a character;
+  - a voucher `player` while its `item` is not `player_head`, or one with a space or a
+    character outside ASCII, a voucher `components.item-model` that is not a valid key, such
+    as `MyPack:wand`, a voucher `display-trim` key or `components.hide-tooltip-advanced` id
+    with such a character, which includes a namespace, such as `minecraft:enchantments`.
+    The same goes in a keyed `items` entry for `settings.player`, for an `item-model` that
+    is not a valid key, an enchantment, trim, banner pattern or `hide-tooltip-advanced` key
+    with such a character, a level outside 1 to 255 on an enchantment of Minecraft or of
+    another namespace, `settings.patterns` on an item that is not a banner or shield, and a
+    `settings.color` or `settings.rgb` of three parts that are not whole numbers of 0 to 255
+    with no space, such as `10, 20, 30`, on a leather item, potion or tipped arrow.
+    CrazyVouchers fails to load the voucher or code on each of these;
+  - an `items` entry of a craftengine or hmcwraps item, such as `craftengine@chair`, which
+    ProVouchers cannot give, so the import gives the vanilla item of that id, or a stone, in
+    its place, or a keyed `items` entry with `settings.potions`, whose effects ProVouchers
+    cannot give. An `items` entry whose id is not a vanilla item is held the same way while
+    CraftEngine or HMCWraps is the first of CraftEngine, ItemsAdder, Oraxen, Nexo and
+    HMCWraps that is enabled, since Fusion then reads the id as an item of that plugin;
+  - an `items` line whose item ends as a vanilla `Item:` that comes after an `Item:` of a
+    custom-item plugin, with every `Item:` between them a vanilla item, `stone` included, or
+    blank, such as `Item:nexo@ruby_sword, Item:diamond_sword`, since CrazyVouchers then
+    gives the vanilla item with the name, model, plugin data and other components of the
+    plugin item while that plugin has it, which ProVouchers cannot give;
+  - an `items` entry of an `enchanted_book` with enchantments, which CrazyVouchers gives as
+    stored enchantments that an anvil applies, while ProVouchers gives them to the book
+    itself;
+  - an `items` entry that glows with no enchantment and can be damaged, such as a glowing
+    `diamond_sword`, since ProVouchers makes the glow from a hidden Unbreaking I, which
+    makes it wear more slowly, or on an unbreakable one keeps each enchantment an anvil
+    gives it later out of its tooltip, while CrazyVouchers gives only the glint. On any
+    other item the import prints a line for that glow;
   - no rewards at all.
 
   A held code that is also disabled in CrazyVouchers gets one more line that says so: leave
@@ -138,11 +180,11 @@ All notable changes to ProVouchers are documented here. This project follows
   CrazyVouchers never checks them on a code. They used to become `papi` conditions.
 - The import prints a line for a voucher `cooldown` while its `limiter` is off, since
   CrazyVouchers checks the cooldown only while the limiter is on; for the `commands` of a
-  `blacklist-permission` that is on; for an `items` map in the keyed layout, which is not
-  converted; for each file that is empty, cannot be read as YAML or has no `voucher:`,
-  `voucher-code:`, `vouchers:` or `voucher-codes:` section; and for two files or entries whose
-  names become the same id, naming both. These used to be skipped without a line, and a
-  second file with a shared id was reported as an id ProVouchers already had.
+  `blacklist-permission` that is on; for each file that is empty, cannot be read as YAML or
+  has no `voucher:`, `voucher-code:`, `vouchers:` or `voucher-codes:` section; and for two
+  files or entries whose names become the same id, naming both. These used to be skipped
+  without a line, and a second file with a shared id was reported as an id ProVouchers
+  already had.
 - `/voucher import crazyvouchers` writes `{random}:min-max` in a command as
   `%random:min-(max-1)%`, such as `{random}:128-256` as `%random:128-255%`, since
   CrazyVouchers never draws `max` itself. A token written twice in one command gets one
@@ -223,6 +265,93 @@ All notable changes to ProVouchers are documented here. This project follows
   fills it. `has-argument` has no effect on a voucher.
 - `/voucher import` lists the reload errors that follow an import with their count and text.
   Each one used to print as `{error}`.
+- While `root.use-different-items-layout` is on, a keyed `items` map imports as CrazyVouchers
+  reads it, with each entry as an item reward: its `material`, `amount`, `name`, `lore`,
+  `enchantments`, `custom-model-data`, `hide-tool-tip`, `unbreakable-item` and `item-model`,
+  and its `settings` for glow, head, skull, damage, color and trim. An entry with `data`
+  imports as `custom: serialized:<data>`, and it and an item of Nexo, Oraxen or ItemsAdder
+  get the damage of `settings.damage`, 0 by default, as CrazyVouchers sets it on them. An
+  item that cannot be damaged, such as a `diamond`, gets a damage of 0 unless
+  `settings.damage` is -1, as CrazyVouchers gives it, so it does not stack with the same item
+  from elsewhere. An enchantment gets level 1, as in CrazyVouchers 6.0.2, unless its level
+  is under a key of its own name, such as `sharpness: {sharpness: 5}`. A color imports as
+  the one CrazyVouchers gives a leather item, potion or tipped arrow, where a color name it
+  does not know gives white. The import prints a line for each level it writes as 1, for a
+  color on a shield or any other item, for `settings.skull` on an entry with `data`, for
+  each item from `data` or a plugin, which CrazyVouchers makes breakable if it is
+  unbreakable while ProVouchers keeps it so, for a `hide-tooltip-advanced` that names a
+  component, and for `settings.patterns` and every other key it does not convert. The map
+  used to be skipped with a line, so the voucher or code gave none of its items.
+- `hide-tool-tip` in a keyed `items` entry and a voucher's `components.hide-tooltip` are not
+  imported while `hide-tooltip-advanced` names a component to hide, since CrazyVouchers then
+  shows the tooltip again, and the import prints a line. A voucher used to hide its whole
+  tooltip there. An id that names no component, such as `enchantment`, changes nothing, as
+  in CrazyVouchers. One that names a component of only some of Minecraft 26.1 to 26.3, such
+  as `waxed`, keeps the hidden tooltip, and the import prints a line naming those versions.
+- A `glowing: remove_glow` or `false` on a voucher, a `Glowing:false` in an `items` line and
+  a keyed `settings.glowing: remove_glow` print a line when the item glows by default, such
+  as a `nether_star`, or is read from `data` or a plugin, since CrazyVouchers removes that
+  glint and ProVouchers keeps it. On a voucher and in an `items` line they used to be
+  dropped without a line.
+- An `item` or an `Item:` written as `plugin@id` imports as `custom: plugin:id` for Nexo,
+  Oraxen and ItemsAdder, such as `nexo@ticket` as `custom: nexo:ticket`, with the vanilla
+  item of that id as its material, or a stone. A voucher whose own item is a craftengine or
+  hmcwraps item gets the vanilla item of that id, or a stone, and the import prints a line.
+  Each used to become a material that ProVouchers could not load.
+- An `item`, an `Item:` or a keyed `material` that is not a vanilla item imports as an item
+  of ItemsAdder, Oraxen or Nexo while that plugin is the first of CraftEngine, ItemsAdder,
+  Oraxen, Nexo and HMCWraps that is enabled on the server, as CrazyVouchers reads it, such
+  as `ticket` as `custom: nexo:ticket` while Nexo is the first. While CraftEngine or
+  HMCWraps is the first, a voucher's own item gets a stone with a line, and while none of
+  them is enabled, the id imports as a stone with a line, as in CrazyVouchers. An `item` or
+  `Item:` used to become a material that ProVouchers could not load.
+- `item: paper#123` imports as `material: PAPER` with `custom-model-data: 123`. A voucher's
+  `custom-model-data` imports for any whole number but -1, as in CrazyVouchers, where it
+  used to import only above 0. A second number, a text, and model data on a custom item each
+  print a line.
+- An `items` line imports as CrazyVouchers reads it. `Unbreakable-Item` and `Hide-Tool-Tip`
+  import as `unbreakable` and `hide-tooltip`, and an older enchantment name such as
+  `DAMAGE_ALL` as the enchantment it names; they used to become an enchantment or part of the
+  name. `Unbreakable-Item` removes an Unbreakable the item already has, whether it is `true`
+  or not, as in CrazyVouchers, so a second `Unbreakable-Item:true` gives none. After an
+  `Item:` of Nexo, Oraxen or ItemsAdder, the import prints a line for it, since CrazyVouchers
+  then makes that item breakable if it is unbreakable, while ProVouchers keeps it so.
+  `Custom-Model-Data` prints a line, since CrazyVouchers 6.0.2 never applies it there.
+  A line with no `Item:` gives a stone, not paper. A value keeps its spaces and loses every
+  copy of its option's name, so `Amount: 3` gives 1, `Glowing: true` gives no glow and
+  `Name:Named head` names the item `d head`, as in CrazyVouchers. The import prints a line
+  for an `Amount` or `Damage` that it reads as no number.
+- An `items` line reads its options in order, as CrazyVouchers does: a blank `Item:`
+  changes nothing, any other `Item:` sets the amount back to 1, a `Damage` applies to the
+  item as it is at that point, such as the stone a line starts with for a `Damage` before
+  any `Item:`, and an `Item:` that is neither blank nor a vanilla item drops every option
+  before it but `Name` and `Lore`. The import prints a line for an `Amount` that an `Item:`
+  sets back and for options that an `Item:` drops. A vanilla `Item:` keeps what the item
+  has, such as its damage.
+- An `items` line `Damage` on an item that cannot be damaged, such as a `diamond`, imports
+  as `damage: 0` unless it is -1, as CrazyVouchers gives it, so the item does not stack with
+  the same item from elsewhere, and the import prints a line for one above 0. On an item of
+  Nexo, Oraxen or ItemsAdder, a `Damage` of 0 or more imports as written, as in a keyed
+  `items` entry. An `items` line used to import any `Damage` as written, -1 included.
+- An enchantment name that Minecraft does not have, such as `Unbreakable:true` or
+  `Durability:500` in an `items` line or `tier` in a keyed `items` entry, is skipped with a
+  line, as CrazyVouchers skips it, so a glowing item keeps its glow. A name with a number,
+  such as `Durability:500`, used to import as an enchantment ProVouchers does not have,
+  which took the glow away.
+- A player head imports as CrazyVouchers shows it. A `player` of up to 16 characters is a
+  player name, `source: name`, and a longer one is a skin address, with
+  `https://textures.minecraft.net/texture/` put before it unless it starts with that. A name
+  used to become a texture address, which showed no skin. A `player` or `skull` head applies
+  only to a `player_head` item, and the import prints a line for one on another item in an
+  `items` line, and for a name no player can have. On a voucher, `settings.player`,
+  `settings.skull`, `settings.glowing`, `settings.damage` and `settings.trim` print a line
+  and are not imported, since CrazyVouchers reads them only in a keyed `items` entry.
+- Every `sound` imports: the first as `effects.sound`, and each other one as a
+  `sound: <key> <volume> <pitch>` reward line, so a redeem plays them all, as in
+  CrazyVouchers. The import used to keep only the first and print a line. A quoted `volume`
+  or `pitch`, such as `pitch: '1.5'`, imports as that number.
+- A voucher with no `item` imports with a stone, as in CrazyVouchers, where it used to get
+  paper, and `glowing: true` gives the voucher item its glow, as `add_glow` does.
 
 ## [1.9.0] - 2026-12-25
 

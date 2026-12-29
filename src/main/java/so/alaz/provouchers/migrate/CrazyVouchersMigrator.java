@@ -1,16 +1,21 @@
 package so.alaz.provouchers.migrate;
 
+import org.bukkit.Color;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.Nullable;
+import so.alaz.provouchers.platform.ItemBuilder;
 import so.alaz.provouchers.util.Colors;
 import so.alaz.provouchers.util.LegacyText;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -92,6 +97,155 @@ public final class CrazyVouchersMigrator implements Migrator {
     private static final List<String> UNFILLED_TOKENS =
         List.of("{world}", "{x}", "{y}", "{z}", "{prefix}", "{permission}");
 
+    /** The custom-item plugins Fusion builds items of, as {@code plugin@id} names them. */
+    private static final Set<String> ITEM_PLUGINS = Set.of("craftengine", "itemsadder", "oraxen", "nexo", "hmcwraps");
+
+    /** The plugins of {@link #ITEM_PLUGINS} that ProVouchers builds items of, as the provider of {@code custom}. */
+    private static final Set<String> PROVOUCHERS_ITEM_PLUGINS = Set.of("itemsadder", "oraxen", "nexo");
+
+    /**
+     * The custom-item plugins Fusion asks, in this order and by plugin name, for an item id without an {@code @}. It
+     * asks only the first one that is enabled, and builds the id as a vanilla item when that plugin has no such item.
+     */
+    private static final List<String> PROBED_ITEM_PLUGINS =
+        List.of("CraftEngine", "ItemsAdder", "Oraxen", "Nexo", "HMCWraps");
+
+    /** The keys of the enchantments of Minecraft 26.1 to 26.3, without their namespace. */
+    private static final Set<String> MINECRAFT_ENCHANTMENTS = Set.of(
+        "aqua_affinity", "bane_of_arthropods", "binding_curse", "blast_protection", "breach", "channeling", "density",
+        "depth_strider", "efficiency", "feather_falling", "fire_aspect", "fire_protection", "flame", "fortune",
+        "frost_walker", "impaling", "infinity", "knockback", "looting", "loyalty", "luck_of_the_sea", "lunge", "lure",
+        "mending", "multishot", "piercing", "power", "projectile_protection", "protection", "punch", "quick_charge",
+        "respiration", "riptide", "sharpness", "silk_touch", "smite", "soul_speed", "sweeping_edge", "swift_sneak",
+        "thorns", "unbreaking", "vanishing_curse", "wind_burst");
+
+    /** The ends of the names of the materials whose items can be damaged, beside those {@link #DAMAGEABLE} lists. */
+    private static final List<String> DAMAGEABLE_ENDINGS = List.of(
+        "_SWORD", "_PICKAXE", "_AXE", "_SHOVEL", "_HOE", "_SPEAR", "_HELMET", "_CHESTPLATE", "_LEGGINGS", "_BOOTS");
+
+    /** The materials whose items can be damaged, beside those {@link #DAMAGEABLE_ENDINGS} names. */
+    private static final Set<String> DAMAGEABLE = Set.of("BOW", "CROSSBOW", "TRIDENT", "SHIELD", "ELYTRA",
+        "FISHING_ROD", "FLINT_AND_STEEL", "SHEARS", "CARROT_ON_A_STICK", "WARPED_FUNGUS_ON_A_STICK", "BRUSH", "MACE",
+        "WOLF_ARMOR");
+
+    /**
+     * The materials Fusion colors from a {@code settings.color} or {@code settings.rgb} as ProVouchers colors them from
+     * {@code color}. Fusion also gives a shield a base color, which ProVouchers does not, and colors no other item.
+     */
+    private static final Set<String> COLORED = Set.of("LEATHER_HELMET", "LEATHER_CHESTPLATE", "LEATHER_LEGGINGS",
+        "LEATHER_BOOTS", "LEATHER_HORSE_ARMOR", "POTION", "SPLASH_POTION", "LINGERING_POTION", "TIPPED_ARROW");
+
+    /**
+     * The materials whose items glow by default in Minecraft 26.1 to 26.3, from a glint override that Fusion can
+     * remove and ProVouchers cannot.
+     */
+    private static final Set<String> DEFAULT_GLINT = Set.of("NETHER_STAR", "ENCHANTED_BOOK", "ENCHANTED_GOLDEN_APPLE",
+        "EXPERIENCE_BOTTLE", "WRITTEN_BOOK", "END_CRYSTAL", "DEBUG_STICK");
+
+    /** The versions of Minecraft whose data components the import knows, in their order. */
+    private static final List<String> COMPONENT_VERSIONS = List.of("26.1", "26.2", "26.3");
+
+    /** The ids of the data components of every version of {@link #COMPONENT_VERSIONS}, without their namespace. */
+    private static final Set<String> DATA_COMPONENTS = Set.of(
+        "additional_trade_cost", "attack_range", "attribute_modifiers", "axolotl/variant", "banner_patterns",
+        "base_color", "bees", "block_entity_data", "block_state", "blocks_attacks", "break_sound", "bucket_entity_data",
+        "bundle_contents", "can_break", "can_place_on", "cat/collar", "cat/sound_variant", "cat/variant",
+        "charged_projectiles", "chicken/sound_variant", "chicken/variant", "consumable", "container", "container_loot",
+        "cow/sound_variant", "cow/variant", "creative_slot_lock", "custom_data", "custom_model_data", "custom_name",
+        "damage", "damage_resistant", "damage_type", "death_protection", "debug_stick_state", "dye", "dyed_color",
+        "enchantable", "enchantment_glint_override", "enchantments", "entity_data", "equippable", "firework_explosion",
+        "fireworks", "food", "fox/variant", "frog/variant", "glider", "horse/variant", "instrument",
+        "intangible_projectile", "item_model", "item_name", "jukebox_playable", "kinetic_weapon", "llama/variant",
+        "lock", "lodestone_tracker", "lore", "map_decorations", "map_id", "map_post_processing", "max_damage",
+        "max_stack_size", "minimum_attack_charge", "mooshroom/variant", "note_block_sound", "ominous_bottle_amplifier",
+        "painting/variant", "parrot/variant", "piercing_weapon", "pig/sound_variant", "pig/variant", "pot_decorations",
+        "potion_contents", "potion_duration_scale", "profile", "provides_banner_patterns", "provides_trim_material",
+        "rabbit/variant", "rarity", "recipes", "repair_cost", "repairable", "salmon/size", "sheep/color",
+        "shulker/color", "stored_enchantments", "suspicious_stew_effects", "tool", "tooltip_display", "tooltip_style",
+        "trim", "tropical_fish/base_color", "tropical_fish/pattern", "tropical_fish/pattern_color", "unbreakable",
+        "use_cooldown", "use_effects", "use_remainder", "villager/variant", "weapon", "wolf/collar",
+        "wolf/sound_variant", "wolf/variant", "writable_book_content", "written_book_content",
+        "zombie_nautilus/variant");
+
+    /**
+     * The ids of the data components of only some versions of {@link #COMPONENT_VERSIONS}, without their namespace,
+     * by those versions.
+     */
+    private static final Map<String, List<String>> VERSIONED_COMPONENTS = Map.ofEntries(
+        Map.entry("map_color", List.of("26.1", "26.2")), Map.entry("swing_animation", List.of("26.1", "26.2")),
+        Map.entry("sulfur_cube_content", List.of("26.2", "26.3")), Map.entry("attack_animation", List.of("26.3")),
+        Map.entry("block_transformer", List.of("26.3")), Map.entry("brewing_fuel", List.of("26.3")),
+        Map.entry("compostable", List.of("26.3")), Map.entry("cooking_fuel", List.of("26.3")),
+        Map.entry("cushion/color", List.of("26.3")), Map.entry("interact_animation", List.of("26.3")),
+        Map.entry("mob_visibility", List.of("26.3")), Map.entry("provides_pottery_pattern", List.of("26.3")),
+        Map.entry("sign_text_back", List.of("26.3")), Map.entry("sign_text_front", List.of("26.3")),
+        Map.entry("villager_food", List.of("26.3")), Map.entry("waxed", List.of("26.3")));
+
+    /** Why Fusion throws on an item model of a namespace and a key. */
+    private static final String MODEL_KEY_FAILS = " is not a namespaced key, whose namespace holds only a-z, 0-9, ., _"
+        + " and - and whose key holds only those and /";
+
+    /** Why a reward that is an enchanted book with enchantments is held. */
+    private static final String STORED_ENCHANTMENTS = "CrazyVouchers gives an enchanted_book its enchantments as"
+        + " stored enchantments, which an anvil applies, while ProVouchers gives them as enchantments of the book"
+        + " itself, which an anvil does not apply";
+
+    /**
+     * A key of the {@code minecraft} namespace. Fusion makes every item, sound, enchantment and trim id without a colon
+     * into one, and fails on an id with any other character.
+     */
+    private static final Pattern MINECRAFT_KEY = Pattern.compile("[a-z0-9/._-]+");
+
+    /** The namespace of a namespaced key. */
+    private static final Pattern KEY_NAMESPACE = Pattern.compile("[a-z0-9._-]+");
+
+    /** The address Fusion puts before a player head's texture that does not start with it. */
+    private static final String TEXTURE_URL = "https://textures.minecraft.net/texture/";
+
+    /** A name a Minecraft account can have. */
+    private static final Pattern PLAYER_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
+
+    /** The key of a converted reward item that holds the amount of its reward line, removed before it is written. */
+    private static final String AMOUNT = "__amount";
+
+    /** The end of a line for a head that CrazyVouchers and the import both show with no skin. */
+    private static final String NO_SKIN = ", so CrazyVouchers shows the head with no skin, and so does the import";
+
+    /** Why Fusion throws on a key it looks up in a registry of the server. */
+    private static final String KEY_FAILS =
+        "is not a key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace";
+
+    /** Why Fusion throws on an enchantment name without a colon, which it reads as a key of the minecraft namespace. */
+    private static final String ENCHANTMENT_KEY_FAILS =
+        "is not a key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and -";
+
+    /** The keys of a keyed {@code items} entry the import converts or reports with a line of its own. */
+    private static final List<String> KEYED_ITEM_HANDLED = List.of(
+        "material", "data", "name", "lore", "amount", "enchantments", "custom-model-data", "hide-tool-tip",
+        "hide-tooltip-advanced", "item-model.namespace", "item-model.key", "unbreakable-item", "settings.glowing",
+        "settings.player", "settings.damage", "settings.skull", "settings.rgb", "settings.color",
+        "settings.trim.pattern", "settings.trim.material", "settings.potions", "settings.patterns");
+
+    /** The voucher keys CrazyVouchers reads only in an entry of a keyed {@code items} map. */
+    private static final List<String> KEYED_ITEM_SETTINGS = List.of(
+        "settings.glowing", "settings.player", "settings.skull", "settings.damage", "settings.trim");
+
+    /**
+     * The older enchantment names of an item string that CrazyVouchers reads as another enchantment, matched in
+     * uppercase only. Any other name is read in lowercase.
+     */
+    private static final Map<String, String> LEGACY_ENCHANTMENTS = Map.ofEntries(
+        Map.entry("PROTECTION_ENVIRONMENTAL", "protection"), Map.entry("PROTECTION_FIRE", "fire_protection"),
+        Map.entry("PROTECTION_FALL", "feather_falling"), Map.entry("PROTECTION_EXPLOSIONS", "blast_protection"),
+        Map.entry("PROTECTION_PROJECTILE", "projectile_protection"), Map.entry("OXYGEN", "respiration"),
+        Map.entry("WATER_WORKER", "aqua_affinity"), Map.entry("DAMAGE_ALL", "sharpness"),
+        Map.entry("DAMAGE_UNDEAD", "smite"), Map.entry("DAMAGE_ARTHROPODS", "bane_of_arthropods"),
+        Map.entry("LOOT_BONUS_MOBS", "looting"), Map.entry("SWEEPING_EDGE", "sweeping"),
+        Map.entry("DIG_SPEED", "efficiency"), Map.entry("DURABILITY", "unbreaking"),
+        Map.entry("LOOT_BONUS_BLOCKS", "fortune"), Map.entry("ARROW_DAMAGE", "power"),
+        Map.entry("ARROW_KNOCKBACK", "punch"), Map.entry("ARROW_FIRE", "flame"),
+        Map.entry("ARROW_INFINITE", "infinity"), Map.entry("LUCK", "luck_of_the_sea"));
+
     /** Where one kind of definition lives in each CrazyVouchers layout. */
     private record Layout(String kind, String folder, String folderRoot, String file, String fileRoot) {
     }
@@ -100,10 +254,12 @@ public final class CrazyVouchersMigrator implements Migrator {
     private static final Layout CODES = new Layout("code", "codes", "voucher-code", "codes.yml", "voucher-codes");
 
     /**
-     * What one run reads once: the CrazyVouchers settings that change how definitions convert, and the names of the
-     * worlds loaded on the server.
+     * What one run reads once: the CrazyVouchers settings that change how definitions convert, the names of the
+     * worlds loaded on the server, and {@code itemPlugin}, the plugin of {@link #PROBED_ITEM_PLUGINS} that Fusion asks
+     * for an item id without an {@code @}, in lowercase, or {@code null} when none is enabled.
      */
-    private record Context(boolean singleFile, boolean dupeProtection, boolean keyedItems, List<String> worlds) {
+    private record Context(boolean singleFile, boolean dupeProtection, boolean keyedItems, List<String> worlds,
+                           @Nullable String itemPlugin) {
     }
 
     /**
@@ -119,19 +275,22 @@ public final class CrazyVouchersMigrator implements Migrator {
     private final File codesDir;
     private final VoucherRegistry registry;
     private final Supplier<? extends Collection<String>> worlds;
+    private final Predicate<String> pluginEnabled;
 
     /**
-     * @param dataFolder the ProVouchers data folder, whose sibling {@code CrazyVouchers} folder is the source
-     * @param registry   the loaded definitions, whose ids and codes are never overwritten
-     * @param worlds     the names of the worlds loaded on the server, read once at the start of each run
+     * @param dataFolder    the ProVouchers data folder, whose sibling {@code CrazyVouchers} folder is the source
+     * @param registry      the loaded definitions, whose ids and codes are never overwritten
+     * @param worlds        the names of the worlds loaded on the server, read once at the start of each run
+     * @param pluginEnabled whether the plugin of a name is enabled on the server, asked at the start of each run
      */
     public CrazyVouchersMigrator(File dataFolder, VoucherRegistry registry,
-                                 Supplier<? extends Collection<String>> worlds) {
+                                 Supplier<? extends Collection<String>> worlds, Predicate<String> pluginEnabled) {
         this.sourceDir = new File(dataFolder.getParentFile(), "CrazyVouchers");
         this.vouchersDir = new File(dataFolder, "vouchers");
         this.codesDir = new File(dataFolder, "codes");
         this.registry = registry;
         this.worlds = worlds;
+        this.pluginEnabled = pluginEnabled;
     }
 
     @Override
@@ -177,8 +336,9 @@ public final class CrazyVouchersMigrator implements Migrator {
 
     /**
      * Reads {@code CrazyVouchers/config.yml} as CrazyVouchers does, with its defaults when the file is missing or
-     * cannot be read, and the loaded worlds. An unreadable file, and a {@code settings.file-system} other than
-     * {@code SINGLE} or {@code MULTIPLE}, add a line to {@code warnings}.
+     * cannot be read, the loaded worlds, and the custom-item plugin Fusion asks for a bare item id. An unreadable file,
+     * and a {@code settings.file-system} other than {@code SINGLE} or {@code MULTIPLE}, add a line to
+     * {@code warnings}.
      */
     private Context readContext(List<String> warnings) {
         YamlConfiguration config = new YamlConfiguration();
@@ -198,8 +358,10 @@ public final class CrazyVouchersMigrator implements Migrator {
             warnings.add("CrazyVouchers/config.yml sets settings.file-system to '" + fileSystem + "', which is neither"
                 + " SINGLE nor MULTIPLE, so the import read the vouchers and codes folders, as for MULTIPLE");
         }
+        String itemPlugin = PROBED_ITEM_PLUGINS.stream().filter(pluginEnabled).findFirst()
+            .map(name -> name.toLowerCase(Locale.ROOT)).orElse(null);
         return new Context(singleFile, isOn(config, "settings.dupe-protection.enabled"),
-            isOn(config, "root.use-different-items-layout"), List.copyOf(worlds.get()));
+            isOn(config, "root.use-different-items-layout"), List.copyOf(worlds.get()), itemPlugin);
     }
 
     /**
@@ -414,7 +576,12 @@ public final class CrazyVouchersMigrator implements Migrator {
      * a number other than the integer 0, or the text true, t, yes, y or 1 in any case. Anything else is off.
      */
     private static boolean isOn(ConfigurationSection section, String path) {
-        return switch (section.get(path)) {
+        return isOn(section.get(path));
+    }
+
+    /** Whether {@code value} is on, as {@link #isOn(ConfigurationSection, String)} reads the value at a path. */
+    private static boolean isOn(@Nullable Object value) {
+        return switch (value) {
             case Boolean on -> on;
             case Number number -> !number.equals(0);
             case String text -> switch (text.toLowerCase(Locale.ROOT)) {
@@ -447,7 +614,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                                                         Context context, List<String> warnings, List<String> holds,
                                                         String id) {
         SequencedMap<String, Object> out = new LinkedHashMap<>();
-        convertAppearance(v, out, warnings, id);
+        convertAppearance(v, context, out, warnings, holds, id);
         if (isOn(v, "has-argument")) {
             out.put("has-argument", true);
         }
@@ -456,7 +623,8 @@ public final class CrazyVouchersMigrator implements Migrator {
         RewardText text = new RewardText(null, false, v, whole);
         List<String> rewards = convertRewards(v, text);
         holdUnloadableItems(v, context, holds, "voucher");
-        Map<String, Object> definedItems = convertDefinedItems(v, context, warnings, id, rewards);
+        Map<String, Object> definedItems = convertDefinedItems(v, whole, context, warnings, holds, id, "voucher",
+            rewards);
         List<Map<String, Object>> random = convertRandomRewards(v, whole, rewards, text, warnings, holds, id, false);
         holds.addAll(text.holds());
         text.notes().forEach(note -> warnings.add(id + ": " + note));
@@ -483,7 +651,7 @@ public final class CrazyVouchersMigrator implements Migrator {
         if (context.dupeProtection() && !isOn(v, "override-anti-dupe")) {
             out.put("stackable", false);
         }
-        convertEffects(v, out, warnings, id);
+        convertEffects(v, out, rewards, warnings, holds, id, "voucher");
         boolean unrecorded = limiterOn && context.dupeProtection();
         applyLimiter(v, out, holds, warnings, id, false, unrecorded);
         if (unrecorded) {
@@ -565,15 +733,25 @@ public final class CrazyVouchersMigrator implements Migrator {
         return texts(value).stream().anyMatch(text -> text.contains("%arg%"));
     }
 
+    /** Adds a reason to {@code holds} when {@code out} has no reward line other than a {@code sound} one. */
     private static void holdWithoutRewards(Map<String, Object> out, List<String> holds) {
-        if (!out.containsKey("rewards") && !out.containsKey("random-rewards")) {
+        boolean gives = out.containsKey("random-rewards")
+            || texts(out.get("rewards")).stream().anyMatch(reward -> !reward.startsWith("sound: "));
+        if (!gives) {
             holds.add("no reward was converted, so a redeem would give nothing");
         }
     }
 
-    /** Name, lore, and every item-appearance key, including the alternate {@code settings.} block. */
-    private void convertAppearance(ConfigurationSection v, Map<String, Object> out,
-                                   List<String> warnings, String id) {
+    /**
+     * The name, lore and item of a voucher, as CrazyVouchers 6.0.2 builds them. {@code item} is lowercased and defaults
+     * to {@code stone}, and a {@code #} in it starts custom model data. A {@code player} or {@code skull} head applies
+     * only to a {@code player_head}. A {@code components.hide-tooltip-advanced} that hides a component shows a tooltip
+     * that {@code components.hide-tooltip} hid. Each {@link #KEYED_ITEM_SETTINGS} key, which CrazyVouchers reads only
+     * in an entry of a keyed {@code items} map, adds a line to {@code warnings} and is not imported. What CrazyVouchers
+     * fails to load the voucher on adds a reason to {@code holds}.
+     */
+    private static void convertAppearance(ConfigurationSection v, Context context, Map<String, Object> out,
+                                          List<String> warnings, List<String> holds, String id) {
         String name = v.getString("name");
         if (name != null) {
             out.put("display-name", LegacyText.toMiniMessage(name));
@@ -582,54 +760,98 @@ public final class CrazyVouchersMigrator implements Migrator {
         if (!lore.isEmpty()) {
             out.put("lore", lore.stream().map(LegacyText::toMiniMessage).toList());
         }
-        // A present but blank key reads as "", not the default.
-        String material = v.getString("item", "PAPER");
-        out.put("item.material",
-            (material.isBlank() ? "PAPER" : material).toUpperCase(Locale.ROOT));
-        // CrazyVouchers glowing is an enum string (add_glow, remove_glow, none), not a boolean,
-        // and a head voucher can set it under settings.glowing.
-        if ("add_glow".equalsIgnoreCase(v.getString("glowing", v.getString("settings.glowing", "none")))) {
+        String raw = v.getString("item");
+        String item = raw == null ? "stone" : raw.toLowerCase(Locale.ROOT);
+        List<String> models = new ArrayList<>();
+        ItemId resolved;
+        if (item.contains("#")) {
+            String[] split = item.split("#");
+            if (split.length < 2) {
+                resolved = new ItemId.Fails("has nothing after its #");
+            } else {
+                resolved = split[0].isEmpty() ? new ItemId.Fails("has no item before its #")
+                    : itemId(split[0], context.itemPlugin());
+                models.add(split[1]);
+            }
+        } else {
+            resolved = itemId(item, context.itemPlugin());
+        }
+        switch (resolved) {
+            case ItemId.Fails fails ->
+                holds.add("item '" + raw + "' " + fails.reason() + ", so CrazyVouchers fails to load this voucher");
+            case ItemId.Stone stone -> warnings.add(id + ": item '" + raw + "' " + stone.reason()
+                + ", so CrazyVouchers shows a stone for it, and so does the import");
+            case ItemId.Plugin plugin when !plugin.buildable() -> warnings.add(id + ": item '" + raw + "' is "
+                + plugin.described() + ", which ProVouchers cannot show, so the voucher shows "
+                + plugin.fallback().toLowerCase(Locale.ROOT) + " instead");
+            default -> {
+            }
+        }
+        writeItem(resolved, out, "item.");
+        String glowing = v.getString("glowing", "none").toLowerCase(Locale.ROOT);
+        if (glowing.equals("add_glow") || glowing.equals("true")) {
             out.put("item.glow", true);
+        } else if (glowing.equals("remove_glow") || glowing.equals("false")) {
+            removedGlint(resolved, false, "glowing '" + glowing + "'", warnings, id + ": item");
         }
-        // CrazyVouchers uses -1 for "no model data".
-        if (v.getInt("custom-model-data", -1) > 0) {
-            out.put("item.custom-model-data", v.getInt("custom-model-data"));
+        boolean failed = resolved instanceof ItemId.Fails;
+        String player = v.getString("player", "");
+        if (!player.isEmpty() && !failed) {
+            if (!isPlayerHead(resolved)) {
+                holds.add("player '" + player + "' is set while item is not player_head, so CrazyVouchers fails to"
+                    + " load this voucher" + (resolved instanceof ItemId.Plugin ? " unless that item is a player head"
+                    : ""));
+            } else {
+                Head head = head(player);
+                if (head.skull() != null) {
+                    out.put("item.skull", head.skull());
+                } else if (head.fails()) {
+                    holds.add("player " + head.problem() + ", so CrazyVouchers fails to load this voucher");
+                } else {
+                    warnings.add(id + ": player " + head.problem() + NO_SKIN);
+                }
+            }
         }
-        String texture = firstNonBlank(v, "player", "settings.player");
-        if (texture != null) {
-            out.put("item.skull.source", "url");
-            out.put("item.skull.value", textureUrl(texture));
+        String hdb = v.getString("skull", "");
+        if (!hdb.isBlank() && !failed) {
+            if (isPlayerHead(resolved)) {
+                out.put("item.custom", "hdb:" + hdb);
+            } else {
+                warnings.add(id + ": skull '" + hdb + "' is set while item is not player_head, so CrazyVouchers"
+                    + " shows no head for it; not imported");
+            }
         }
-        String hdb = firstNonBlank(v, "skull", "settings.skull");
-        if (hdb != null) {
-            out.put("item.custom", "hdb:" + hdb);
-        }
-        // Durability and trim are display-damage and display-trim, or settings.damage and
-        // settings.trim in the head-item layout.
-        int damage = v.getInt("display-damage", v.getInt("settings.damage", -1));
+        int damage = wholeNumber(v.get("display-damage")).orElse(-1);
         if (damage > 0) {
             out.put("item.damage", damage);
         }
-        String trimMaterial = firstNonBlank(v, "display-trim.material", "settings.trim.material");
-        String trimPattern = firstNonBlank(v, "display-trim.pattern", "settings.trim.pattern");
-        if (trimMaterial != null && trimPattern != null) {
-            // Trim material and pattern are namespaced keys, which are lowercase.
-            out.put("item.trim.material", trimMaterial.toLowerCase(Locale.ROOT));
-            out.put("item.trim.pattern", trimPattern.toLowerCase(Locale.ROOT));
+        Trim trim = trim(v.getString("display-trim.pattern", "").toLowerCase(Locale.ROOT),
+            v.getString("display-trim.material", "").toLowerCase(Locale.ROOT));
+        if (trim.trim() != null) {
+            out.put("item.trim.material", trim.trim().get("material"));
+            out.put("item.trim.pattern", trim.trim().get("pattern"));
+        }
+        if (trim.failure() != null) {
+            holds.add("display-trim: " + trim.failure() + ", so CrazyVouchers fails to load this voucher");
         }
         String namespace = v.getString("components.item-model.namespace", "");
         String key = v.getString("components.item-model.key", "");
-        if (!namespace.isBlank() && !key.isBlank()) {
-            String model = namespace + ":" + key;
-            if (NamespacedKey.fromString(model) != null) {
-                out.put("item.item-model", model);
+        if (!namespace.isEmpty() && !key.isEmpty()) {
+            if (KEY_NAMESPACE.matcher(namespace).matches() && MINECRAFT_KEY.matcher(key).matches()) {
+                out.put("item.item-model", namespace + ":" + key);
             } else {
-                warnings.add(id + ": item-model '" + model
-                    + "' is not a valid namespaced key (lowercase namespace:key); not imported");
+                holds.add("components.item-model " + namespace + ":" + key + MODEL_KEY_FAILS
+                    + ", so CrazyVouchers fails to load this voucher");
             }
         }
-        if (isOn(v, "components.hide-tooltip")) {
+        if (isOn(v, "components.hide-tooltip")
+            && keepsHiddenTooltip(componentVersions(v, "components.hide-tooltip-advanced"), "components.hide-tooltip",
+                "components.hide-tooltip-advanced", warnings, id)) {
             out.put("item.hide-tooltip", true);
+        }
+        for (String component : unreadableComponents(v, "components.hide-tooltip-advanced")) {
+            holds.add("components.hide-tooltip-advanced '" + component + "' " + KEY_FAILS
+                + ", so CrazyVouchers fails to load this voucher");
         }
         // Dye is a named settings.color or an r,g,b settings.rgb. CrazyVouchers accepts color names
         // ProVouchers does not, so the value is validated before it is written.
@@ -641,6 +863,439 @@ public final class CrazyVouchersMigrator implements Migrator {
                 warnings.add(id + ": item color '" + color
                     + "' is not a named color ProVouchers supports, #RRGGBB, or r,g,b; not imported");
             }
+        }
+        if (v.contains("custom-model-data")) {
+            models.add(v.getString("custom-model-data", "-1"));
+        }
+        modelData(models, out.containsKey("item.item-model"), out.containsKey("item.custom"), out,
+            "item.custom-model-data", warnings, id + ": item");
+        for (String setting : KEYED_ITEM_SETTINGS) {
+            if (v.isSet(setting)) {
+                warnings.add(id + ": " + setting + " is read by CrazyVouchers only in an entry of a keyed items map,"
+                    + " so it does not change the voucher item; not imported");
+            }
+        }
+    }
+
+    /**
+     * How CrazyVouchers 6.0.2 builds an item from an item id through Fusion, with {@code custom-items-plugin} in
+     * {@code fusion.yml} left at its default.
+     */
+    private sealed interface ItemId {
+
+        /** A vanilla item, by the name of its {@link Material}. */
+        record Vanilla(String material) implements ItemId {
+        }
+
+        /**
+         * The item {@code id} of the custom-item plugin {@code plugin}, written {@code plugin@id}, or, when
+         * {@code probed}, an id that is no vanilla item, which Fusion asks the first enabled plugin of
+         * {@link #PROBED_ITEM_PLUGINS} for. {@code fallback} is the material Fusion builds for {@code id} while the
+         * plugin is not installed or has no such item.
+         */
+        record Plugin(String plugin, String id, String fallback, boolean probed) implements ItemId {
+
+            /** Whether ProVouchers builds items of the plugin. */
+            boolean buildable() {
+                return PROVOUCHERS_ITEM_PLUGINS.contains(plugin);
+            }
+
+            String described() {
+                return probed
+                    ? "not a vanilla item, so CrazyVouchers reads it as the " + plugin + " item " + id + " while "
+                        + plugin + " is enabled"
+                    : "the " + plugin + " item " + id;
+            }
+        }
+
+        /** A stone, which Fusion builds for an id it cannot read as an item, for the reason {@code reason} gives. */
+        record Stone(String reason) implements ItemId {
+        }
+
+        /** No item, since Fusion throws on the id, for the reason {@code reason} gives. */
+        record Fails(String reason) implements ItemId {
+        }
+    }
+
+    /**
+     * The item Fusion builds for {@code value}: {@code plugin@id} names an item of a custom-item plugin, an id without
+     * a colon is a key of the minecraft namespace, and an id with a colon is a stone when it is not a namespaced key
+     * and fails when it is one, since Fusion then puts the whole id in the minecraft namespace. An id that is not a
+     * material is a stone, and an empty id fails. {@code probed} is the plugin Fusion asks first for an id without an
+     * {@code @}, or {@code null}: an id it would build as a stone is then an item of that plugin, and one it fails on
+     * fails only while that plugin has no such item.
+     */
+    private static ItemId itemId(String value, @Nullable String probed) {
+        if (value.isEmpty()) {
+            return new ItemId.Fails("is blank");
+        }
+        if (value.contains("@")) {
+            String[] parts = value.split("@");
+            if (parts.length < 2 || parts[1].isBlank()) {
+                return new ItemId.Fails("has no item id after the @ that names its plugin");
+            }
+            if (ITEM_PLUGINS.contains(parts[0])) {
+                String fallback =
+                    vanillaId(parts[1]) instanceof ItemId.Vanilla(String material) ? material : "STONE";
+                return new ItemId.Plugin(parts[0], parts[1], fallback, false);
+            }
+            return vanillaId(value);
+        }
+        ItemId vanilla = vanillaId(value);
+        return switch (vanilla) {
+            case ItemId.Stone _ when probed != null -> new ItemId.Plugin(probed, value, "STONE", true);
+            case ItemId.Fails fails when probed != null ->
+                new ItemId.Fails(fails.reason() + ", unless " + probed + " has an item of that id");
+            default -> vanilla;
+        };
+    }
+
+    /** The item Fusion builds for {@code value} as a vanilla item id, which is not empty. */
+    private static ItemId vanillaId(String value) {
+        if (value.contains(":")) {
+            return NamespacedKey.fromString(value) == null
+                ? new ItemId.Stone("is not a namespaced key")
+                : new ItemId.Fails("has a namespace, which CrazyVouchers 6.0.2 cannot read in an item id");
+        }
+        if (!MINECRAFT_KEY.matcher(value).matches()) {
+            return new ItemId.Fails("holds a character other than a-z, 0-9, /, ., _ and -");
+        }
+        Material material = Material.getMaterial(value.toUpperCase(Locale.ROOT));
+        return material == null || material.name().startsWith("LEGACY_")
+            ? new ItemId.Stone("is not an item")
+            : new ItemId.Vanilla(material.name());
+    }
+
+    /**
+     * Writes the material of {@code resolved} under {@code prefix} in {@code out}, a stone when Fusion builds no item
+     * of its own for it, and {@code custom} for an item of a plugin ProVouchers builds items of.
+     */
+    private static void writeItem(ItemId resolved, Map<String, Object> out, String prefix) {
+        switch (resolved) {
+            case ItemId.Vanilla(String material) -> out.put(prefix + "material", material);
+            case ItemId.Plugin plugin -> {
+                out.put(prefix + "material", plugin.fallback());
+                if (plugin.buildable()) {
+                    out.put(prefix + "custom", plugin.plugin() + ":" + plugin.id());
+                }
+            }
+            case ItemId.Stone _, ItemId.Fails _ -> out.put(prefix + "material", "STONE");
+        }
+    }
+
+    private static boolean isPlayerHead(ItemId resolved) {
+        return resolved instanceof ItemId.Vanilla(String material) && material.equals("PLAYER_HEAD");
+    }
+
+    private static boolean isVanilla(ItemId resolved, String material) {
+        return resolved instanceof ItemId.Vanilla(String name) && name.equals(material);
+    }
+
+    /**
+     * Whether the item Fusion builds for {@code resolved} may take damage: a vanilla item that can be damaged, or an
+     * item of a plugin. Fusion sets any damage of any other item to 0.
+     */
+    private static boolean takesDamage(ItemId resolved) {
+        return resolved instanceof ItemId.Plugin
+            || resolved instanceof ItemId.Vanilla(String material) && damageable(material);
+    }
+
+    /** The id of the vanilla item Fusion builds for {@code resolved}, which is a stone when it builds no other. */
+    private static String itemName(ItemId resolved) {
+        return resolved instanceof ItemId.Vanilla(String material) ? material.toLowerCase(Locale.ROOT) : "stone";
+    }
+
+    /** Whether {@code resolved} is a banner or a shield, the items Fusion gives banner patterns. */
+    private static boolean takesPatterns(ItemId resolved) {
+        return resolved instanceof ItemId.Vanilla(String material)
+            && (material.endsWith("_BANNER") || material.equals("SHIELD"));
+    }
+
+    private static boolean damageable(String material) {
+        return DAMAGEABLE.contains(material) || DAMAGEABLE_ENDINGS.stream().anyMatch(material::endsWith);
+    }
+
+    /**
+     * Adds a reason to {@code holds}, or else a line to {@code warnings}, for the glow of a reward item that is given
+     * no enchantment. ProVouchers makes that glow from a hidden Unbreaking I, while CrazyVouchers sets only the glint.
+     * The reason, which starts with {@code heldSubject}, is for a vanilla item that can be damaged: Unbreaking makes
+     * it wear more slowly, and on an item that is {@code unbreakable}, the hidden enchantments keep any enchantment an
+     * anvil gives it later out of its tooltip. The line starts with {@code lineSubject}. {@code fromData} is whether
+     * the item is read from {@code data}, whose material the import does not know.
+     */
+    private static void glowWithoutEnchantments(ItemId resolved, boolean fromData, boolean unbreakable,
+                                                String heldSubject, String lineSubject, List<String> holds,
+                                                List<String> warnings) {
+        if (!fromData && resolved instanceof ItemId.Vanilla(String material) && damageable(material)) {
+            String item = material.toLowerCase(Locale.ROOT);
+            holds.add(heldSubject + (unbreakable
+                ? ": ProVouchers gives a glowing unbreakable " + item + " a hidden Unbreaking I, which keeps each"
+                    + " enchantment an anvil gives it later out of its tooltip, while CrazyVouchers gives it only the"
+                    + " glint"
+                : ": ProVouchers gives a glowing " + item + " a hidden Unbreaking I, which makes it wear more slowly,"
+                    + " while CrazyVouchers gives it only the glint"));
+        } else {
+            warnings.add(lineSubject + ": the glow is imported as a hidden Unbreaking I, as ProVouchers gives it,"
+                + " while CrazyVouchers gives the item only the glint");
+        }
+    }
+
+    /**
+     * Adds a line to {@code warnings}, starting with {@code subject}, when {@code setting}, a glowing value that is
+     * not on, makes Fusion remove a glint that ProVouchers keeps: the one a vanilla item of {@link #DEFAULT_GLINT}
+     * has, or any the item has from its glint override while it is read from {@code data}, as {@code fromData} says,
+     * or is an item of a plugin ProVouchers builds items of. A glint that comes from an enchantment stays, so the
+     * caller passes only an item given no enchantment.
+     */
+    private static void removedGlint(ItemId resolved, boolean fromData, String setting, List<String> warnings,
+                                     String subject) {
+        String glint;
+        if (fromData) {
+            glint = "any glint the item read from data has without an enchantment";
+        } else if (resolved instanceof ItemId.Plugin plugin && plugin.buildable()) {
+            glint = "any glint the " + plugin.plugin() + " item " + plugin.id() + " has without an enchantment";
+        } else if (resolved instanceof ItemId.Vanilla(String material) && DEFAULT_GLINT.contains(material)) {
+            glint = "the default glint of the " + material.toLowerCase(Locale.ROOT);
+        } else {
+            return;
+        }
+        warnings.add(subject + ": " + setting + " makes CrazyVouchers remove " + glint + ", which ProVouchers keeps;"
+            + " not imported");
+    }
+
+    /**
+     * The versions of {@link #COMPONENT_VERSIONS}, in their order, on which the list at {@code path} names a data
+     * component, by its id without a namespace. Fusion skips an id that names no data component, and on hiding one
+     * rebuilds the tooltip display with only the hidden components, which shows a tooltip hidden before it.
+     */
+    private static List<String> componentVersions(ConfigurationSection section, String path) {
+        if (!section.isList(path)) {
+            return List.of();
+        }
+        List<String> ids = stringList(section, path);
+        if (ids.stream().anyMatch(DATA_COMPONENTS::contains)) {
+            return COMPONENT_VERSIONS;
+        }
+        Set<String> versions = new HashSet<>();
+        ids.forEach(component -> versions.addAll(VERSIONED_COMPONENTS.getOrDefault(component, List.of())));
+        return COMPONENT_VERSIONS.stream().filter(versions::contains).toList();
+    }
+
+    /**
+     * Whether the import writes the hidden tooltip of {@code tooltipKey}, which is on, while {@code advancedKey} hides
+     * a data component on the {@code versions} of Minecraft. It writes none when those are every version of
+     * {@link #COMPONENT_VERSIONS}, since CrazyVouchers then shows the tooltip again, and writes it when they are only
+     * some of them. Either adds a line to {@code warnings}, starting with {@code subject}.
+     */
+    private static boolean keepsHiddenTooltip(List<String> versions, String tooltipKey, String advancedKey,
+                                              List<String> warnings, String subject) {
+        if (versions.equals(COMPONENT_VERSIONS)) {
+            warnings.add(subject + ": " + tooltipKey + " is not imported, since CrazyVouchers shows the tooltip again"
+                + " once " + advancedKey + " hides a component");
+            return false;
+        }
+        if (!versions.isEmpty()) {
+            warnings.add(subject + ": " + advancedKey + " names a component only of Minecraft "
+                + String.join(" and ", versions) + ", on which CrazyVouchers shows the tooltip again, while the import"
+                + " keeps " + tooltipKey);
+        }
+        return true;
+    }
+
+    /** How Fusion adds an enchantment by a name it reads as a key. */
+    private enum EnchantmentRead {
+        /** An enchantment of Minecraft, which Fusion adds and fails on outside levels 1 to 255. */
+        MINECRAFT,
+        /** A key of another namespace, which is an enchantment only while a data pack of the server adds one. */
+        OTHER,
+        /** A key of the minecraft namespace that names no enchantment of Minecraft, which Fusion skips. */
+        NONE,
+        /** A name Fusion skips before it looks it up, as an empty one or one with a colon that is no namespaced key. */
+        INVALID,
+        /** A name Fusion throws on. */
+        FAILS
+    }
+
+    private static EnchantmentRead enchantmentRead(String name) {
+        return switch (enchantmentKey(name)) {
+            case FAILS -> EnchantmentRead.FAILS;
+            case IGNORED -> EnchantmentRead.INVALID;
+            case VALID -> {
+                int colon = name.indexOf(':');
+                if (colon >= 0 && !name.substring(0, colon).equals(NamespacedKey.MINECRAFT)) {
+                    yield EnchantmentRead.OTHER;
+                }
+                yield MINECRAFT_ENCHANTMENTS.contains(name.substring(colon + 1))
+                    ? EnchantmentRead.MINECRAFT : EnchantmentRead.NONE;
+            }
+        };
+    }
+
+    /**
+     * Why Fusion fails on the enchantment {@code name}, read as {@code read}, at {@code level}, or {@code null}: it
+     * fails on a level outside 1 to 255, for an enchantment of another namespace only while a data pack adds it.
+     */
+    @Nullable
+    private static String levelFailure(String name, EnchantmentRead read, int level) {
+        if (level >= 1 && level <= 255) {
+            return null;
+        }
+        return "the enchantment '" + name + "' has level " + level + ", outside 1 to 255"
+            + (read == EnchantmentRead.OTHER ? ", if a data pack of the server adds that enchantment" : "");
+    }
+
+    /**
+     * The texts of the list at {@code path} that Fusion throws on as the ids of components to hide: each one that is
+     * not empty and is not a key of the minecraft namespace, which Fusion puts every id in.
+     */
+    private static List<String> unreadableComponents(ConfigurationSection section, String path) {
+        if (!section.isList(path)) {
+            return List.of();
+        }
+        return stringList(section, path).stream()
+            .filter(text -> !text.isEmpty() && !MINECRAFT_KEY.matcher(text).matches()).toList();
+    }
+
+    /**
+     * The color Fusion gives an item of {@link #COLORED}: {@code rgb} as r,g,b, or the reason it throws, or neither.
+     */
+    private record Dye(@Nullable String rgb, @Nullable String failure) {
+    }
+
+    /**
+     * The color Fusion reads from {@code value}: a text without a comma is one of its color names, and any other
+     * name is white, and a text with a comma is three whole numbers of 0 to 255, or no color when it has not three
+     * parts.
+     */
+    private static Dye dye(String value) {
+        if (!value.contains(",")) {
+            Color color = switch (value.toLowerCase(Locale.ROOT)) {
+                case "aqua" -> Color.AQUA;
+                case "black" -> Color.BLACK;
+                case "blue" -> Color.BLUE;
+                case "fuchsia" -> Color.FUCHSIA;
+                case "gray" -> Color.GRAY;
+                case "green" -> Color.GREEN;
+                case "lime" -> Color.LIME;
+                case "maroon" -> Color.MAROON;
+                case "navy" -> Color.NAVY;
+                case "olive" -> Color.OLIVE;
+                case "orange" -> Color.ORANGE;
+                case "purple" -> Color.PURPLE;
+                case "red" -> Color.RED;
+                case "silver" -> Color.SILVER;
+                case "teal" -> Color.TEAL;
+                case "yellow" -> Color.YELLOW;
+                default -> Color.WHITE;
+            };
+            return new Dye(color.getRed() + "," + color.getGreen() + "," + color.getBlue(), null);
+        }
+        String[] parts = value.split(",");
+        if (parts.length != 3) {
+            return new Dye(null, null);
+        }
+        try {
+            Color color = Color.fromRGB(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
+                Integer.parseInt(parts[2]));
+            return new Dye(color.getRed() + "," + color.getGreen() + "," + color.getBlue(), null);
+        } catch (IllegalArgumentException ex) {
+            return new Dye(null, "'" + value + "' is not three whole numbers of 0 to 255 split by commas with no"
+                + " space");
+        }
+    }
+
+    /**
+     * A player head as Fusion builds one from a value that is not empty: {@code skull}, the skull to write, or
+     * {@code problem}, which says why there is none and starts with the value. {@code fails} is whether Fusion throws
+     * on it.
+     */
+    private record Head(@Nullable Map<String, Object> skull, @Nullable String problem, boolean fails) {
+    }
+
+    /**
+     * The head Fusion builds for {@code value}. A value longer than 16 characters is the address of a skin, which
+     * starts with {@link #TEXTURE_URL} or gets it put before it, and any other is the name of a player, which Paper
+     * refuses when it holds a space or a character outside ASCII.
+     */
+    private static Head head(String value) {
+        if (value.length() > 16) {
+            String url = value.startsWith(TEXTURE_URL) ? value : TEXTURE_URL + value;
+            try {
+                URI.create(url).toURL();
+            } catch (IllegalArgumentException | MalformedURLException ex) {
+                return new Head(null, "'" + value + "' is longer than 16 characters, so CrazyVouchers reads it as"
+                    + " the skin address " + url + ", which is not a valid address", true);
+            }
+            return new Head(skull("url", url), null, false);
+        }
+        if (PLAYER_NAME.matcher(value).matches()) {
+            return new Head(skull("name", value), null, false);
+        }
+        if (value.chars().allMatch(c -> c > ' ' && c < 127)) {
+            return new Head(null, "'" + value + "' is not a name a player can have", false);
+        }
+        return new Head(null, "'" + value + "' holds a space or a character outside ASCII, which a player name"
+            + " cannot hold", true);
+    }
+
+    private static Map<String, Object> skull(String source, String value) {
+        Map<String, Object> skull = new LinkedHashMap<>();
+        skull.put("source", source);
+        skull.put("value", value);
+        return skull;
+    }
+
+    /**
+     * Writes the custom model data CrazyVouchers gives an item from {@code models}, in order: a text that reads as a
+     * whole number other than -1 adds that number, and any other text that is not empty adds a text. The first number
+     * becomes {@code key} in {@code out}. With an item model, which CrazyVouchers then builds in place of the model
+     * data, nothing is written. Each number or text not written adds a line to {@code warnings} that starts with
+     * {@code subject}, and so does all model data of a {@code custom} item, which keeps its own.
+     */
+    private static void modelData(List<String> models, boolean itemModel, boolean custom, Map<String, Object> out,
+                                  String key, List<String> warnings, String subject) {
+        if (itemModel) {
+            return;
+        }
+        List<Integer> numbers = new ArrayList<>();
+        List<String> strings = new ArrayList<>();
+        for (String model : models) {
+            OptionalInt number = exactInt(model);
+            if (number.isPresent() && number.getAsInt() != -1) {
+                numbers.add(number.getAsInt());
+            } else if (number.isEmpty() && !model.isEmpty()) {
+                strings.add(model);
+            }
+        }
+        if (custom) {
+            List<String> all = new ArrayList<>(numbers.stream().map(String::valueOf).toList());
+            all.addAll(strings);
+            if (!all.isEmpty()) {
+                warnings.add(subject + ": custom model data " + String.join(", ", all) + " is not imported, since"
+                    + " ProVouchers shows a custom item with its own model data");
+            }
+            return;
+        }
+        if (!numbers.isEmpty()) {
+            out.put(key, numbers.getFirst());
+        }
+        if (numbers.size() > 1) {
+            warnings.add(subject + ": custom model data " + numbers.stream().map(String::valueOf)
+                .collect(Collectors.joining(", ")) + " is imported as " + numbers.getFirst() + " alone, since"
+                + " ProVouchers gives an item one number");
+        }
+        for (String text : strings) {
+            warnings.add(subject + ": custom model data '" + text + "' is text, which ProVouchers cannot give an"
+                + " item; not imported");
+        }
+    }
+
+    /** {@code value} as {@link Integer#parseInt(String)} reads it, with no space allowed; otherwise empty. */
+    private static OptionalInt exactInt(String value) {
+        try {
+            return OptionalInt.of(Integer.parseInt(value));
+        } catch (NumberFormatException ex) {
+            return OptionalInt.empty();
         }
     }
 
@@ -695,7 +1350,7 @@ public final class CrazyVouchersMigrator implements Migrator {
         RewardText text = new RewardText(hasCode ? code : null, true, c, whole);
         List<String> rewards = convertRewards(c, text);
         holdUnloadableItems(c, context, holds, "code");
-        Map<String, Object> definedItems = convertDefinedItems(c, context, warnings, id, rewards);
+        Map<String, Object> definedItems = convertDefinedItems(c, whole, context, warnings, holds, id, "code", rewards);
         List<Map<String, Object>> random = convertRandomRewards(c, whole, rewards, text, warnings, holds, id, true);
         holds.addAll(text.holds());
         text.notes().forEach(note -> warnings.add(id + ": " + note));
@@ -709,7 +1364,7 @@ public final class CrazyVouchersMigrator implements Migrator {
             out.put("random-rewards", random);
         }
         applyLimiter(c, out, holds, warnings, id, true, false);
-        convertEffects(c, out, warnings, id);
+        convertEffects(c, out, rewards, warnings, holds, id, "code");
         List<Map<String, Object>> conditions = buildConditions(c, context, warnings, holds, id, true);
         if (!conditions.isEmpty()) {
             out.put("conditions", conditions);
@@ -957,17 +1612,38 @@ public final class CrazyVouchersMigrator implements Migrator {
         return rewards;
     }
 
-    private void convertEffects(ConfigurationSection v, Map<String, Object> out, List<String> warnings, String id) {
+    /**
+     * The sounds and the firework of {@code options}. While the sound toggle is on, CrazyVouchers plays every sound it
+     * reads with one volume and pitch: the first becomes {@code effects.sound}, and each other one a {@code sound} line
+     * appended to {@code rewards}, which is then written to {@code out} if it was not. A sound that CrazyVouchers
+     * fails to load the {@code kind} on adds a reason to {@code holds}, and one that is not empty and that it plays
+     * nothing for adds a line to {@code warnings}.
+     */
+    private static void convertEffects(ConfigurationSection v, Map<String, Object> out, List<String> rewards,
+                                       List<String> warnings, List<String> holds, String id, String kind) {
         if (isOn(v, "options.sound.toggle")) {
-            List<String> sounds = stringList(v, "options.sound.sounds");
-            String sound = sounds.stream().filter(s -> !s.isBlank()).findFirst().orElse(null);
-            if (sound != null) {
-                out.put("effects.sound", sound.toLowerCase(Locale.ROOT)
-                    + " " + v.getDouble("options.sound.volume", 1.0)
-                    + " " + v.getDouble("options.sound.pitch", 1.0));
-                if (sounds.size() > 1) {
-                    warnings.add(id + ": only the first of " + sounds.size() + " sounds was imported");
+            String levels = " " + number(v.get("options.sound.volume")).orElse(1.0)
+                + " " + number(v.get("options.sound.pitch")).orElse(1.0);
+            List<String> sounds = new ArrayList<>();
+            for (String sound : stringList(v, "options.sound.sounds")) {
+                switch (registryKey(sound)) {
+                    case VALID -> sounds.add(sound + levels);
+                    case FAILS -> holds.add("sound '" + sound + "' " + KEY_FAILS + ", so CrazyVouchers fails to load"
+                        + " this " + kind);
+                    case IGNORED -> {
+                        if (!sound.isEmpty()) {
+                            warnings.add(id + ": sound '" + sound + "' is not a valid namespaced key, so CrazyVouchers"
+                                + " plays nothing for it; not imported");
+                        }
+                    }
                 }
+            }
+            if (!sounds.isEmpty()) {
+                out.put("effects.sound", sounds.getFirst());
+            }
+            if (sounds.size() > 1) {
+                sounds.subList(1, sounds.size()).forEach(sound -> rewards.add("sound: " + sound));
+                out.putIfAbsent("rewards", rewards);
             }
         }
         if (isOn(v, "options.firework.toggle")) {
@@ -978,6 +1654,39 @@ public final class CrazyVouchersMigrator implements Migrator {
                     List.of(colors.toUpperCase(Locale.ROOT).split("\\s*,\\s*")));
             }
         }
+    }
+
+    /** How Fusion reads a key that it looks up in a registry of the server. */
+    private enum KeyRead {
+        /** A key of the minecraft namespace, which is looked up. */
+        VALID,
+        /** Nothing is looked up, as for an empty key, or for one with a colon that is not a namespaced key. */
+        IGNORED,
+        /** The lookup throws. */
+        FAILS
+    }
+
+    /**
+     * How Fusion reads {@code value} as a sound, trim or banner pattern key: a key without a colon is one of the
+     * minecraft namespace, and a namespaced key fails, since Fusion puts all of it, colon included, in the minecraft
+     * namespace. {@link #enchantmentKey} reads an enchantment key.
+     */
+    private static KeyRead registryKey(String value) {
+        if (value.isEmpty()) {
+            return KeyRead.IGNORED;
+        }
+        if (value.contains(":")) {
+            return NamespacedKey.fromString(value) == null ? KeyRead.IGNORED : KeyRead.FAILS;
+        }
+        return MINECRAFT_KEY.matcher(value).matches() ? KeyRead.VALID : KeyRead.FAILS;
+    }
+
+    /** How Fusion reads {@code value} as an enchantment key, which it looks up as written when it has a colon. */
+    private static KeyRead enchantmentKey(String value) {
+        if (value.contains(":")) {
+            return NamespacedKey.fromString(value) == null ? KeyRead.IGNORED : KeyRead.VALID;
+        }
+        return registryKey(value);
     }
 
     /**
@@ -1229,26 +1938,33 @@ public final class CrazyVouchersMigrator implements Migrator {
 
     /**
      * The {@code items} reward items, read as CrazyVouchers reads them: while {@code root.use-different-items-layout}
-     * is on, an {@code items} value that is not a list is the keyed layout, which is not converted and adds a line to
-     * {@code warnings} when it is a section. While that setting is off, a section reads as no items.
+     * is on, an {@code items} value that is not a list is the keyed layout, whose entries are read from {@code whole};
+     * otherwise each text of {@code items} is an items line, and a section reads as no items. Each item becomes an
+     * {@code imported_N} entry of the returned map and an {@code item} line appended to {@code rewards}.
      */
-    private Map<String, Object> convertDefinedItems(ConfigurationSection v, Context context, List<String> warnings,
-                                                    String id, List<String> rewards) {
-        Map<String, Object> definedItems = new LinkedHashMap<>();
-        if (v.isConfigurationSection("items")) {
-            if (context.keyedItems()) {
-                warnings.add(id + ": items is a keyed map, which this import does not convert; not imported");
+    private static Map<String, Object> convertDefinedItems(ConfigurationSection v, ConfigurationSection whole,
+                                                           Context context, List<String> warnings,
+                                                           List<String> holds, String id, String kind,
+                                                           List<String> rewards) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (context.keyedItems() && !v.isList("items")) {
+            ConfigurationSection keyed = whole.getConfigurationSection("items");
+            if (keyed != null) {
+                for (String key : keyed.getKeys(false)) {
+                    items.add(convertKeyedItem(keyed, key, kind, context.itemPlugin(), warnings, holds, id));
+                }
             }
-            return definedItems;
+        } else {
+            List<String> lines = stringList(v, "items");
+            for (int index = 0; index < lines.size(); index++) {
+                items.add(convertItemLine(lines.get(index), index + 1, context.itemPlugin(), warnings, holds, id));
+            }
         }
-        List<String> lines = context.keyedItems() && !v.isList("items") ? List.of() : stringList(v, "items");
-        int index = 0;
-        for (String dsl : lines) {
-            index++;
-            String key = "imported_" + index;
-            Map<String, Object> defined = convertItemDsl(dsl, warnings, id);
-            Object amount = defined.remove("__amount");
-            definedItems.put(key, defined);
+        Map<String, Object> definedItems = new LinkedHashMap<>();
+        for (Map<String, Object> item : items) {
+            String key = "imported_" + (definedItems.size() + 1);
+            Object amount = item.remove(AMOUNT);
+            definedItems.put(key, item);
             rewards.add("item: @" + key + (amount != null ? " " + amount : ""));
         }
         return definedItems;
@@ -1268,79 +1984,691 @@ public final class CrazyVouchersMigrator implements Migrator {
     }
 
     /**
-     * Parses one entry of the give-items DSL
-     * ({@code 'Item:x, Name:y, Lore:a,b, Amount:3, Damage:50, Trim:pattern!material, sharpness:5'}).
-     * Recognised keys map directly; {@code damage} and {@code trim} map to the item appearance;
-     * any other {@code name:level} token is treated as an enchantment. Values may contain commas
-     * (lore, names), so a token with no key merges into the previous value.
+     * One items line, number {@code index}, read as CrazyVouchers 6.0.2 reads it, such as
+     * {@code 'Item:diamond_sword, Name:&cSword, Lore:one,two, Amount:2, sharpness:5'}. The line splits at each comma
+     * followed by a space into options, read in order. An option is named by its text before the first colon, in any
+     * case, and its value is the option with every {@code name:} and then every {@code name} removed, with no space
+     * trimmed. An option CrazyVouchers does not name is an enchantment, with the level of its value or 1. The item
+     * starts as a stone. An empty {@code Item} changes nothing, and any other sets the amount back to 1. One that
+     * Fusion builds as a new item, a stone for an id it cannot read as an item, or an item of a plugin, drops every
+     * option before it but the name and lore, while a vanilla one keeps what the item has, which adds a reason to
+     * {@code holds} when the item is vanilla at the end and the last {@code Item} that built a new item gave an item
+     * of a plugin. A player head applies only while the item is a {@code player_head}. A {@code Damage} other than -1
+     * gives an item that cannot be damaged a damage of 0, which a later vanilla {@code Item} keeps unless its item can
+     * be damaged, and gives an item of a plugin a damage of 0 or more as written. {@code probed} is the plugin Fusion
+     * asks for an item id without an {@code @}, or {@code null}. A {@code Glowing} that is not {@code true} removes the
+     * glint the item has from its glint override, and an {@code Unbreakable-Item} removes an Unbreakable the item has,
+     * whether it is {@code true} or not. What the import cannot write adds a line to {@code report}. An option
+     * CrazyVouchers throws on makes it give a red terracotta named ERROR in place of the item, which adds a reason to
+     * {@code holds} and no line to {@code report}; it reads no option after that one.
      */
-    private Map<String, Object> convertItemDsl(String dsl, List<String> warnings, String id) {
-        Map<String, String> pairs = new LinkedHashMap<>();
+    private static Map<String, Object> convertItemLine(String line, int index, @Nullable String probed,
+                                                       List<String> report, List<String> holds, String id) {
+        String subject = id + ": items line " + index;
+        List<String> warnings = new ArrayList<>();
+        ItemId resolved = new ItemId.Vanilla("STONE");
+        String item = null;
+        String name = null;
+        List<String> lore = null;
+        Integer amount = null;
+        Integer damage = null;
+        ItemId.Plugin carried = null;
+        String carriedItem = null;
+        boolean glow = false;
+        String unglinted = null;
+        Unbreakable unbreakable = Unbreakable.OFF;
+        boolean hideTooltip = false;
+        boolean patterns = false;
+        boolean stored = false;
+        Map<String, Object> skull = null;
+        String hdb = "";
+        Map<String, Object> trim = null;
         Map<String, Integer> enchantments = new LinkedHashMap<>();
-        String currentKey = null;
-        for (String token : dsl.split(",")) {
-            String trimmed = token.trim();
-            if (trimmed.isEmpty()) {
-                continue;
+        String failure = null;
+        for (String option : line.split(", ")) {
+            String[] parts = option.split(":");
+            if (parts.length == 0) {
+                failure = "the option '" + option + "' holds only colons";
+                break;
             }
-            int colon = trimmed.indexOf(':');
-            String maybeKey = colon > 0 ? trimmed.substring(0, colon).toLowerCase(Locale.ROOT) : "";
-            String value = colon > 0 ? trimmed.substring(colon + 1).trim() : "";
-            if (isDslKey(maybeKey)) {
-                currentKey = maybeKey;
-                pairs.put(currentKey, value);
-            } else if (colon > 0 && !maybeKey.isEmpty()) {
-                currentKey = null;
-                try {
-                    enchantments.put(maybeKey, Integer.parseInt(value));
-                } catch (NumberFormatException ex) {
-                    warnings.add(id + ": item option '" + trimmed + "' has no equivalent, not imported");
+            String key = parts[0];
+            String value = option.replace(key + ":", "").replace(key, "");
+            switch (key.toLowerCase(Locale.ROOT)) {
+                case "item" -> {
+                    String read = value.toLowerCase(Locale.ROOT);
+                    ItemId next = read.isEmpty() ? null : itemId(read, probed);
+                    if (next == null) {
+                        if (item == null) {
+                            item = read;
+                            resolved = new ItemId.Stone("is blank");
+                        }
+                    } else if (next instanceof ItemId.Fails fails) {
+                        failure = "Item '" + read + "' " + fails.reason();
+                    } else {
+                        if (amount != null && amount > 1) {
+                            warnings.add(subject + ": Amount " + amount + " comes before Item '" + read + "', which"
+                                + " sets the amount back to 1 in CrazyVouchers, and so does the import");
+                        }
+                        amount = null;
+                        if (next instanceof ItemId.Vanilla) {
+                            if (resolved instanceof ItemId.Plugin plugin) {
+                                carried = plugin;
+                                carriedItem = item;
+                            }
+                            if (damage != null && damage == 0 && takesDamage(next)) {
+                                damage = null;
+                            }
+                        } else {
+                            if (glow || unglinted != null || unbreakable.written() || hideTooltip || patterns
+                                || damage != null || trim != null || skull != null || !hdb.isBlank()
+                                || !enchantments.isEmpty()) {
+                                warnings.add(subject + ": Item '" + read + "' gives a new item, so CrazyVouchers"
+                                    + " drops the options before it but Name and Lore, and so does the import");
+                            }
+                            glow = false;
+                            unglinted = null;
+                            unbreakable = next instanceof ItemId.Plugin ? Unbreakable.OWN : Unbreakable.OFF;
+                            hideTooltip = false;
+                            patterns = false;
+                            stored = false;
+                            damage = null;
+                            carried = null;
+                            carriedItem = null;
+                            hdb = "";
+                            trim = null;
+                            enchantments.clear();
+                        }
+                        if (!isPlayerHead(next)) {
+                            skull = null;
+                        }
+                        item = read;
+                        resolved = next;
+                    }
                 }
-            } else if (currentKey != null) {
-                pairs.merge(currentKey, ", " + trimmed, String::concat);
+                case "name" -> name = value.isEmpty() ? null : LegacyText.toMiniMessage(value);
+                case "amount" -> {
+                    OptionalInt read = exactInt(value);
+                    amount = Math.max(read.orElse(1), 1);
+                    if (read.isEmpty()) {
+                        warnings.add(subject + ": Amount '" + value + "' is not a whole number as CrazyVouchers"
+                            + " reads one, with no space, so it gives 1, and so does the import");
+                    }
+                }
+                case "damage" -> {
+                    OptionalInt read = exactInt(value);
+                    int set = read.orElse(0);
+                    if (read.isEmpty()) {
+                        warnings.add(subject + ": Damage '" + value + "' is not a whole number as CrazyVouchers"
+                            + " reads one, with no space, so it sets a damage of 0, and so does the import");
+                    }
+                    if (set != -1 && !takesDamage(resolved)) {
+                        if (set > 0) {
+                            warnings.add(subject + ": Damage " + set + " applies while the item is "
+                                + itemName(resolved) + ", which takes no damage, so CrazyVouchers sets a damage of 0,"
+                                + " and so does the import");
+                        }
+                        damage = 0;
+                    } else if (set != -1) {
+                        damage = set > 0 || set == 0 && resolved instanceof ItemId.Plugin ? set : null;
+                    }
+                }
+                case "lore" -> lore = Arrays.stream(value.split(",")).map(LegacyText::toMiniMessage).toList();
+                case "player" -> {
+                    if (value.isEmpty()) {
+                        skull = null;
+                    } else if (!isPlayerHead(resolved)) {
+                        warnings.add(subject + ": Player '" + value + "' is set while the item is not player_head,"
+                            + " which CrazyVouchers ignores; not imported");
+                    } else {
+                        Head head = head(value);
+                        skull = head.skull();
+                        if (head.problem() != null) {
+                            warnings.add(subject + ": Player " + head.problem() + NO_SKIN);
+                        }
+                    }
+                }
+                case "skull" -> hdb = value;
+                case "unbreakable-item" -> unbreakable = unbreakable.after(Boolean.parseBoolean(value));
+                case "custom-model-data" -> warnings.add(subject + ": custom-model-data '" + value + "' is not"
+                    + " imported, since CrazyVouchers 6.0.2 never applies it in an items line");
+                case "hide-tool-tip" -> hideTooltip = true;
+                case "trim" -> {
+                    String[] split = value.split("!");
+                    Trim read = split.length < 2
+                        ? new Trim(null, "Trim '" + value + "' has no trim material after a !")
+                        : trim(split[0].toLowerCase(Locale.ROOT), split[1].toLowerCase(Locale.ROOT));
+                    if (read.trim() != null) {
+                        trim = read.trim();
+                    }
+                    failure = read.failure();
+                }
+                case "glowing" -> {
+                    glow = Boolean.parseBoolean(value);
+                    if (glow) {
+                        unglinted = null;
+                    } else if (resolved instanceof ItemId.Vanilla(String material) && DEFAULT_GLINT.contains(material)
+                        || resolved instanceof ItemId.Plugin) {
+                        unglinted = "Glowing '" + value + "'";
+                    }
+                }
+                default -> {
+                    String enchantment = LEGACY_ENCHANTMENTS.getOrDefault(key, key.toLowerCase(Locale.ROOT));
+                    int level = exactInt(value).orElse(1);
+                    EnchantmentRead read = enchantmentRead(enchantment);
+                    switch (read) {
+                        case FAILS -> failure = "the option '" + option + "' is read as the enchantment '" + enchantment
+                            + "', which " + ENCHANTMENT_KEY_FAILS + " (a name or lore that holds a comma and a space"
+                            + " is split there)";
+                        case NONE -> warnings.add(subject + ": the option '" + option + "' is read as the enchantment '"
+                            + enchantment + "', which Minecraft does not have, so CrazyVouchers skips it, and so does"
+                            + " the import");
+                        case MINECRAFT, OTHER -> {
+                            failure = levelFailure(enchantment, read, level);
+                            if (failure == null && enchantment.contains(".")) {
+                                warnings.add(subject + ": the enchantment '" + enchantment + "' has a dot, which"
+                                    + " ProVouchers reads as a nested key; not imported");
+                            } else if (failure == null) {
+                                enchantments.put(enchantment, level);
+                                stored |= isVanilla(resolved, "ENCHANTED_BOOK");
+                            }
+                        }
+                        case INVALID -> {
+                        }
+                    }
+                    if (failure == null && takesPatterns(resolved)) {
+                        patterns = true;
+                        String pattern = value.toLowerCase(Locale.ROOT);
+                        if (registryKey(pattern) == KeyRead.FAILS) {
+                            failure = "the option '" + option + "' gives the banner pattern '" + pattern + "', which "
+                                + KEY_FAILS;
+                        }
+                    }
+                }
             }
+            if (failure != null) {
+                break;
+            }
+        }
+        if (failure != null) {
+            holds.add("items line " + index + ": " + failure + ", so CrazyVouchers gives a red terracotta named ERROR"
+                + " in place of the item");
+        } else {
+            String written = item;
+            if (written == null) {
+                warnings.add(subject + " has no Item:, so CrazyVouchers gives a stone, and so does the import");
+            }
+            switch (resolved) {
+                case ItemId.Stone stone -> warnings.add(subject + ": Item '" + written + "' " + stone.reason()
+                    + ", so CrazyVouchers gives a stone for it, and so does the import");
+                case ItemId.Plugin plugin when !plugin.buildable() -> holds.add("items line " + index + ": Item '"
+                    + written + "' is " + plugin.described() + ", which ProVouchers cannot give, so the import gives "
+                    + plugin.fallback().toLowerCase(Locale.ROOT) + " in its place");
+                default -> {
+                }
+            }
+            if (carried != null) {
+                holds.add("items line " + index + ": Item '" + written + "' comes after Item '" + carriedItem
+                    + "', so the " + itemName(resolved) + " CrazyVouchers gives keeps the name, model, plugin data"
+                    + " and other components of the " + carried.plugin() + " item " + carried.id() + " while "
+                    + carried.plugin() + " has that item, which ProVouchers cannot give");
+            }
+            if (stored) {
+                holds.add("items line " + index + ": " + STORED_ENCHANTMENTS);
+            }
+            if (glow && enchantments.isEmpty()) {
+                glowWithoutEnchantments(resolved, false, unbreakable.written(), "items line " + index, subject, holds,
+                    warnings);
+            } else if (unglinted != null && enchantments.isEmpty()) {
+                removedGlint(resolved, false, unglinted, warnings, subject);
+            }
+            if (resolved instanceof ItemId.Plugin plugin && plugin.buildable()
+                && (unbreakable == Unbreakable.OFF || unbreakable == Unbreakable.FLIPPED)) {
+                warnings.add(subject + ": if the " + plugin.plugin() + " item " + plugin.id() + " is unbreakable,"
+                    + " CrazyVouchers makes it breakable, also with Unbreakable-Item:true, while ProVouchers keeps it"
+                    + " unbreakable");
+            }
+            if (!hdb.isBlank() && !isPlayerHead(resolved)) {
+                warnings.add(subject + ": Skull '" + hdb + "' is set while the item is not player_head, so"
+                    + " CrazyVouchers shows no head for it; not imported");
+            }
+            if (patterns) {
+                warnings.add(subject + ": a banner or shield takes patterns from the options CrazyVouchers reads as"
+                    + " enchantments, which the import does not convert");
+            }
+            report.addAll(warnings);
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("material", pairs.getOrDefault("item", "PAPER").toUpperCase(Locale.ROOT));
-        if (pairs.containsKey("name")) {
-            out.put("name", LegacyText.toMiniMessage(pairs.get("name")));
+        writeItem(resolved, out, "");
+        if (!hdb.isBlank() && isPlayerHead(resolved)) {
+            out.put("custom", "hdb:" + hdb);
         }
-        if (pairs.containsKey("lore")) {
-            out.put("lore", List.of(pairs.get("lore").split(",")).stream()
-                .map(String::trim).map(LegacyText::toMiniMessage).toList());
-        }
-        if (Boolean.parseBoolean(pairs.getOrDefault("glowing", "false"))) {
+        putIfPresent(out, "name", name);
+        putIfPresent(out, "lore", lore);
+        putIfPresent(out, "skull", skull);
+        if (glow) {
             out.put("glow", true);
         }
-        if (pairs.containsKey("player")) {
-            out.put("skull", Map.of("source", "url", "value", textureUrl(pairs.get("player"))));
+        putIfPresent(out, "damage", damage);
+        putIfPresent(out, "trim", trim);
+        if (unbreakable.written()) {
+            out.put("unbreakable", true);
         }
-        if (pairs.containsKey("skull")) {
-            out.put("custom", "hdb:" + pairs.get("skull"));
-        }
-        if (pairs.containsKey("damage")) {
-            tryInt(pairs.get("damage")).ifPresent(damage -> out.put("damage", damage));
-        }
-        if (pairs.containsKey("trim")) {
-            String[] parts = pairs.get("trim").split("!", 2);
-            if (parts.length == 2) {
-                out.put("trim", Map.of("pattern", parts[0].trim(), "material", parts[1].trim()));
-            }
+        if (hideTooltip) {
+            out.put("hide-tooltip", true);
         }
         if (!enchantments.isEmpty()) {
             out.put("enchantments", enchantments);
         }
-        if (pairs.containsKey("amount")) {
-            out.put("__amount", pairs.get("amount"));
+        putIfPresent(out, AMOUNT, amount);
+        return out;
+    }
+
+    /**
+     * The Unbreakable of the item Fusion builds from an items line, as its options leave it. Fusion's
+     * {@code Unbreakable-Item} removes one the item has, whether it is {@code true} or not, and sets one only on an
+     * item without one.
+     */
+    private enum Unbreakable {
+        /** None, as a vanilla item has. */
+        OFF,
+        /** One an option set. */
+        ON,
+        /** The one an item of a plugin has of its own, or none. */
+        OWN,
+        /** One while an item of a plugin has none of its own, and none while it has one. */
+        FLIPPED;
+
+        Unbreakable after(boolean on) {
+            if (!on) {
+                return OFF;
+            }
+            return switch (this) {
+                case OFF -> ON;
+                case ON -> OFF;
+                case OWN -> FLIPPED;
+                case FLIPPED -> OWN;
+            };
+        }
+
+        /** Whether the import writes {@code unbreakable: true}, which ProVouchers sets on any item. */
+        boolean written() {
+            return this == ON || this == FLIPPED;
+        }
+    }
+
+    /**
+     * One entry of a keyed {@code items} map, read from a definition read with each key kept whole, as CrazyVouchers
+     * 6.0.2 reads it: {@code material}, not lowercased and {@code stone} by default, then {@code data}, the item as
+     * Base64, in its place, then the name, lore, amount and the rest. An enchantment gets level 1 unless its level is
+     * under a key of its own name, such as {@code sharpness: {sharpness: 5}}. Fusion sets the damage of
+     * {@code settings.damage}, 0 by default, on the item read from {@code data} or from a plugin too, and on an item
+     * that cannot be damaged sets 0 for any damage but -1. It removes an Unbreakable the item read from {@code data} or
+     * from a plugin has, whatever {@code unbreakable-item} says. A {@code hide-tooltip-advanced} that hides a
+     * component shows a tooltip that {@code hide-tool-tip} hid. {@code probed} is the plugin Fusion asks for an item id
+     * without an {@code @}, or {@code null}. What CrazyVouchers fails to load the {@code kind} on adds a reason to
+     * {@code holds}, and what the import cannot write adds a line to {@code warnings}.
+     */
+    private static Map<String, Object> convertKeyedItem(ConfigurationSection items, String key, String kind,
+                                                        @Nullable String probed, List<String> warnings,
+                                                        List<String> holds, String id) {
+        String subject = "items entry '" + key + "'";
+        Map<String, Object> out = new LinkedHashMap<>();
+        ConfigurationSection entry = items.getConfigurationSection(key);
+        if (entry == null) {
+            out.put("material", "STONE");
+            warnings.add(id + ": " + subject + " is not a section, so CrazyVouchers gives a stone for it, and so does"
+                + " the import");
+            return out;
+        }
+        List<String> failures = new ArrayList<>();
+        String material = scalar(entry.get("material"), "stone");
+        String data = scalar(entry.get("data"), "");
+        ItemId resolved = itemId(material, probed);
+        boolean failed = resolved instanceof ItemId.Fails;
+        boolean known = data.isEmpty() && !(resolved instanceof ItemId.Plugin);
+        String built = !data.isEmpty() ? "the item read from data"
+            : resolved instanceof ItemId.Plugin plugin && plugin.buildable()
+                ? "the " + plugin.plugin() + " item " + plugin.id() : null;
+        switch (resolved) {
+            case ItemId.Fails fails -> failures.add("material '" + material + "' " + fails.reason());
+            case ItemId.Stone stone when data.isEmpty() -> warnings.add(id + ": " + subject + ": material '" + material
+                + "' " + stone.reason() + ", so CrazyVouchers gives a stone for it, and so does the import");
+            case ItemId.Plugin plugin when !plugin.buildable() && data.isEmpty() -> holds.add(subject + ": material '"
+                + material + "' is " + plugin.described() + ", which ProVouchers cannot give, so the import gives "
+                + plugin.fallback().toLowerCase(Locale.ROOT) + " in its place");
+            default -> {
+            }
+        }
+        if (data.isEmpty()) {
+            writeItem(resolved, out, "");
+        } else {
+            out.put("material", "STONE");
+            out.put("custom", ItemBuilder.SERIALIZED_PREFIX + data);
+        }
+        String name = scalar(entry.get("name"), "");
+        if (!name.isEmpty()) {
+            out.put("name", LegacyText.toMiniMessage(name));
+        }
+        List<String> lore = stringList(entry, "lore");
+        if (!lore.isEmpty()) {
+            out.put("lore", lore.stream().map(LegacyText::toMiniMessage).toList());
+        }
+        if (entry.contains("amount")) {
+            out.put(AMOUNT, Math.max(wholeNumber(entry.get("amount")).orElse(1), 1));
+        }
+        Map<String, Integer> enchantments = keyedEnchantments(entry.getConfigurationSection("enchantments"),
+            failures, warnings, id + ": " + subject);
+        List<String> hidden = componentVersions(entry, "hide-tooltip-advanced");
+        if (isOn(entry, "hide-tool-tip")
+            && keepsHiddenTooltip(hidden, "hide-tool-tip", "hide-tooltip-advanced", warnings, id + ": " + subject)) {
+            out.put("hide-tooltip", true);
+        }
+        for (String component : unreadableComponents(entry, "hide-tooltip-advanced")) {
+            failures.add("hide-tooltip-advanced '" + component + "' " + KEY_FAILS);
+        }
+        if (!hidden.isEmpty()) {
+            warnings.add(id + ": " + subject + ": hide-tooltip-advanced is not imported, since ProVouchers hides the"
+                + " whole tooltip or none of it");
+        }
+        boolean itemModel = false;
+        if (entry.contains("item-model")) {
+            String namespace = scalar(at(entry, "item-model.namespace"), "");
+            String model = scalar(at(entry, "item-model.key"), "");
+            if (!namespace.isEmpty() && !model.isEmpty()) {
+                if (KEY_NAMESPACE.matcher(namespace).matches() && MINECRAFT_KEY.matcher(model).matches()) {
+                    out.put("item-model", namespace + ":" + model);
+                    itemModel = true;
+                } else {
+                    failures.add("item-model " + namespace + ":" + model + MODEL_KEY_FAILS);
+                }
+            }
+        }
+        boolean unbreakable = isOn(entry, "unbreakable-item");
+        if (unbreakable) {
+            out.put("unbreakable", true);
+        }
+        if (built != null && !failed) {
+            warnings.add(id + ": " + subject + ": if " + built + " is unbreakable, CrazyVouchers makes it breakable,"
+                + " also with unbreakable-item on, while ProVouchers keeps it unbreakable");
+        }
+        String glowing = scalar(at(entry, "settings.glowing"), "none").toLowerCase(Locale.ROOT);
+        boolean glow = glowing.equals("add_glow") || glowing.equals("true");
+        if (glow) {
+            out.put("glow", true);
+        }
+        String player = scalar(at(entry, "settings.player"), "");
+        if (!player.isEmpty() && !failed) {
+            if (!known) {
+                holds.add(subject + ": settings.player is set on an item read from data or from a plugin, so"
+                    + " CrazyVouchers fails to load this " + kind + " unless that item is a player head");
+            } else if (!isPlayerHead(resolved)) {
+                failures.add("settings.player is set while material is not player_head");
+            } else {
+                Head head = head(player);
+                if (head.skull() != null) {
+                    out.put("skull", head.skull());
+                } else if (head.fails()) {
+                    failures.add("settings.player " + head.problem());
+                } else {
+                    warnings.add(id + ": " + subject + ": settings.player " + head.problem() + NO_SKIN);
+                }
+            }
+        }
+        int damage = wholeNumber(at(entry, "settings.damage")).orElse(0);
+        if (known && !takesDamage(resolved)) {
+            if (damage > 0 && !failed) {
+                warnings.add(id + ": " + subject + ": settings.damage " + damage + " is set while the item is "
+                    + itemName(resolved) + ", which takes no damage, so CrazyVouchers sets a damage of 0, and so does"
+                    + " the import");
+            }
+            if (damage != -1) {
+                out.put("damage", 0);
+            }
+        } else if (damage > 0 || damage == 0 && !known) {
+            out.put("damage", damage);
+        }
+        String hdb = scalar(at(entry, "settings.skull"), "");
+        if (!hdb.isBlank()) {
+            if (!data.isEmpty()) {
+                warnings.add(id + ": " + subject + ": settings.skull '" + hdb + "' is set on an item read from data,"
+                    + " which ProVouchers gives as data holds it; not imported");
+            } else if (isPlayerHead(resolved)) {
+                out.put("custom", "hdb:" + hdb);
+            } else {
+                warnings.add(id + ": " + subject + ": settings.skull '" + hdb + "' is set while material is not"
+                    + " player_head, so CrazyVouchers shows no head for it; not imported");
+            }
+        }
+        String color = scalar(at(entry, "settings.color"), "");
+        if (color.isEmpty()) {
+            color = scalar(at(entry, "settings.rgb"), "");
+        }
+        if (!color.isEmpty() && !failed) {
+            convertKeyedColor(color, resolved, known, out, failures, warnings, id + ": " + subject);
+        }
+        Trim trim = trim(scalar(at(entry, "settings.trim.pattern"), ""),
+            scalar(at(entry, "settings.trim.material"), ""));
+        putIfPresent(out, "trim", trim.trim());
+        if (trim.failure() != null) {
+            failures.add(trim.failure());
+        }
+        if (at(entry, "settings.potions") != null) {
+            holds.add(subject + ": settings.potions is not imported, since ProVouchers cannot give a reward item"
+                + " potion effects");
+        }
+        Object patterns = at(entry, "settings.patterns");
+        if (patterns != null && !failed) {
+            if (!known) {
+                holds.add(subject + ": settings.patterns is set on an item read from data or from a plugin, so"
+                    + " CrazyVouchers fails to load this " + kind + " unless that item is a banner or shield");
+            } else if (!takesPatterns(resolved)) {
+                failures.add("settings.patterns is set while material is not a banner or shield");
+            } else {
+                if (patterns instanceof ConfigurationSection section) {
+                    for (String pattern : section.getKeys(false)) {
+                        if (registryKey(pattern.toLowerCase(Locale.ROOT)) == KeyRead.FAILS) {
+                            failures.add("the banner pattern '" + pattern + "' " + KEY_FAILS);
+                        }
+                    }
+                }
+                warnings.add(id + ": " + subject + ": settings.patterns is not imported, since ProVouchers cannot give"
+                    + " a reward item banner patterns");
+            }
+        }
+        if (!enchantments.isEmpty()) {
+            out.put("enchantments", enchantments);
+            if (data.isEmpty() && isVanilla(resolved, "ENCHANTED_BOOK")) {
+                holds.add(subject + ": " + STORED_ENCHANTMENTS);
+            }
+        } else if (glow && !failed) {
+            glowWithoutEnchantments(resolved, !data.isEmpty(), unbreakable, subject, id + ": " + subject, holds,
+                warnings);
+        } else if ((glowing.equals("remove_glow") || glowing.equals("false")) && !failed) {
+            removedGlint(resolved, !data.isEmpty(), "settings.glowing '" + glowing + "'", warnings,
+                id + ": " + subject);
+        }
+        modelData(List.of(scalar(entry.get("custom-model-data"), "")), itemModel, out.containsKey("custom"), out,
+            "custom-model-data", warnings, id + ": " + subject);
+        List<String> leaves = new ArrayList<>();
+        leaves(entry, "", leaves);
+        for (String leaf : leaves) {
+            boolean handled = KEYED_ITEM_HANDLED.stream().map(path -> path.replace('.', WHOLE_KEYS))
+                .anyMatch(path -> leaf.equals(path) || leaf.startsWith(path + WHOLE_KEYS));
+            if (!handled) {
+                warnings.add(id + ": " + subject + ": no equivalent for '" + leaf.replace(WHOLE_KEYS, '.')
+                    + "', not imported");
+            }
+        }
+        for (String failure : failures) {
+            holds.add(subject + ": " + failure + ", so CrazyVouchers fails to load this " + kind);
         }
         return out;
     }
 
-    private static boolean isDslKey(String key) {
-        return switch (key) {
-            case "item", "amount", "name", "lore", "player", "skull", "glowing", "damage", "trim" -> true;
-            default -> false;
+    /**
+     * Writes the {@code settings.color} or {@code settings.rgb} of a keyed {@code items} entry as {@code color}, as
+     * Fusion colors {@code resolved}: an item of {@link #COLORED} gets the color Fusion reads, and a shield or any
+     * other vanilla item gets none, with a line. An item the import does not know the material of, as {@code known}
+     * says, gets the color as written. A color Fusion fails on adds to {@code failures}.
+     */
+    private static void convertKeyedColor(String color, ItemId resolved, boolean known, Map<String, Object> out,
+                                          List<String> failures, List<String> warnings, String subject) {
+        if (!known) {
+            if (isParseableColor(color)) {
+                out.put("color", color);
+            } else {
+                warnings.add(subject + ": item color '" + color
+                    + "' is not a named color ProVouchers supports, #RRGGBB, or r,g,b; not imported");
+            }
+        } else if (resolved instanceof ItemId.Vanilla(String material) && COLORED.contains(material)) {
+            Dye dye = dye(color);
+            if (dye.rgb() != null) {
+                out.put("color", dye.rgb());
+            } else if (dye.failure() != null) {
+                failures.add("item color " + dye.failure());
+            } else {
+                warnings.add(subject + ": item color '" + color + "' has not three parts split by commas, so"
+                    + " CrazyVouchers gives no color, and so does the import");
+            }
+        } else if (isVanilla(resolved, "SHIELD")) {
+            warnings.add(subject + ": item color '" + color + "' is the base color of a shield in CrazyVouchers,"
+                + " which ProVouchers does not give; not imported");
+        } else {
+            warnings.add(subject + ": item color '" + color + "' is not imported, since CrazyVouchers colors only"
+                + " leather items, potions, tipped arrows and shields");
+        }
+    }
+
+    /**
+     * The enchantments of a keyed {@code items} entry as CrazyVouchers 6.0.2 reads them, each with the level under a
+     * key of its own name, or 1. What it fails on adds to {@code failures}, and each other enchantment not written,
+     * and each level written as 1 in place of another, adds a line to {@code warnings} that starts with
+     * {@code subject}.
+     */
+    private static Map<String, Integer> keyedEnchantments(@Nullable ConfigurationSection section,
+                                                          List<String> failures, List<String> warnings,
+                                                          String subject) {
+        Map<String, Integer> enchantments = new LinkedHashMap<>();
+        if (section == null) {
+            return enchantments;
+        }
+        for (String enchantment : section.getKeys(false)) {
+            EnchantmentRead read = enchantmentRead(enchantment);
+            switch (read) {
+                case FAILS -> failures.add("the enchantment '" + enchantment + "' " + ENCHANTMENT_KEY_FAILS);
+                case INVALID -> warnings.add(subject + ": the enchantment '" + enchantment + "' is not a valid"
+                    + " namespaced key, so CrazyVouchers skips it; not imported");
+                case NONE -> warnings.add(subject + ": the enchantment '" + enchantment + "' is not an enchantment of"
+                    + " Minecraft, so CrazyVouchers skips it; not imported");
+                case MINECRAFT, OTHER -> {
+                    Object value = section.get(enchantment);
+                    OptionalInt own = value instanceof ConfigurationSection nested
+                        ? wholeNumber(nested.get(enchantment)) : OptionalInt.empty();
+                    int level = own.orElse(1);
+                    String example = enchantment + ": {" + enchantment + ": "
+                        + (wholeNumber(value).isPresent() ? value : "5") + "}";
+                    if (value instanceof ConfigurationSection) {
+                        if (own.isEmpty()) {
+                            warnings.add(subject + ": enchantment " + enchantment + " gets level 1, since"
+                                + " CrazyVouchers 6.0.2 reads a level only under a key of the enchantment's own name,"
+                                + " such as " + example);
+                        }
+                    } else if (wholeNumber(value).orElse(0) != 1) {
+                        warnings.add(subject + ": enchantment " + enchantment + " gets level 1, not " + value
+                            + ", since CrazyVouchers 6.0.2 reads a level only under a key of the enchantment's own"
+                            + " name, such as " + example);
+                    }
+                    String failure = levelFailure(enchantment, read, level);
+                    if (failure != null) {
+                        failures.add(failure);
+                    } else if (enchantment.contains(".")) {
+                        warnings.add(subject + ": the enchantment '" + enchantment + "' has a dot, which ProVouchers"
+                            + " reads as a nested key; not imported");
+                    } else {
+                        enchantments.put(enchantment, level);
+                    }
+                }
+            }
+        }
+        return enchantments;
+    }
+
+    /** A trim Fusion applies, or none, and the reason it fails when it throws. */
+    private record Trim(@Nullable Map<String, Object> trim, @Nullable String failure) {
+    }
+
+    /**
+     * The trim Fusion applies for {@code pattern} and {@code material}: none when either is empty, and otherwise
+     * as each reads as a key, the material first.
+     */
+    private static Trim trim(String pattern, String material) {
+        if (pattern.isEmpty() || material.isEmpty()) {
+            return new Trim(null, null);
+        }
+        for (Map.Entry<String, String> part : List.of(Map.entry("material", material), Map.entry("pattern", pattern))) {
+            switch (registryKey(part.getValue())) {
+                case FAILS -> {
+                    return new Trim(null, "the trim " + part.getKey() + " '" + part.getValue() + "' " + KEY_FAILS);
+                }
+                case IGNORED -> {
+                    return new Trim(null, null);
+                }
+                case VALID -> {
+                }
+            }
+        }
+        Map<String, Object> trim = new LinkedHashMap<>();
+        trim.put("material", material);
+        trim.put("pattern", pattern);
+        return new Trim(trim, null);
+    }
+
+    /**
+     * The value at {@code path}, read one dot-separated part at a time, so that it reads a section read with each key
+     * kept whole as a section read with each dot splitting the key.
+     */
+    @Nullable
+    private static Object at(ConfigurationSection section, String path) {
+        String[] parts = path.split("\\.");
+        ConfigurationSection current = section;
+        for (int i = 0; i < parts.length - 1 && current != null; i++) {
+            current = current.getConfigurationSection(parts[i]);
+        }
+        return current == null ? null : current.get(parts[parts.length - 1]);
+    }
+
+    /**
+     * Adds the path of each value of {@code section} that is not a section to {@code paths}, its parts joined by
+     * {@link #WHOLE_KEYS}.
+     */
+    private static void leaves(ConfigurationSection section, String prefix, List<String> paths) {
+        for (String key : section.getKeys(false)) {
+            ConfigurationSection child = section.getConfigurationSection(key);
+            if (child == null) {
+                paths.add(prefix + key);
+            } else {
+                leaves(child, prefix + key + WHOLE_KEYS, paths);
+            }
+        }
+    }
+
+    /**
+     * {@code value} as Configurate reads a text: a text, number or boolean as written, and anything else as
+     * {@code def}.
+     */
+    private static String scalar(@Nullable Object value, String def) {
+        return switch (value) {
+            case String text -> text;
+            case Number number -> number.toString();
+            case Boolean on -> on.toString();
+            case null, default -> def;
         };
+    }
+
+    private static void putIfPresent(Map<String, Object> out, String key, @Nullable Object value) {
+        if (value != null) {
+            out.put(key, value);
+        }
     }
 
     private static OptionalInt tryInt(String value) {
@@ -1803,10 +3131,6 @@ public final class CrazyVouchersMigrator implements Migrator {
      */
     private static String stripPrefix(String value) {
         return value.replace("{prefix}", "").trim();
-    }
-
-    private static String textureUrl(String value) {
-        return value.startsWith("http") ? value : "http://textures.minecraft.net/texture/" + value;
     }
 
     private static String sanitizeId(String name) {

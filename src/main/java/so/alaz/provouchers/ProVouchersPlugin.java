@@ -313,7 +313,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
         FromhandGui fromhandGui = new FromhandGui(guiManager, configManager, messages, text, stamp, getDataFolder());
         MigrationService migrationService = new MigrationService(
             new CrazyVouchersMigrator(getDataFolder(), registry,
-                () -> getServer().getWorlds().stream().map(World::getName).toList()));
+                () -> getServer().getWorlds().stream().map(World::getName).toList(),
+                getServer().getPluginManager()::isPluginEnabled));
         CodeBatches codeBatches = new CodeBatches(getDataFolder(), registry, new CodeGenerator(), Clock.systemUTC(),
             counters::recordCodesGenerated);
         new VoucherCommand(registry, giveService, redeemHandler, configManager, previewGui, text,

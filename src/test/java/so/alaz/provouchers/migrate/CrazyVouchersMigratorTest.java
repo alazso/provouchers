@@ -16,6 +16,7 @@ import so.alaz.provouchers.metrics.MetricCounters;
 import so.alaz.provouchers.platform.Text;
 import so.alaz.provouchers.redeem.RedeemHandler;
 import so.alaz.provouchers.voucher.ItemResolver;
+import so.alaz.provouchers.voucher.SkullSpec;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
@@ -27,6 +28,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -38,10 +40,11 @@ class CrazyVouchersMigratorTest {
     @TempDir
     Path plugins;
 
-    private CrazyVouchersMigrator importer(VoucherRegistry registry) throws Exception {
+    private CrazyVouchersMigrator importer(VoucherRegistry registry, String... enabledPlugins) throws Exception {
         Path dataFolder = plugins.resolve("ProVouchers");
         Files.createDirectories(dataFolder);
-        return new CrazyVouchersMigrator(dataFolder.toFile(), registry, () -> LOADED_WORLDS);
+        return new CrazyVouchersMigrator(dataFolder.toFile(), registry, () -> LOADED_WORLDS,
+            List.of(enabledPlugins)::contains);
     }
 
     private Voucher importedVoucher(String id) {
@@ -83,7 +86,7 @@ class CrazyVouchersMigratorTest {
                   volume: 1.0
                   pitch: 1.0
                   sounds:
-                    - 'BLOCK.AMETHYST_BLOCK.STEP'
+                    - 'block.amethyst_block.step'
             """);
         CrazyVouchersMigrator migrator = importer(new VoucherRegistry());
         assertThat(migrator.isPresent()).isTrue();
@@ -92,8 +95,10 @@ class CrazyVouchersMigratorTest {
 
         Voucher voucher = importedVoucher("rank-up");
         assertThat(voucher.enabled()).as("has-argument: true").isFalse();
-        assertThat(heldLines(result)).singleElement().asString()
-            .startsWith("held for review: voucher rank-up: has-argument is true");
+        assertThat(heldLines(result)).hasSize(2)
+            .anySatisfy(line -> assertThat(line).startsWith("held for review: voucher rank-up: has-argument is true"))
+            .contains("held for review: voucher rank-up: items line 1: ProVouchers gives a glowing diamond_sword a"
+                + " hidden Unbreaking I, which makes it wear more slowly, while CrazyVouchers gives it only the glint");
         assertThat(voucher.displayName()).isEqualTo("<aqua>Rank Up <yellow>%arg%");
         assertThat(voucher.hasArgument()).isTrue();
         assertThat(voucher.twoStep()).isTrue();
@@ -333,21 +338,47 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
-    void reportsInvalidItemModel() throws Exception {
-        Path cv = plugins.resolve("CrazyVouchers/vouchers");
-        Files.createDirectories(cv);
-        Files.writeString(cv.resolve("Bad-Model.yml"), """
+    void holdsAVoucherWhoseItemModelIsNotANamespacedKey() throws Exception {
+        writeVoucher("Bad-Model", """
             voucher:
               item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
               components:
                 item-model:
                   namespace: 'MyPack'
                   key: 'wand'
             """);
+        writeVoucher("Space-Model", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              components:
+                item-model:
+                  namespace: ' '
+                  key: 'wand'
+            """);
+        writeVoucher("No-Key", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              components:
+                item-model:
+                  namespace: 'mypack'
+                  key: ''
+            """);
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
-        assertThat(importedVoucher("bad-model").item().itemModel()).isNull();
-        assertThat(result.warnings()).anyMatch(w -> w.contains("item-model 'MyPack:wand'"));
+        Voucher bad = importedVoucher("bad-model");
+        assertThat(bad.enabled()).isFalse();
+        assertThat(bad.item().itemModel()).isNull();
+        Voucher noKey = importedVoucher("no-key");
+        assertThat(noKey.enabled()).isTrue();
+        assertThat(noKey.item().itemModel()).isNull();
+        String key = " is not a namespaced key, whose namespace holds only a-z, 0-9, ., _ and - and whose key holds"
+            + " only those and /, so CrazyVouchers fails to load this voucher";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher bad-model: components.item-model MyPack:wand" + key,
+            "held for review: voucher space-model: components.item-model  :wand" + key);
     }
 
     @Test
@@ -513,17 +544,25 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
-    void blankItemDefaultsToPaper() throws Exception {
-        Path cv = plugins.resolve("CrazyVouchers/vouchers");
-        Files.createDirectories(cv);
-        Files.writeString(cv.resolve("Blank.yml"), """
+    void holdsABlankItemAndReadsAMissingOneAsStone() throws Exception {
+        writeVoucher("Blank", """
             voucher:
               item: ''
               name: '&aThing'
+              commands: [ 'give {player} diamond 1' ]
             """);
-        importer(new VoucherRegistry()).migrate();
+        writeVoucher("Missing", """
+            voucher:
+              name: '&aThing'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
 
-        assertThat(importedVoucher("blank").item().material()).isEqualTo("PAPER");
+        assertThat(importedVoucher("blank").item().material()).isEqualTo("STONE");
+        assertThat(importedVoucher("missing").item().material()).isEqualTo("STONE");
+        assertThat(importedVoucher("missing").enabled()).isTrue();
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher blank: item '' is blank, so CrazyVouchers fails to load this voucher");
     }
 
     @Test
@@ -2135,13 +2174,15 @@ class CrazyVouchersMigratorTest {
             """);
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
-        assertThat(importedVoucher("keyed").definedItems()).isEmpty();
+        Voucher keyed = importedVoucher("keyed");
+        assertThat(keyed.definedItems().get("imported_1").item().material()).isEqualTo("DIAMOND");
+        assertThat(keyed.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("give %player% diamond 1", "@imported_1");
         assertThat(importedVoucher("single-item").definedItems()).as("CrazyVouchers reads it as a keyed map").isEmpty();
         assertThat(importedVoucher("listed").definedItems().get("imported_1").item().material())
             .isEqualTo("GOLD_INGOT");
-        assertThat(result.warnings())
-            .contains("keyed: items is a keyed map, which this import does not convert; not imported")
-            .noneMatch(w -> w.startsWith("single-item: items"));
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("keyed: ") || w.startsWith("single-item: items"));
     }
 
     @Test
@@ -3536,6 +3577,1244 @@ class CrazyVouchersMigratorTest {
             .containsExactly("eco give %player% 5", "Line one<newline>Line two");
         assertThat(importedCode("blank-message").rewards()).extracting(reward -> reward.payload())
             .containsExactly("eco give %player% 5");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsAKeyedItemsMapWhileTheKeyedLayoutIsOn() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Diamonds", """
+            voucher:
+              item: 'paper'
+              items:
+                "1":
+                  material: 'diamond'
+                  amount: 3
+                "2":
+                  material: 'diamond_sword'
+                  name: '&bShiny'
+                  lore: [ '&7One', '&7Two' ]
+                  amount: '2'
+                  enchantments:
+                    sharpness: 5
+                    unbreaking:
+                      unbreaking: 2
+                  custom-model-data: 7
+                  hide-tool-tip: true
+                  unbreakable-item: 'true'
+                  settings:
+                    glowing: 'add_glow'
+                    damage: 10
+                    trim:
+                      pattern: 'sentry'
+                      material: 'quartz'
+                "3":
+                  material: 'leather_chestplate'
+                  hide-tooltip-advanced: [ 'dyed_color' ]
+                  item-model:
+                    namespace: 'mypack'
+                    key: 'coat'
+                  custom-model-data: 4
+                  settings:
+                    rgb: '10,20,30'
+                  is-fancy: true
+                "4":
+                  material: 'white_banner'
+                  settings:
+                    patterns:
+                      stripe_top: 'red'
+            """);
+        writeCode("Diamond-Code", """
+            voucher-code:
+              code: 'DIAMONDS'
+              items:
+                "1":
+                  material: 'diamond'
+                  amount: 3
+              options:
+                enabled: true
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        Voucher voucher = importedVoucher("diamonds");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("@imported_1 3", "@imported_2 2", "@imported_3", "@imported_4");
+        assertThat(voucher.definedItems().get("imported_1").item().material()).isEqualTo("DIAMOND");
+        var sword = voucher.definedItems().get("imported_2");
+        assertThat(sword.displayName()).isEqualTo("<aqua>Shiny");
+        assertThat(sword.lore()).containsExactly("<gray>One", "<gray>Two");
+        assertThat(sword.item().enchantments()).containsOnly(Map.entry("sharpness", 1), Map.entry("unbreaking", 2));
+        assertThat(sword.item().customModelData()).isEqualTo(7);
+        assertThat(sword.item().hideTooltip()).isTrue();
+        assertThat(sword.item().unbreakable()).isTrue();
+        assertThat(sword.item().glow()).isTrue();
+        assertThat(sword.item().damage()).isEqualTo(10);
+        assertThat(sword.item().trim()).isEqualTo(new so.alaz.provouchers.voucher.ItemTrim("quartz", "sentry"));
+        var coat = voucher.definedItems().get("imported_3").item();
+        assertThat(coat.itemModel()).isEqualTo("mypack:coat");
+        assertThat(coat.customModelData()).as("the item model replaces it").isNull();
+        assertThat(coat.color()).isEqualTo("10,20,30");
+        assertThat(result.warnings()).contains(
+            "diamonds: items entry '2': enchantment sharpness gets level 1, not 5, since CrazyVouchers 6.0.2 reads a"
+                + " level only under a key of the enchantment's own name, such as sharpness: {sharpness: 5}",
+            "diamonds: items entry '3': hide-tooltip-advanced is not imported, since ProVouchers hides the whole"
+                + " tooltip or none of it",
+            "diamonds: items entry '3': no equivalent for 'is-fancy', not imported",
+            "diamonds: items entry '4': settings.patterns is not imported, since ProVouchers cannot give a reward item"
+                + " banner patterns");
+        assertThat(voucher.definedItems().get("imported_4").item().material()).isEqualTo("WHITE_BANNER");
+        assertThat(result.warnings()).noneMatch(w -> w.contains("keyed map") || w.contains("custom model data"));
+        VoucherCode code = importedCode("diamond-code");
+        assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly("@imported_1 3");
+        assertThat(code.definedItems().get("imported_1").item().material()).isEqualTo("DIAMOND");
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(configManager(registry).reload()).isEmpty();
+        assertThat(registry.getVoucher("diamonds")).isPresent();
+        assertThat(registry.findCode("DIAMONDS")).isNotNull();
+    }
+
+    @Test
+    void holdsAKeyedItemThatCrazyVouchersFailsToLoadOrGivesDifferently() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Keyed-Mixed", """
+            voucher:
+              item: 'paper'
+              items:
+                data:
+                  material: 'stone'
+                  data: 'SGVsbG8='
+                  custom-model-data: 3
+                upper:
+                  material: 'DIAMOND'
+                head:
+                  material: 'player_head'
+                  settings:
+                    player: 'Notch'
+                    skull: '1234'
+                no-head:
+                  material: 'diamond'
+                  settings:
+                    player: 'Notch'
+                potion:
+                  material: 'potion'
+                  settings:
+                    potions:
+                      speed:
+                        duration: 10
+                model:
+                  material: 'paper'
+                  item-model:
+                    namespace: 'MyPack'
+                    key: 'wand'
+                level:
+                  material: 'diamond_sword'
+                  enchantments:
+                    sharpness:
+                      sharpness: 0
+                wraps:
+                  material: 'hmcwraps@cape'
+                plain: 'diamond'
+                missing:
+                  name: 'No material'
+                hidden:
+                  material: 'leather_boots'
+                  hide-tooltip-advanced: [ 'minecraft:dyed_color', 'DYED_COLOR', '' ]
+                coat-patterns:
+                  material: 'leather_chestplate'
+                  settings:
+                    patterns:
+                      stripe_top: 'red'
+                banner:
+                  material: 'white_banner'
+                  settings:
+                    patterns:
+                      'minecraft:stripe_top': 'red'
+                coat-rgb:
+                  material: 'leather_helmet'
+                  settings:
+                    rgb: '10, 20, 30'
+                head-data:
+                  material: 'player_head'
+                  data: 'SGVsbG8='
+                  settings:
+                    skull: '42'
+                shield:
+                  material: 'shield'
+                  settings:
+                    color: 'red'
+                map:
+                  material: 'filled_map'
+                  settings:
+                    rgb: '255,0,0'
+                red-boots:
+                  material: 'leather_boots'
+                  settings:
+                    color: 'red'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("keyed-mixed");
+        assertThat(voucher.enabled()).isFalse();
+        assertThat(voucher.definedItems().get("imported_1").item().customItem()).isEqualTo("serialized:SGVsbG8=");
+        assertThat(voucher.definedItems().get("imported_1").item().material()).isEqualTo("STONE");
+        assertThat(voucher.definedItems().get("imported_3").item().skull())
+            .isEqualTo(new SkullSpec(SkullSpec.Source.NAME, "Notch"));
+        assertThat(voucher.definedItems().get("imported_3").item().customItem()).isEqualTo("hdb:1234");
+        assertThat(voucher.definedItems().get("imported_8").item().material()).isEqualTo("STONE");
+        assertThat(voucher.definedItems().get("imported_9").item().material()).isEqualTo("STONE");
+        assertThat(voucher.definedItems().get("imported_10").item().material()).isEqualTo("STONE");
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher keyed-mixed: items entry 'upper': material 'DIAMOND' holds a character other"
+                + " than a-z, 0-9, /, ., _ and -, so CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-mixed: items entry 'no-head': settings.player is set while material is"
+                + " not player_head, so CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-mixed: items entry 'potion': settings.potions is not imported, since"
+                + " ProVouchers cannot give a reward item potion effects",
+            "held for review: voucher keyed-mixed: items entry 'model': item-model MyPack:wand is not a namespaced"
+                + " key, whose namespace holds only a-z, 0-9, ., _ and - and whose key holds only those and /, so"
+                + " CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-mixed: items entry 'level': the enchantment 'sharpness' has level 0,"
+                + " outside 1 to 255, so CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-mixed: items entry 'wraps': material 'hmcwraps@cape' is the hmcwraps"
+                + " item cape, which ProVouchers cannot give, so the import gives stone in its place",
+            "held for review: voucher keyed-mixed: items entry 'hidden': hide-tooltip-advanced 'minecraft:dyed_color'"
+                + " is not a key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace, so"
+                + " CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-mixed: items entry 'hidden': hide-tooltip-advanced 'DYED_COLOR' is not a"
+                + " key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace, so"
+                + " CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-mixed: items entry 'coat-patterns': settings.patterns is set while"
+                + " material is not a banner or shield, so CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-mixed: items entry 'banner': the banner pattern 'minecraft:stripe_top' is"
+                + " not a key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace, so"
+                + " CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-mixed: items entry 'coat-rgb': item color '10, 20, 30' is not three whole"
+                + " numbers of 0 to 255 split by commas with no space, so CrazyVouchers fails to load this voucher");
+        assertThat(result.warnings()).contains(
+            "keyed-mixed: items entry 'data': custom model data 3 is not imported, since ProVouchers shows a custom"
+                + " item with its own model data",
+            "keyed-mixed: items entry 'plain' is not a section, so CrazyVouchers gives a stone for it, and so does"
+                + " the import",
+            "keyed-mixed: items entry 'head-data': settings.skull '42' is set on an item read from data, which"
+                + " ProVouchers gives as data holds it; not imported",
+            "keyed-mixed: items entry 'shield': item color 'red' is the base color of a shield in CrazyVouchers,"
+                + " which ProVouchers does not give; not imported",
+            "keyed-mixed: items entry 'map': item color '255,0,0' is not imported, since CrazyVouchers colors only"
+                + " leather items, potions, tipped arrows and shields");
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("keyed-mixed: items entry 'hidden': hide-tooltip"));
+        assertThat(voucher.definedItems().get("imported_15").item().customItem()).isEqualTo("serialized:SGVsbG8=");
+        assertThat(voucher.definedItems().get("imported_16").item().color()).isNull();
+        assertThat(voucher.definedItems().get("imported_17").item().color()).isNull();
+        assertThat(voucher.definedItems().get("imported_18").item().color()).isEqualTo("255,0,0");
+    }
+
+    @Test
+    void importsTheCustomItemOfAPluginWrittenWithAnAt() throws Exception {
+        writeVoucher("Ticket", """
+            voucher:
+              item: 'Nexo@ticket'
+              items:
+                - 'Item:oraxen@ruby, Amount:2'
+                - 'Item:itemsadder@gems:emerald'
+                - 'Item:craftengine@chair'
+            """);
+        writeVoucher("Chair", """
+            voucher:
+              item: 'craftengine@chair'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Broken", """
+            voucher:
+              item: 'nexo@'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        Voucher ticket = importedVoucher("ticket");
+        assertThat(ticket.item().customItem()).isEqualTo("nexo:ticket");
+        assertThat(ticket.item().material()).isEqualTo("STONE");
+        assertThat(ticket.definedItems().get("imported_1").item().customItem()).isEqualTo("oraxen:ruby");
+        assertThat(ticket.definedItems().get("imported_2").item().customItem()).isEqualTo("itemsadder:gems:emerald");
+        assertThat(ticket.definedItems().get("imported_3").item().customItem()).isNull();
+        assertThat(ticket.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("@imported_1 2", "@imported_2", "@imported_3");
+        Voucher chair = importedVoucher("chair");
+        assertThat(chair.enabled()).isTrue();
+        assertThat(chair.item().customItem()).isNull();
+        assertThat(chair.item().material()).isEqualTo("STONE");
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher broken: item 'nexo@' has no item id after the @ that names its plugin, so"
+                + " CrazyVouchers fails to load this voucher",
+            "held for review: voucher ticket: items line 3: Item 'craftengine@chair' is the craftengine item chair,"
+                + " which ProVouchers cannot give, so the import gives stone in its place");
+        assertThat(result.warnings()).contains("chair: item 'craftengine@chair' is the craftengine item chair, which"
+            + " ProVouchers cannot show, so the voucher shows stone instead");
+        assertThat(configManager(registry).reload())
+            .contains("ticket.yml: item provider 'nexo' is not installed; the item falls back to its material");
+        assertThat(registry.getVoucher("ticket")).isPresent();
+    }
+
+    @Test
+    void splitsTheModelDataAfterAHashFromTheItemOfAVoucher() throws Exception {
+        writeVoucher("Modelled", """
+            voucher:
+              item: 'paper#123'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Twice", """
+            voucher:
+              item: 'paper#12'
+              custom-model-data: 5
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Text-Model", """
+            voucher:
+              item: 'paper#wand'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Zero-Model", """
+            voucher:
+              item: 'paper'
+              custom-model-data: 0
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("No-Model", """
+            voucher:
+              item: 'paper#'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Before-Hash", """
+            voucher:
+              item: '#5'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher modelled = importedVoucher("modelled");
+        assertThat(modelled.item().material()).isEqualTo("PAPER");
+        assertThat(modelled.item().customModelData()).isEqualTo(123);
+        assertThat(importedVoucher("twice").item().customModelData()).isEqualTo(12);
+        assertThat(importedVoucher("text-model").item().customModelData()).isNull();
+        assertThat(importedVoucher("zero-model").item().customModelData()).isZero();
+        assertThat(result.warnings()).contains(
+            "twice: item: custom model data 12, 5 is imported as 12 alone, since ProVouchers gives an item one number",
+            "text-model: item: custom model data 'wand' is text, which ProVouchers cannot give an item; not imported");
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher before-hash: item '#5' has no item before its #, so CrazyVouchers fails to load"
+                + " this voucher",
+            "held for review: voucher no-model: item 'paper#' has nothing after its #, so CrazyVouchers fails to load"
+                + " this voucher");
+    }
+
+    @Test
+    void importsTheHeadsOfThePlayerHeadExampleAsCrazyVouchersShowsThem() throws Exception {
+        writeVoucher("PlayerHead", """
+            voucher:
+              item: 'player_head'
+              name: '<red>A player head example'
+              player: 'Rukkhadevata'
+              glowing: 'none'
+              options:
+                message: '<gray>Congratulations, you have yourself a fancy head.'
+              items:
+                - 'Item:player_head, Player:https://textures.minecraft.net/texture/1ee3126ff2c343da525eef2b93272b9fed36273d0ea08c2616b80009948ad57e, Name:<red>A fancy head, Lore:<yellow>A fancy lore,<gray>with lines, Amount: 3, Glowing: true'
+                - 'Item:player_head, Player:Rukkhadevata, Name:<red>A fancy head, Lore:<yellow>A fancy lore,<gray>with lines, Amount: 3, Glowing: true'
+            """);
+        writeVoucher("Texture", """
+            voucher:
+              item: 'player_head'
+              player: '1ee3126ff2c343da525eef2b93272b9fed36273d0ea08c2616b80009948ad57e'
+              glowing: true
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Not-A-Head", """
+            voucher:
+              item: 'paper'
+              player: 'Notch'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Spaced", """
+            voucher:
+              item: 'player_head'
+              player: 'Two Words'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Dotted", """
+            voucher:
+              item: 'player_head'
+              player: 'not.a.name'
+              settings:
+                player: 'Notch'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("playerhead");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.item().skull()).isEqualTo(new SkullSpec(SkullSpec.Source.NAME, "Rukkhadevata"));
+        String texture = "https://textures.minecraft.net/texture/"
+            + "1ee3126ff2c343da525eef2b93272b9fed36273d0ea08c2616b80009948ad57e";
+        var first = voucher.definedItems().get("imported_1");
+        assertThat(first.item().skull()).isEqualTo(new SkullSpec(SkullSpec.Source.URL, texture));
+        assertThat(first.displayName()).isEqualTo("<red>A fancy head");
+        assertThat(first.lore()).containsExactly("<yellow>A fancy lore", "<gray>with lines");
+        assertThat(first.item().glow()).as("' true' is not true").isFalse();
+        assertThat(voucher.definedItems().get("imported_2").item().skull())
+            .isEqualTo(new SkullSpec(SkullSpec.Source.NAME, "Rukkhadevata"));
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("<gray>Congratulations, you have yourself a fancy head.", "@imported_1 1", "@imported_2 1");
+        assertThat(result.warnings()).contains(
+            "playerhead: items line 1: Amount ' 3' is not a whole number as CrazyVouchers reads one, with no space, so"
+                + " it gives 1, and so does the import",
+            "playerhead: items line 2: Amount ' 3' is not a whole number as CrazyVouchers reads one, with no space, so"
+                + " it gives 1, and so does the import");
+        Voucher textured = importedVoucher("texture");
+        assertThat(textured.item().skull()).isEqualTo(new SkullSpec(SkullSpec.Source.URL, texture));
+        assertThat(textured.item().glow()).isTrue();
+        assertThat(importedVoucher("dotted").item().skull()).isNull();
+        assertThat(result.warnings()).contains(
+            "dotted: player 'not.a.name' is not a name a player can have, so CrazyVouchers shows the head with no skin,"
+                + " and so does the import",
+            "dotted: settings.player is read by CrazyVouchers only in an entry of a keyed items map, so it does not"
+                + " change the voucher item; not imported");
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher not-a-head: player 'Notch' is set while item is not player_head, so"
+                + " CrazyVouchers fails to load this voucher",
+            "held for review: voucher spaced: player 'Two Words' holds a space or a character outside ASCII, which a"
+                + " player name cannot hold, so CrazyVouchers fails to load this voucher");
+    }
+
+    @Test
+    void playsEverySoundOfAVoucherAndACode() throws Exception {
+        String sound = """
+                sound:
+                  toggle: true
+                  volume: 0.5
+                  pitch: '1.5'
+                  sounds:
+                    - 'block.note_block.pling'
+                    - 'entity.player.levelup'
+            """;
+        writeVoucher("Chime", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+            """ + sound);
+        writeCode("Chime-Code", """
+            voucher-code:
+              code: 'CHIME'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+            """ + sound);
+        writeVoucher("Only-Sounds", """
+            voucher:
+              item: 'paper'
+              options:
+            """ + sound);
+        writeVoucher("Loud", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                sound:
+                  toggle: true
+                  sounds:
+                    - 'BLOCK_AMETHYST_CLUSTER_STEP'
+                    - 'minecraft:block.note_block.pling'
+                    - 'Minecraft:Bad'
+                    - ''
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        Voucher voucher = importedVoucher("chime");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.effects().sound()).isEqualTo("block.note_block.pling 0.5 1.5");
+        assertThat(voucher.rewards()).extracting(reward -> reward.type().name() + " " + reward.payload())
+            .containsExactly("CONSOLE_COMMAND give %player% diamond 1", "SOUND entity.player.levelup 0.5 1.5");
+        VoucherCode code = importedCode("chime-code");
+        assertThat(code.effects().sound()).isEqualTo("block.note_block.pling 0.5 1.5");
+        assertThat(code.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("eco give %player% 5", "entity.player.levelup 0.5 1.5");
+        assertThat(importedVoucher("only-sounds").rewards()).extracting(reward -> reward.payload())
+            .containsExactly("entity.player.levelup 0.5 1.5");
+        assertThat(importedVoucher("loud").effects()).isNull();
+        assertThat(result.warnings()).noneMatch(w -> w.contains("sounds was imported"))
+            .contains("loud: sound 'Minecraft:Bad' is not a valid namespaced key, so CrazyVouchers plays nothing for"
+                + " it; not imported");
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher loud: sound 'BLOCK_AMETHYST_CLUSTER_STEP' is not a key as CrazyVouchers 6.0.2"
+                + " reads one, of a-z, 0-9, /, ., _ and - with no namespace, so CrazyVouchers fails to load this"
+                + " voucher",
+            "held for review: voucher loud: sound 'minecraft:block.note_block.pling' is not a key as CrazyVouchers"
+                + " 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace, so CrazyVouchers fails to load this"
+                + " voucher",
+            "held for review: voucher only-sounds: no reward was converted, so a redeem would give nothing");
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void readsAnItemsLineAsCrazyVouchersDoes() throws Exception {
+        writeVoucher("Lines", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:diamond_sword, Unbreakable-Item:true, Hide-Tool-Tip:false, Custom-Model-Data:5, DAMAGE_ALL:3, Glowing:false'
+                - 'Name:&aNo item'
+                - 'Item:diamond, Amount:x, Damage:y'
+                - 'Item:paper, Player:Notch, Skull:1234'
+                - 'Item:nothing_real, Amount:0'
+                - 'Item:player_head, Skull:1234, Name:Named head'
+            """);
+        writeVoucher("Broken-Lines", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:diamond, Lore:&aOne, &bTwo'
+                - 'Item:diamond_helmet, Trim:sentry'
+                - 'Item:minecraft:diamond'
+                - 'Item:diamond_helmet, Trim:Sentry!Bad Material'
+                - 'Item:diamond_sword, sharpness:300'
+                - 'Item:white_banner, red:Stripe Top'
+                - 'Item:nothing_real, sharpness:300'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("lines");
+        assertThat(voucher.enabled()).isTrue();
+        var sword = voucher.definedItems().get("imported_1").item();
+        assertThat(sword.unbreakable()).isTrue();
+        assertThat(sword.hideTooltip()).isTrue();
+        assertThat(sword.customModelData()).isNull();
+        assertThat(sword.glow()).isFalse();
+        assertThat(sword.enchantments()).containsExactly(Map.entry("sharpness", 3));
+        assertThat(voucher.definedItems().get("imported_2").item().material()).isEqualTo("STONE");
+        assertThat(voucher.definedItems().get("imported_3").item().damage())
+            .as("Damage:y sets a damage of 0 on the diamond").isZero();
+        assertThat(voucher.definedItems().get("imported_4").item().skull()).isNull();
+        assertThat(voucher.definedItems().get("imported_4").item().customItem()).isNull();
+        assertThat(voucher.definedItems().get("imported_5").item().material()).isEqualTo("STONE");
+        assertThat(voucher.definedItems().get("imported_6").item().customItem()).isEqualTo("hdb:1234");
+        assertThat(voucher.definedItems().get("imported_6").displayName()).as("every 'Name' is removed")
+            .isEqualTo("d head");
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("@imported_1", "@imported_2", "@imported_3 1", "@imported_4", "@imported_5 1",
+                "@imported_6");
+        assertThat(result.warnings()).contains(
+            "lines: items line 1: custom-model-data '5' is not imported, since CrazyVouchers 6.0.2 never applies it in"
+                + " an items line",
+            "lines: items line 2 has no Item:, so CrazyVouchers gives a stone, and so does the import",
+            "lines: items line 3: Amount 'x' is not a whole number as CrazyVouchers reads one, with no space, so it"
+                + " gives 1, and so does the import",
+            "lines: items line 3: Damage 'y' is not a whole number as CrazyVouchers reads one, with no space, so it"
+                + " sets a damage of 0, and so does the import",
+            "lines: items line 4: Player 'Notch' is set while the item is not player_head, which CrazyVouchers"
+                + " ignores; not imported",
+            "lines: items line 4: Skull '1234' is set while the item is not player_head, so CrazyVouchers shows no"
+                + " head for it; not imported",
+            "lines: items line 5: Item 'nothing_real' is not an item, so CrazyVouchers gives a stone for it, and so"
+                + " does the import");
+        assertThat(importedVoucher("broken-lines").enabled()).isFalse();
+        String error = ", so CrazyVouchers gives a red terracotta named ERROR in place of the item";
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher broken-lines: items line 1: the option '&bTwo' is read as the enchantment"
+                + " '&btwo', which is not a key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - (a name or"
+                + " lore that holds a comma and a space is split there)" + error,
+            "held for review: voucher broken-lines: items line 2: Trim 'sentry' has no trim material after a !"
+                + error,
+            "held for review: voucher broken-lines: items line 3: Item 'minecraft:diamond' has a namespace, which"
+                + " CrazyVouchers 6.0.2 cannot read in an item id" + error,
+            "held for review: voucher broken-lines: items line 4: the trim material 'bad material' is not a key as"
+                + " CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace" + error,
+            "held for review: voucher broken-lines: items line 5: the enchantment 'sharpness' has level 300, outside"
+                + " 1 to 255" + error,
+            "held for review: voucher broken-lines: items line 6: the option 'red:Stripe Top' gives the banner pattern"
+                + " 'stripe top', which is not a key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no"
+                + " namespace" + error,
+            "held for review: voucher broken-lines: items line 7: the enchantment 'sharpness' has level 300, outside"
+                + " 1 to 255" + error);
+        assertThat(result.warnings()).as("a line that gives the ERROR item gets no line about its item")
+            .noneMatch(w -> w.startsWith("broken-lines: items line"));
+    }
+
+    @Test
+    void readsTheOptionsOfAnItemsLineInTheirOrder() throws Exception {
+        writeVoucher("Ordered", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Amount:3, Item:diamond'
+                - 'Damage:50, Item:diamond_sword'
+                - 'Amount:5, Unbreakable-Item:true, Name:&aKept, Item:diamond_sord'
+                - 'Unbreakable-Item:true, Item:diamond_sword, Item:'
+                - 'Item:diamond_sword, Damage:20, Item:diamond_axe'
+                - 'Item:diamond_sword, Damage:5, Item:diamond'
+                - 'Item:diamond, Damage:5, Item:diamond_sword'
+                - 'Item:diamond, Damage:-1'
+                - 'Amount:3, Glowing:true, Item:'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("ordered");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("@imported_1", "@imported_2", "@imported_3", "@imported_4", "@imported_5",
+                "@imported_6", "@imported_7", "@imported_8", "@imported_9 3");
+        var blank = voucher.definedItems().get("imported_9").item();
+        assertThat(blank.material()).isEqualTo("STONE");
+        assertThat(blank.glow()).as("a first Item that is blank keeps the glow").isTrue();
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("ordered: items line 9: Amount"));
+        assertThat(voucher.definedItems().get("imported_6").item().damage())
+            .as("an Item: keeps the damage an earlier one took").isEqualTo(5);
+        assertThat(voucher.definedItems().get("imported_7").item().damage())
+            .as("a diamond_sword drops the damage of 0 the diamond took").isNull();
+        assertThat(voucher.definedItems().get("imported_8").item().damage()).isNull();
+        assertThat(voucher.definedItems().get("imported_1").item().material()).isEqualTo("DIAMOND");
+        var sword = voucher.definedItems().get("imported_2").item();
+        assertThat(sword.material()).isEqualTo("DIAMOND_SWORD");
+        assertThat(sword.damage()).isNull();
+        var stone = voucher.definedItems().get("imported_3");
+        assertThat(stone.item().material()).isEqualTo("STONE");
+        assertThat(stone.item().unbreakable()).isFalse();
+        assertThat(stone.displayName()).isEqualTo("<green>Kept");
+        var kept = voucher.definedItems().get("imported_4").item();
+        assertThat(kept.material()).as("a blank Item changes nothing").isEqualTo("DIAMOND_SWORD");
+        assertThat(kept.unbreakable()).isTrue();
+        var axe = voucher.definedItems().get("imported_5").item();
+        assertThat(axe.material()).isEqualTo("DIAMOND_AXE");
+        assertThat(axe.damage()).isEqualTo(20);
+        assertThat(result.warnings()).contains(
+            "ordered: items line 1: Amount 3 comes before Item 'diamond', which sets the amount back to 1 in"
+                + " CrazyVouchers, and so does the import",
+            "ordered: items line 2: Damage 50 applies while the item is stone, which takes no damage, so"
+                + " CrazyVouchers sets a damage of 0, and so does the import",
+            "ordered: items line 7: Damage 5 applies while the item is diamond, which takes no damage, so"
+                + " CrazyVouchers sets a damage of 0, and so does the import",
+            "ordered: items line 3: Amount 5 comes before Item 'diamond_sord', which sets the amount back to 1 in"
+                + " CrazyVouchers, and so does the import",
+            "ordered: items line 3: Item 'diamond_sord' gives a new item, so CrazyVouchers drops the options before"
+                + " it but Name and Lore, and so does the import",
+            "ordered: items line 3: Item 'diamond_sord' is not an item, so CrazyVouchers gives a stone for it, and so"
+                + " does the import",
+            "ordered: items line 9: Item '' is blank, so CrazyVouchers gives a stone for it, and so does the import",
+            "ordered: items line 9: the glow is imported as a hidden Unbreaking I, as ProVouchers gives it, while"
+                + " CrazyVouchers gives the item only the glint");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void holdsAnEnchantedBookAndAGlowingRewardThatCanBeDamaged() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Glow-Lines", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:enchanted_book, mending:1'
+                - 'sharpness:5, Item:enchanted_book'
+                - 'Item:diamond_sword, Glowing:true'
+                - 'Item:diamond, Glowing:true'
+                - 'Item:diamond_sword, sharpness:2, Glowing:true'
+                - 'Item:diamond_sword, Unbreakable-Item:true, Glowing:true'
+            """);
+        writeVoucher("Glow-Keyed", """
+            voucher:
+              item: 'paper'
+              items:
+                book:
+                  material: 'enchanted_book'
+                  enchantments:
+                    mending: 1
+                sword:
+                  material: 'diamond_sword'
+                  settings:
+                    glowing: 'add_glow'
+                head:
+                  material: 'player_head'
+                  settings:
+                    glowing: 'true'
+                pick:
+                  material: 'diamond_pickaxe'
+                  unbreakable-item: true
+                  settings:
+                    glowing: 'add_glow'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        String stored = "CrazyVouchers gives an enchanted_book its enchantments as stored enchantments, which an"
+            + " anvil applies, while ProVouchers gives them as enchantments of the book itself, which an anvil does"
+            + " not apply";
+        String sword = "ProVouchers gives a glowing diamond_sword a hidden Unbreaking I, which makes it wear more"
+            + " slowly, while CrazyVouchers gives it only the glint";
+        String unbreakable = " a hidden Unbreaking I, which keeps each enchantment an anvil gives it later out of its"
+            + " tooltip, while CrazyVouchers gives it only the glint";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher glow-lines: items line 1: " + stored,
+            "held for review: voucher glow-lines: items line 3: " + sword,
+            "held for review: voucher glow-lines: items line 6: ProVouchers gives a glowing unbreakable diamond_sword"
+                + unbreakable,
+            "held for review: voucher glow-keyed: items entry 'book': " + stored,
+            "held for review: voucher glow-keyed: items entry 'sword': " + sword,
+            "held for review: voucher glow-keyed: items entry 'pick': ProVouchers gives a glowing unbreakable"
+                + " diamond_pickaxe" + unbreakable);
+        String glint = ": the glow is imported as a hidden Unbreaking I, as ProVouchers gives it, while CrazyVouchers"
+            + " gives the item only the glint";
+        assertThat(result.warnings()).contains("glow-lines: items line 4" + glint,
+            "glow-keyed: items entry 'head'" + glint);
+        Voucher lines = importedVoucher("glow-lines");
+        assertThat(lines.definedItems().get("imported_2").item().enchantments())
+            .as("an enchantment read while the item is a stone is not stored").containsExactly(Map.entry("sharpness", 5));
+        assertThat(lines.definedItems().get("imported_5").item().glow()).isTrue();
+        assertThat(importedVoucher("glow-keyed").definedItems().get("imported_3").item().glow()).isTrue();
+    }
+
+    @Test
+    void skipsAnEnchantmentMinecraftDoesNotHaveAndKeepsTheGlow() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Unknown-Lines", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:diamond, Unbreakable:true, Glowing:true'
+                - 'Item:diamond_sword, Durability:500'
+                - 'Item:iron_sword, SWEEPING_EDGE:2'
+            """);
+        writeVoucher("Unknown-Keyed", """
+            voucher:
+              item: 'paper'
+              items:
+                tier:
+                  material: 'diamond'
+                  enchantments:
+                    tier: 0
+                pack:
+                  material: 'diamond_sword'
+                  enchantments:
+                    'mypack:frost':
+                      'mypack:frost': 300
+                nested:
+                  material: 'diamond_sword'
+                  enchantments:
+                    sharpness:
+                      level: 5
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher lines = importedVoucher("unknown-lines");
+        assertThat(lines.enabled()).isTrue();
+        var diamond = lines.definedItems().get("imported_1").item();
+        assertThat(diamond.enchantments()).isEmpty();
+        assertThat(diamond.glow()).isTrue();
+        assertThat(lines.definedItems().get("imported_2").item().enchantments()).isEmpty();
+        assertThat(lines.definedItems().get("imported_3").item().enchantments()).isEmpty();
+        Voucher keyed = importedVoucher("unknown-keyed");
+        assertThat(keyed.definedItems().get("imported_1").item().enchantments()).isEmpty();
+        assertThat(keyed.definedItems().get("imported_3").item().enchantments())
+            .containsExactly(Map.entry("sharpness", 1));
+        assertThat(result.warnings()).contains(
+            "unknown-lines: items line 1: the option 'Unbreakable:true' is read as the enchantment 'unbreakable',"
+                + " which Minecraft does not have, so CrazyVouchers skips it, and so does the import",
+            "unknown-lines: items line 2: the option 'Durability:500' is read as the enchantment 'durability', which"
+                + " Minecraft does not have, so CrazyVouchers skips it, and so does the import",
+            "unknown-lines: items line 3: the option 'SWEEPING_EDGE:2' is read as the enchantment 'sweeping', which"
+                + " Minecraft does not have, so CrazyVouchers skips it, and so does the import",
+            "unknown-keyed: items entry 'tier': the enchantment 'tier' is not an enchantment of Minecraft, so"
+                + " CrazyVouchers skips it; not imported",
+            "unknown-keyed: items entry 'nested': enchantment sharpness gets level 1, since CrazyVouchers 6.0.2 reads"
+                + " a level only under a key of the enchantment's own name, such as sharpness: {sharpness: 5}");
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher unknown-keyed: items entry 'pack': the enchantment 'mypack:frost' has level"
+                + " 300, outside 1 to 255, if a data pack of the server adds that enchantment, so CrazyVouchers fails"
+                + " to load this voucher");
+    }
+
+    @Test
+    void readsAnItemIdWithoutAnAtAsAnItemOfTheFirstEnabledItemPlugin() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Ticket", """
+            voucher:
+              item: 'ticket'
+              items:
+                - 'Item:ruby, Amount:2'
+                - 'Item:diamond'
+                - 'Item:gems:emerald'
+            """);
+        writeVoucher("Keyed-Ticket", """
+            voucher:
+              item: 'paper'
+              items:
+                gem:
+                  material: 'gem'
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry, "HMCWraps", "Nexo").migrate();
+
+        Voucher ticket = importedVoucher("ticket");
+        assertThat(ticket.item().customItem()).isEqualTo("nexo:ticket");
+        assertThat(ticket.item().material()).isEqualTo("STONE");
+        assertThat(ticket.definedItems().get("imported_1").item().customItem()).isEqualTo("nexo:ruby");
+        assertThat(ticket.definedItems().get("imported_1").item().material()).isEqualTo("STONE");
+        assertThat(ticket.definedItems().get("imported_2").item().customItem()).isNull();
+        assertThat(ticket.definedItems().get("imported_2").item().material()).isEqualTo("DIAMOND");
+        assertThat(ticket.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("@imported_1 2", "@imported_2", "@imported_3");
+        assertThat(importedVoucher("keyed-ticket").definedItems().get("imported_1").item().customItem())
+            .isEqualTo("nexo:gem");
+        assertThat(result.warnings()).noneMatch(w -> w.contains("is not an item"));
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher ticket: items line 3: Item 'gems:emerald' has a namespace, which CrazyVouchers"
+                + " 6.0.2 cannot read in an item id, unless nexo has an item of that id, so CrazyVouchers gives a red"
+                + " terracotta named ERROR in place of the item");
+    }
+
+    @Test
+    void holdsABareItemIdOfCraftEngineWhileItIsTheFirstEnabledItemPlugin() throws Exception {
+        writeVoucher("Chair", """
+            voucher:
+              item: 'chair'
+              items:
+                - 'Item:stool'
+            """);
+        MigrationReport result = importer(new VoucherRegistry(), "Nexo", "CraftEngine").migrate();
+
+        Voucher chair = importedVoucher("chair");
+        assertThat(chair.item().customItem()).isNull();
+        assertThat(chair.item().material()).isEqualTo("STONE");
+        assertThat(result.warnings()).contains("chair: item 'chair' is not a vanilla item, so CrazyVouchers reads it"
+            + " as the craftengine item chair while craftengine is enabled, which ProVouchers cannot show, so the"
+            + " voucher shows stone instead");
+        assertThat(heldLines(result)).containsExactly("held for review: voucher chair: items line 1: Item 'stool' is"
+            + " not a vanilla item, so CrazyVouchers reads it as the craftengine item stool while craftengine is"
+            + " enabled, which ProVouchers cannot give, so the import gives stone in its place");
+    }
+
+    @Test
+    void holdsAVoucherWhoseTrimOrHiddenComponentCrazyVouchersCannotRead() throws Exception {
+        writeVoucher("Trimmed", """
+            voucher:
+              item: 'diamond_helmet'
+              display-trim:
+                material: 'minecraft:quartz'
+                pattern: 'sentry'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Upper-Trim", """
+            voucher:
+              item: 'diamond_helmet'
+              display-trim:
+                material: 'QUARTZ'
+                pattern: 'Sentry'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Hidden", """
+            voucher:
+              item: 'paper'
+              components:
+                hide-tooltip-advanced: [ 'minecraft:enchantments', 'enchantments' ]
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("trimmed").item().trim()).isNull();
+        Voucher upper = importedVoucher("upper-trim");
+        assertThat(upper.enabled()).isTrue();
+        assertThat(upper.item().trim()).isEqualTo(new so.alaz.provouchers.voucher.ItemTrim("quartz", "sentry"));
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher hidden: components.hide-tooltip-advanced 'minecraft:enchantments' is not a key"
+                + " as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace, so CrazyVouchers"
+                + " fails to load this voucher",
+            "held for review: voucher trimmed: display-trim: the trim material 'minecraft:quartz' is not a key as"
+                + " CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace, so CrazyVouchers fails"
+                + " to load this voucher");
+    }
+
+    @Test
+    void setsTheDamageCrazyVouchersGivesAKeyedItemReadFromDataOrAPlugin() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Saved", """
+            voucher:
+              item: 'paper'
+              items:
+                saved:
+                  material: 'stone'
+                  data: 'SGVsbG8='
+                worn:
+                  material: 'stone'
+                  data: 'SGVsbG8='
+                  settings:
+                    damage: 40
+                kept:
+                  material: 'stone'
+                  data: 'SGVsbG8='
+                  settings:
+                    damage: -1
+                pick:
+                  material: 'nexo@pick'
+                  unbreakable-item: true
+                sword:
+                  material: 'diamond_sword'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("saved");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.definedItems().get("imported_1").item().damage()).isZero();
+        assertThat(voucher.definedItems().get("imported_2").item().damage()).isEqualTo(40);
+        assertThat(voucher.definedItems().get("imported_3").item().damage()).isNull();
+        var pick = voucher.definedItems().get("imported_4").item();
+        assertThat(pick.customItem()).isEqualTo("nexo:pick");
+        assertThat(pick.damage()).isZero();
+        assertThat(pick.unbreakable()).isTrue();
+        assertThat(voucher.definedItems().get("imported_5").item().damage()).isNull();
+        String breakable = " is unbreakable, CrazyVouchers makes it breakable, also with unbreakable-item on, while"
+            + " ProVouchers keeps it unbreakable";
+        assertThat(result.warnings()).contains(
+            "saved: items entry 'saved': if the item read from data" + breakable,
+            "saved: items entry 'pick': if the nexo item pick" + breakable);
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("saved: items entry 'sword'"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void givesTheDamageOfZeroCrazyVouchersSetsOnAnItemThatCannotBeDamagedOrOfAPlugin() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Gems", """
+            voucher:
+              item: 'paper'
+              items:
+                gems:
+                  material: 'diamond'
+                  amount: 3
+                worn:
+                  material: 'emerald'
+                  settings:
+                    damage: 5
+                kept:
+                  material: 'gold_ingot'
+                  settings:
+                    damage: -1
+            """);
+        writeVoucher("More-Gems", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:emerald, Damage:0'
+                - 'Item:diamond, Damage:0, Item:emerald'
+                - 'Item:diamond_sword, Damage:0'
+                - 'Item:nexo@ruby_sword, Damage:0'
+                - 'Item:nexo@ticket, Damage:y'
+                - 'Item:nexo@ruby_sword, Damage:0, Item:nexo@ticket'
+                - 'Item:nexo@ruby_sword, Damage:-1'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("gems");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.definedItems().get("imported_1").item().damage()).isZero();
+        assertThat(voucher.definedItems().get("imported_2").item().damage())
+            .as("Fusion sets any damage of an emerald to 0").isZero();
+        assertThat(voucher.definedItems().get("imported_3").item().damage()).isNull();
+        Voucher lines = importedVoucher("more-gems");
+        assertThat(lines.enabled()).isTrue();
+        assertThat(lines.definedItems().get("imported_1").item().damage()).isZero();
+        assertThat(lines.definedItems().get("imported_2").item().damage())
+            .as("an emerald keeps the damage of 0 the diamond took").isZero();
+        assertThat(lines.definedItems().get("imported_3").item().damage()).isNull();
+        var ruby = lines.definedItems().get("imported_4").item();
+        assertThat(ruby.customItem()).isEqualTo("nexo:ruby_sword");
+        assertThat(ruby.damage()).isZero();
+        assertThat(lines.definedItems().get("imported_5").item().damage()).isZero();
+        var ticket = lines.definedItems().get("imported_6").item();
+        assertThat(ticket.customItem()).isEqualTo("nexo:ticket");
+        assertThat(ticket.damage()).as("a new item drops the damage").isNull();
+        assertThat(lines.definedItems().get("imported_7").item().damage()).isNull();
+        assertThat(result.warnings()).contains(
+            "gems: items entry 'worn': settings.damage 5 is set while the item is emerald, which takes no damage, so"
+                + " CrazyVouchers sets a damage of 0, and so does the import",
+            "more-gems: items line 5: Damage 'y' is not a whole number as CrazyVouchers reads one, with no space, so"
+                + " it sets a damage of 0, and so does the import",
+            "more-gems: items line 6: Item 'nexo@ticket' gives a new item, so CrazyVouchers drops the options before"
+                + " it but Name and Lore, and so does the import");
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("gems: items entry 'gems'")
+            || w.startsWith("gems: items entry 'kept'") || w.contains(" items line 2: ") || w.contains("Damage 0"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void holdsAVanillaItemThatKeepsWhatAnItemOfAPluginHas() throws Exception {
+        writeVoucher("Reskin", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:nexo@ruby_sword, Name:&cRuby, Item:diamond_sword'
+                - 'Item:craftengine@chair, Item:oak_planks, Item:emerald'
+                - 'Item:nexo@ruby_sword, Item:diamond_sword, Item:nexo@ticket'
+                - 'Item:nothing_real, Item:diamond_sword'
+                - 'Item:nexo@ruby_sword, Item:nothing_real, Item:diamond_sword'
+                - 'Item:nexo@ruby_sword, Item:stone, Item:diamond_sword'
+                - 'Item:nexo@ruby_sword, Item:, Item:diamond_sword'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("reskin");
+        assertThat(voucher.enabled()).isFalse();
+        var sword = voucher.definedItems().get("imported_1");
+        assertThat(sword.item().material()).isEqualTo("DIAMOND_SWORD");
+        assertThat(sword.item().customItem()).isNull();
+        assertThat(sword.displayName()).isEqualTo("<red>Ruby");
+        assertThat(voucher.definedItems().get("imported_3").item().customItem()).isEqualTo("nexo:ticket");
+        assertThat(voucher.definedItems().get("imported_4").item().material()).isEqualTo("DIAMOND_SWORD");
+        var restarted = voucher.definedItems().get("imported_5").item();
+        assertThat(restarted.material()).as("the stone of nothing_real drops the nexo item").isEqualTo("DIAMOND_SWORD");
+        assertThat(restarted.customItem()).isNull();
+        String keeps = " and other components of the ";
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher reskin: items line 1: Item 'diamond_sword' comes after Item 'nexo@ruby_sword',"
+                + " so the diamond_sword CrazyVouchers gives keeps the name, model, plugin data" + keeps
+                + "nexo item ruby_sword while nexo has that item, which ProVouchers cannot give",
+            "held for review: voucher reskin: items line 2: Item 'emerald' comes after Item 'craftengine@chair', so the"
+                + " emerald CrazyVouchers gives keeps the name, model, plugin data" + keeps + "craftengine item chair"
+                + " while craftengine has that item, which ProVouchers cannot give",
+            "held for review: voucher reskin: items line 6: Item 'diamond_sword' comes after Item 'nexo@ruby_sword',"
+                + " so the diamond_sword CrazyVouchers gives keeps the name, model, plugin data" + keeps
+                + "nexo item ruby_sword while nexo has that item, which ProVouchers cannot give",
+            "held for review: voucher reskin: items line 7: Item 'diamond_sword' comes after Item 'nexo@ruby_sword',"
+                + " so the diamond_sword CrazyVouchers gives keeps the name, model, plugin data" + keeps
+                + "nexo item ruby_sword while nexo has that item, which ProVouchers cannot give");
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("reskin: items line 3")
+            || w.startsWith("reskin: items line 4") || w.startsWith("reskin: items line 5"));
+    }
+
+    @Test
+    void readsUnbreakableItemInAnItemsLineAsFusionSetsAndRemovesIt() throws Exception {
+        writeVoucher("Tough", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:nexo@ruby_sword, Unbreakable-Item:true'
+                - 'Item:nexo@ruby_sword, Unbreakable-Item:false'
+                - 'Item:nexo@ruby_sword, Unbreakable-Item:false, Unbreakable-Item:true'
+                - 'Item:nexo@ruby_sword'
+                - 'Item:diamond_sword, Unbreakable-Item:true, Unbreakable-Item:true'
+                - 'Unbreakable-Item:true, Item:nexo@ruby_sword'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("tough");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.definedItems().get("imported_1").item().customItem()).isEqualTo("nexo:ruby_sword");
+        assertThat(voucher.definedItems().get("imported_1").item().unbreakable()).isTrue();
+        assertThat(voucher.definedItems().get("imported_2").item().unbreakable()).isFalse();
+        assertThat(voucher.definedItems().get("imported_3").item().unbreakable())
+            .as("false removes the Unbreakable, so true sets one").isTrue();
+        assertThat(voucher.definedItems().get("imported_4").item().unbreakable()).isFalse();
+        assertThat(voucher.definedItems().get("imported_5").item().unbreakable())
+            .as("a second true removes the Unbreakable the first set").isFalse();
+        assertThat(voucher.definedItems().get("imported_6").item().unbreakable()).isFalse();
+        String breakable = ": if the nexo item ruby_sword is unbreakable, CrazyVouchers makes it breakable, also with"
+            + " Unbreakable-Item:true, while ProVouchers keeps it unbreakable";
+        assertThat(result.warnings()).contains("tough: items line 1" + breakable, "tough: items line 2" + breakable,
+            "tough: items line 6: Item 'nexo@ruby_sword' gives a new item, so CrazyVouchers drops the options before"
+                + " it but Name and Lore, and so does the import");
+        assertThat(result.warnings()).noneMatch(w -> w.endsWith(breakable) && !w.startsWith("tough: items line 1")
+            && !w.startsWith("tough: items line 2"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void warnsThatANewItemDropsTheBannerPatternsBeforeIt() throws Exception {
+        writeVoucher("Flags", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:white_banner, red:stripe_top, Item:nexo@flag'
+                - 'Item:shield, blue:cross, Item:nothing_real'
+                - 'Item:white_banner, red:stripe_top, Item:red_banner'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("flags");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.definedItems().get("imported_1").item().customItem()).isEqualTo("nexo:flag");
+        assertThat(voucher.definedItems().get("imported_2").item().material()).isEqualTo("STONE");
+        assertThat(voucher.definedItems().get("imported_3").item().material()).isEqualTo("RED_BANNER");
+        String drops = " gives a new item, so CrazyVouchers drops the options before it but Name and Lore, and so does"
+            + " the import";
+        String patterns = ": a banner or shield takes patterns from the options CrazyVouchers reads as enchantments,"
+            + " which the import does not convert";
+        assertThat(result.warnings()).contains("flags: items line 1: Item 'nexo@flag'" + drops,
+            "flags: items line 2: Item 'nothing_real'" + drops, "flags: items line 3" + patterns);
+        assertThat(result.warnings()).as("a vanilla Item keeps the patterns, and a new item has none")
+            .noneMatch(w -> w.startsWith("flags: items line 3: Item ") || w.equals("flags: items line 1" + patterns)
+                || w.equals("flags: items line 2" + patterns));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsNoHiddenTooltipThatCrazyVouchersShowsAgainAfterHidingAComponent() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Tooltip", """
+            voucher:
+              item: 'paper'
+              components:
+                hide-tooltip: true
+                hide-tooltip-advanced: [ 'enchantments' ]
+              items:
+                sword:
+                  material: 'diamond_sword'
+                  hide-tool-tip: true
+                  hide-tooltip-advanced: [ 'attribute_modifiers' ]
+                plain:
+                  material: 'diamond'
+                  hide-tool-tip: true
+                  hide-tooltip-advanced: [ '' ]
+                typo:
+                  material: 'diamond_sword'
+                  hide-tool-tip: true
+                  hide-tooltip-advanced: [ 'enchantment' ]
+                waxed:
+                  material: 'diamond_sword'
+                  hide-tool-tip: true
+                  hide-tooltip-advanced: [ 'waxed' ]
+                mixed:
+                  material: 'diamond_sword'
+                  hide-tool-tip: true
+                  hide-tooltip-advanced: [ 'map_color', 'waxed' ]
+            """);
+        writeVoucher("Typo-Tooltip", """
+            voucher:
+              item: 'paper'
+              components:
+                hide-tooltip: true
+                hide-tooltip-advanced: [ 'enchantment' ]
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("tooltip");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.item().hideTooltip()).isFalse();
+        assertThat(voucher.definedItems().get("imported_1").item().hideTooltip()).isFalse();
+        assertThat(voucher.definedItems().get("imported_2").item().hideTooltip())
+            .as("Fusion skips an empty id").isTrue();
+        assertThat(voucher.definedItems().get("imported_3").item().hideTooltip())
+            .as("Fusion skips an id that names no data component").isTrue();
+        assertThat(voucher.definedItems().get("imported_4").item().hideTooltip()).isTrue();
+        assertThat(voucher.definedItems().get("imported_5").item().hideTooltip())
+            .as("each version of 26.1 to 26.3 has one of the two").isFalse();
+        assertThat(importedVoucher("typo-tooltip").item().hideTooltip()).isTrue();
+        assertThat(result.warnings()).contains(
+            "tooltip: components.hide-tooltip is not imported, since CrazyVouchers shows the tooltip again once"
+                + " components.hide-tooltip-advanced hides a component",
+            "tooltip: items entry 'sword': hide-tool-tip is not imported, since CrazyVouchers shows the tooltip again"
+                + " once hide-tooltip-advanced hides a component",
+            "tooltip: items entry 'waxed': hide-tooltip-advanced names a component only of Minecraft 26.3, on which"
+                + " CrazyVouchers shows the tooltip again, while the import keeps hide-tool-tip",
+            "tooltip: items entry 'waxed': hide-tooltip-advanced is not imported, since ProVouchers hides the whole"
+                + " tooltip or none of it",
+            "tooltip: items entry 'mixed': hide-tool-tip is not imported, since CrazyVouchers shows the tooltip again"
+                + " once hide-tooltip-advanced hides a component");
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("tooltip: items entry 'plain'")
+            || w.startsWith("tooltip: items entry 'typo'") || w.startsWith("typo-tooltip: components.hide-tooltip"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void warnsThatCrazyVouchersRemovesTheGlintAnItemHasByDefault() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Star", """
+            voucher:
+              item: 'nether_star'
+              glowing: 'remove_glow'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Star-Lines", """
+            voucher:
+              item: 'paper'
+              glowing: 'false'
+              items:
+                - 'Item:nether_star, Glowing:false'
+                - 'Glowing:false, Item:nether_star'
+                - 'Item:experience_bottle, sharpness:1, Glowing:no'
+                - 'Item:written_book, Glowing:false, Glowing:true'
+                - 'Item:nexo@ticket, Glowing:false'
+                - 'Item:nether_star, Glowing:false, Item:nothing_real, Item:nether_star'
+            """);
+        writeVoucher("Star-Keyed", """
+            voucher:
+              item: 'paper'
+              items:
+                crystal:
+                  material: 'end_crystal'
+                  settings:
+                    glowing: 'remove_glow'
+                saved:
+                  material: 'stone'
+                  data: 'SGVsbG8='
+                  settings:
+                    glowing: 'false'
+                plain:
+                  material: 'diamond'
+                  settings:
+                    glowing: 'remove_glow'
+                ticket:
+                  material: 'nexo@ticket'
+                  settings:
+                    glowing: 'false'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        String kept = ", which ProVouchers keeps; not imported";
+        assertThat(result.warnings()).contains(
+            "star: item: glowing 'remove_glow' makes CrazyVouchers remove the default glint of the nether_star" + kept,
+            "star-lines: items line 1: Glowing 'false' makes CrazyVouchers remove the default glint of the nether_star"
+                + kept,
+            "star-lines: items line 5: Glowing 'false' makes CrazyVouchers remove any glint the nexo item ticket has"
+                + " without an enchantment" + kept,
+            "star-lines: items line 6: Item 'nothing_real' gives a new item, so CrazyVouchers drops the options before"
+                + " it but Name and Lore, and so does the import",
+            "star-keyed: items entry 'crystal': settings.glowing 'remove_glow' makes CrazyVouchers remove the default"
+                + " glint of the end_crystal" + kept,
+            "star-keyed: items entry 'saved': settings.glowing 'false' makes CrazyVouchers remove any glint the item"
+                + " read from data has without an enchantment" + kept,
+            "star-keyed: items entry 'ticket': settings.glowing 'false' makes CrazyVouchers remove any glint the nexo"
+                + " item ticket has without an enchantment" + kept);
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("star-lines: item:")
+            || w.startsWith("star-lines: items line 2") || w.startsWith("star-lines: items line 3")
+            || w.startsWith("star-lines: items line 6") && w.contains("glint")
+            || w.startsWith("star-keyed: items entry 'plain'") || w.contains("remove the default glint of the written"));
+        assertThat(importedVoucher("star").enabled()).isTrue();
         assertThat(heldLines(result)).isEmpty();
     }
 
