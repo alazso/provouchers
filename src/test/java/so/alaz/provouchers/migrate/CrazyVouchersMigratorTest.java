@@ -2,6 +2,8 @@ package so.alaz.provouchers.migrate;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Color;
+import org.bukkit.FireworkEffect;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.io.File;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -36,6 +39,11 @@ class CrazyVouchersMigratorTest {
 
     /** The worlds loaded on the server the tests import on. */
     private static final List<String> LOADED_WORLDS = List.of("world", "world_nether", "Spawn_Hub");
+
+    /** The line of a run of the MULTIPLE layout that holds a definition CrazyVouchers fails to load. */
+    private static final String UNCAUGHT_LOAD_FAILURE = "CrazyVouchers 6.0.2 stops at the first file of its vouchers"
+        + " or codes folder that it fails to load, so if it fails to load a definition held for review here, the"
+        + " server disables CrazyVouchers at startup, and a reload loads no file after that one";
 
     @TempDir
     Path plugins;
@@ -315,26 +323,658 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
-    void importsValidColorAndReportsUnparseableOne() throws Exception {
-        Path cv = plugins.resolve("CrazyVouchers/vouchers");
-        Files.createDirectories(cv);
-        Files.writeString(cv.resolve("Dyed.yml"), """
+    void colorsTheVoucherItemAsCrazyVouchersColorsIt() throws Exception {
+        String commands = "  commands: [ 'give {player} diamond 1' ]\n";
+        writeVoucher("Dyed", """
             voucher:
               item: 'leather_chestplate'
               settings:
                 rgb: '122,33,57'
-            """);
-        Files.writeString(cv.resolve("Bad-Dye.yml"), """
+            """ + commands);
+        writeVoucher("Gold", """
             voucher:
               item: 'leather_chestplate'
               settings:
                 color: 'gold'
-            """);
+            """ + commands);
+        writeVoucher("Hex", """
+            voucher:
+              item: 'potion'
+              settings:
+                color: '#FF0000'
+            """ + commands);
+        writeVoucher("Arrow", """
+            voucher:
+              item: 'tipped_arrow'
+              settings:
+                color: 'Navy'
+            """ + commands);
+        writeVoucher("Both", """
+            voucher:
+              item: 'leather_helmet'
+              settings:
+                color: 'red'
+                rgb: '1,2,3'
+            """ + commands);
+        writeVoucher("Blank", """
+            voucher:
+              item: 'leather_boots'
+              settings:
+                color: ' '
+                rgb: '1,2,3'
+            """ + commands);
+        writeVoucher("Pair", """
+            voucher:
+              item: 'leather_leggings'
+              settings:
+                rgb: '1,2'
+            """ + commands);
+        writeVoucher("Plain", """
+            voucher:
+              item: 'paper'
+              settings:
+                color: '#FF0000'
+            """ + commands);
+        writeVoucher("Map", """
+            voucher:
+              item: 'filled_map'
+              settings:
+                rgb: '255,0,0'
+            """ + commands);
+        writeVoucher("Shield", """
+            voucher:
+              item: 'shield'
+              settings:
+                color: 'red'
+            """ + commands);
+        writeVoucher("Ticket", """
+            voucher:
+              item: 'nexo@ticket'
+              settings:
+                color: '#FF0000'
+            """ + commands);
+        writeVoucher("Wolf", """
+            voucher:
+              item: 'nexo@wolf_armor'
+              settings:
+                color: 'red'
+            """ + commands);
+        writeVoucher("Vanilla-Wolf", """
+            voucher:
+              item: 'wolf_armor'
+              settings:
+                color: 'red'
+            """ + commands);
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
         assertThat(importedVoucher("dyed").item().color()).isEqualTo("122,33,57");
-        assertThat(importedVoucher("bad-dye").item().color()).isNull();
-        assertThat(result.warnings()).anyMatch(w -> w.contains("item color 'gold'"));
+        assertThat(importedVoucher("gold").item().color()).as("a name Fusion does not know").isEqualTo("255,255,255");
+        assertThat(importedVoucher("hex").item().color()).as("Fusion reads it as a name").isEqualTo("255,255,255");
+        assertThat(importedVoucher("arrow").item().color()).isEqualTo("0,0,128");
+        assertThat(importedVoucher("both").item().color()).isEqualTo("255,0,0");
+        assertThat(importedVoucher("blank").item().color()).as("a blank color is not empty").isEqualTo("255,255,255");
+        assertThat(importedVoucher("pair").item().color()).isNull();
+        assertThat(importedVoucher("plain").item().color()).isNull();
+        assertThat(importedVoucher("map").item().color()).isNull();
+        assertThat(importedVoucher("shield").item().color()).isNull();
+        Voucher ticket = importedVoucher("ticket");
+        assertThat(ticket.item().customItem()).isEqualTo("nexo:ticket");
+        assertThat(ticket.item().color()).isEqualTo("255,255,255");
+        Voucher wolf = importedVoucher("wolf");
+        assertThat(wolf.item().material()).isEqualTo("WOLF_ARMOR");
+        assertThat(wolf.item().customItem()).isEqualTo("nexo:wolf_armor");
+        assertThat(wolf.item().color()).isEqualTo("255,0,0");
+        assertThat(importedVoucher("vanilla-wolf").item().color()).isNull();
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).contains(
+            "pair: item color '1,2' has not three parts split by commas, so CrazyVouchers gives no color, and so does"
+                + " the import",
+            "plain: item color '#FF0000' is not imported, since CrazyVouchers colors only leather items, potions,"
+                + " tipped arrows and shields",
+            "map: item color '255,0,0' is not imported, since CrazyVouchers colors only leather items, potions,"
+                + " tipped arrows and shields",
+            "shield: item color 'red' is the base color of a shield in CrazyVouchers, which ProVouchers does not"
+                + " give; not imported",
+            "ticket: item color '#FF0000' is set on an item whose kind the import does not know, so if that item is a"
+                + " potion or tipped arrow, CrazyVouchers drops its potion type, effects and custom potion name, which"
+                + " ProVouchers keeps; if it is a shield, CrazyVouchers sets its base color, which ProVouchers does"
+                + " not; and if it is"
+                + " wolf armor or a filled map, ProVouchers colors it, which CrazyVouchers does not",
+            "wolf: item color 'red' is set on an item whose kind the import does not know, so if that item is a"
+                + " potion or tipped arrow, CrazyVouchers drops its potion type, effects and custom potion name, which"
+                + " ProVouchers keeps; if it is a shield, CrazyVouchers sets its base color, which ProVouchers does"
+                + " not; and if it is"
+                + " wolf armor or a filled map, ProVouchers colors it, which CrazyVouchers does not",
+            "vanilla-wolf: item color 'red' is not imported, since CrazyVouchers colors only leather items, potions,"
+                + " tipped arrows and shields");
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("gold:") || line.startsWith("hex:")
+            || line.startsWith("blank:"));
+        assertThat(result.warnings()).filteredOn(line -> line.startsWith("ticket:")).hasSize(1);
+    }
+
+    @Test
+    void holdsAVoucherWhoseColorCrazyVouchersFailsToLoad() throws Exception {
+        String commands = "  commands: [ 'give {player} diamond 1' ]\n";
+        writeVoucher("Spaced", """
+            voucher:
+              item: 'leather_chestplate'
+              settings:
+                color: '10, 20, 30'
+            """ + commands);
+        writeVoucher("Bright", """
+            voucher:
+              item: 'splash_potion'
+              settings:
+                rgb: '10,20,300'
+            """ + commands);
+        writeVoucher("Paper-Spaced", """
+            voucher:
+              item: 'paper'
+              settings:
+                color: '10, 20, 30'
+            """ + commands);
+        writeVoucher("Shield-Spaced", """
+            voucher:
+              item: 'shield'
+              settings:
+                rgb: '10, 20, 30'
+            """ + commands);
+        writeVoucher("Hood", """
+            voucher:
+              item: 'nexo@hood'
+              settings:
+                color: '10, 20, 30'
+            """ + commands);
+        writeVoucher("Cap", """
+            voucher:
+              item: 'nexo@cap'
+              settings:
+                rgb: '1,2'
+            """ + commands);
+        writeVoucher("No-Item", """
+            voucher:
+              item: ''
+              settings:
+                color: '10, 20, 30'
+            """ + commands);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher spaced = importedVoucher("spaced");
+        assertThat(spaced.enabled()).isFalse();
+        assertThat(spaced.item().color()).isNull();
+        assertThat(importedVoucher("bright").enabled()).isFalse();
+        assertThat(importedVoucher("paper-spaced").enabled()).isTrue();
+        assertThat(importedVoucher("shield-spaced").enabled()).isTrue();
+        Voucher hood = importedVoucher("hood");
+        assertThat(hood.enabled()).isFalse();
+        assertThat(hood.item().color()).isNull();
+        assertThat(importedVoucher("cap").enabled()).isTrue();
+        String spaces = " is not three whole numbers of 0 to 255 split by commas with no space";
+        String fails = ", so CrazyVouchers fails to load this voucher";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher spaced: item color '10, 20, 30'" + spaces + fails,
+            "held for review: voucher bright: item color '10,20,300'" + spaces + fails,
+            "held for review: voucher hood: item color '10, 20, 30'" + spaces + ", if the item is a leather item, a"
+                + " potion or a tipped arrow" + fails,
+            "held for review: voucher no-item: item '' is blank" + fails);
+        assertThat(result.warnings()).contains(
+            "paper-spaced: item color '10, 20, 30' is not imported, since CrazyVouchers colors only leather items,"
+                + " potions, tipped arrows and shields",
+            "shield-spaced: item color '10, 20, 30' is the base color of a shield in CrazyVouchers, which"
+                + " ProVouchers does not give; not imported",
+            "cap: item color '1,2' has not three parts split by commas, so CrazyVouchers gives no color, if the item"
+                + " is a leather item, and so does the import",
+            "cap: item color '1,2' is set on an item whose kind the import does not know, so if that item is a"
+                + " potion or tipped arrow, CrazyVouchers drops its potion type, effects, custom potion name and"
+                + " color, which ProVouchers keeps; and if it is a shield, CrazyVouchers sets its base color, which"
+                + " ProVouchers does not",
+            "hood: item color '10, 20, 30' is set on an item whose kind the import does not know, so if that item is"
+                + " a shield, CrazyVouchers sets its base color, which ProVouchers does not");
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("no-item: item color"));
+    }
+
+    @Test
+    void holdsAVoucherWhoseDisplayDamageIsBelowMinusOne() throws Exception {
+        String commands = "  commands: [ 'give {player} diamond 1' ]\n";
+        writeVoucher("Minus-Five", """
+            voucher:
+              item: 'diamond_sword'
+              display-damage: -5
+            """ + commands);
+        writeVoucher("Quoted", """
+            voucher:
+              item: 'paper'
+              display-damage: '-2'
+            """ + commands);
+        writeVoucher("Minus-One", """
+            voucher:
+              item: 'diamond_sword'
+              display-damage: -1
+            """ + commands);
+        writeVoucher("Worn", """
+            voucher:
+              item: 'diamond_sword'
+              display-damage: 10
+            """ + commands);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher minusFive = importedVoucher("minus-five");
+        assertThat(minusFive.enabled()).isFalse();
+        assertThat(minusFive.item().damage()).isNull();
+        assertThat(importedVoucher("quoted").enabled()).isFalse();
+        Voucher minusOne = importedVoucher("minus-one");
+        assertThat(minusOne.enabled()).isTrue();
+        assertThat(minusOne.item().damage()).isNull();
+        Voucher worn = importedVoucher("worn");
+        assertThat(worn.enabled()).isTrue();
+        assertThat(worn.item().damage()).isEqualTo(10);
+        String refused = " is below 0, which Paper refuses as the damage of an item, so CrazyVouchers fails to load"
+            + " this voucher";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher minus-five: display-damage -5" + refused,
+            "held for review: voucher quoted: display-damage -2" + refused);
+    }
+
+    @Test
+    void holdsADamageBelowMinusOneInAnItemsLineOrAKeyedItemsEntry() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Line-Damage", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:diamond_sword, Damage:-5'
+                - 'Item:diamond, Damage:-2'
+                - 'Item:diamond_sword, Damage:-1'
+            """);
+        writeVoucher("Keyed-Damage", """
+            voucher:
+              item: 'paper'
+              items:
+                sword:
+                  material: 'diamond_sword'
+                  settings:
+                    damage: -5
+                gem:
+                  material: 'diamond'
+                  settings:
+                    damage: '-3'
+                kept:
+                  material: 'diamond'
+                  settings:
+                    damage: -1
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("line-damage").enabled()).isFalse();
+        Voucher keyed = importedVoucher("keyed-damage");
+        assertThat(keyed.enabled()).isFalse();
+        assertThat(keyed.definedItems().get("imported_1").item().damage()).isNull();
+        assertThat(keyed.definedItems().get("imported_2").item().damage()).isNull();
+        assertThat(keyed.definedItems().get("imported_3").item().damage()).isNull();
+        String refused = " is below 0, which Paper refuses as the damage of an item";
+        String error = ", so CrazyVouchers gives a red terracotta named ERROR in place of the item";
+        String fails = ", so CrazyVouchers fails to load this voucher";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher line-damage: items line 1: Damage -5" + refused + error,
+            "held for review: voucher line-damage: items line 2: Damage -2" + refused + error,
+            "held for review: voucher keyed-damage: items entry 'sword': settings.damage -5" + refused + fails,
+            "held for review: voucher keyed-damage: items entry 'gem': settings.damage -3" + refused + fails);
+    }
+
+    @Test
+    void readsAWholeNumberAsCrazyVouchersReadsAnInteger() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        String commands = "  commands: [ 'give {player} diamond 1' ]\n";
+        Map<String, String> damages = Map.of("Whole-Decimal", "-2.0", "Part-Decimal", "-2.5", "Spaced", "' -2'",
+            "Too-Large", "3000000000", "Suffixed", "'-2i'", "Hex", "'0x1F'", "Hash", "'#a'");
+        for (Map.Entry<String, String> damage : damages.entrySet()) {
+            writeVoucher(damage.getKey(), """
+                voucher:
+                  item: 'diamond_sword'
+                """ + "  display-damage: " + damage.getValue() + "\n" + commands);
+        }
+        writeVoucher("Keyed-Decimal", """
+            voucher:
+              item: 'paper'
+              items:
+                sword:
+                  material: 'diamond_sword'
+                  settings:
+                    damage: -3.0
+            """);
+        writeVoucher("Decimal-Cooldown", """
+            voucher:
+              item: 'paper'
+              cooldown:
+                toggle: true
+                interval: 2.5
+            """ + commands);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("whole-decimal").item().damage()).as("the absolute value").isEqualTo(2);
+        assertThat(importedVoucher("part-decimal").item().damage()).isNull();
+        assertThat(importedVoucher("spaced").item().damage()).as("no trimming").isNull();
+        assertThat(importedVoucher("too-large").item().damage()).isNull();
+        assertThat(importedVoucher("suffixed").item().damage()).isNull();
+        assertThat(importedVoucher("suffixed").enabled()).isFalse();
+        assertThat(importedVoucher("hex").item().damage()).isEqualTo(31);
+        assertThat(importedVoucher("hash").item().damage()).isEqualTo(10);
+        Voucher keyed = importedVoucher("keyed-decimal");
+        assertThat(keyed.enabled()).isTrue();
+        assertThat(keyed.definedItems().get("imported_1").item().damage()).isEqualTo(3);
+        assertThat(importedVoucher("decimal-cooldown").cooldownSeconds()).as("the default").isEqualTo(5);
+        assertThat(heldLines(result)).containsExactly("held for review: voucher suffixed: display-damage -2 is below"
+            + " 0, which Paper refuses as the damage of an item, so CrazyVouchers fails to load this voucher");
+    }
+
+    @Test
+    void colorsAKeyedItemReadFromDataOrAPluginAsCrazyVouchersReadsTheColor() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Keyed-Unknown", """
+            voucher:
+              item: 'paper'
+              items:
+                data:
+                  material: 'stone'
+                  data: 'SGVsbG8='
+                  settings:
+                    color: '#FF0000'
+                hood:
+                  material: 'nexo@hood'
+                  settings:
+                    rgb: '10, 20, 30'
+                cap:
+                  material: 'nexo@cap'
+                  settings:
+                    color: 'lime'
+                elixir:
+                  material: 'nexo@elixir'
+                  settings:
+                    rgb: '1,2'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("keyed-unknown");
+        assertThat(voucher.definedItems().get("imported_1").item().color()).isEqualTo("255,255,255");
+        assertThat(voucher.definedItems().get("imported_2").item().color()).isNull();
+        assertThat(voucher.definedItems().get("imported_3").item().color()).isEqualTo("0,255,0");
+        assertThat(voucher.definedItems().get("imported_4").item().color()).isNull();
+        String potion = " is set on an item read from data or from a plugin, so if that item is a potion or tipped"
+            + " arrow, CrazyVouchers drops its potion type, effects and custom potion name, which ProVouchers keeps";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher keyed-unknown: items entry 'hood': item color '10, 20, 30' is not three whole"
+                + " numbers of 0 to 255 split by commas with no space, if the item is a leather item, a potion or a"
+                + " tipped arrow, so CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-unknown: items entry 'data': item color '#FF0000'" + potion,
+            "held for review: voucher keyed-unknown: items entry 'cap': item color 'lime'" + potion,
+            "held for review: voucher keyed-unknown: items entry 'elixir': item color '1,2' is set on an item read"
+                + " from data or from a plugin, so if that item is a potion or tipped arrow, CrazyVouchers drops its"
+                + " potion type, effects, custom potion name and color, which ProVouchers keeps");
+        String kind = " is set on an item whose kind the import does not know, so if that item is a shield,"
+            + " CrazyVouchers sets its base color, which ProVouchers does not";
+        String map = "; and if it is wolf armor or a filled map, ProVouchers colors it, which CrazyVouchers does"
+            + " not";
+        assertThat(result.warnings()).contains(
+            "keyed-unknown: items entry 'data': item color '#FF0000'" + kind + map,
+            "keyed-unknown: items entry 'hood': item color '10, 20, 30'" + kind,
+            "keyed-unknown: items entry 'cap': item color 'lime'" + kind + map,
+            "keyed-unknown: items entry 'elixir': item color '1,2' has not three parts split by commas, so"
+                + " CrazyVouchers gives no color, if the item is a leather item, and so does the import",
+            "keyed-unknown: items entry 'elixir': item color '1,2'" + kind);
+        assertThat(result.warnings()).noneMatch(line -> line.contains("drops its potion type")
+            && !line.startsWith(CrazyVouchersMigrator.HELD));
+    }
+
+    @Test
+    void colorsAnItemOfAPluginProVouchersCannotBuildAsItsFallback() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        String commands = "  commands: [ 'give {player} diamond 1' ]\n";
+        writeVoucher("Flask", """
+            voucher:
+              item: 'craftengine@flask'
+              settings:
+                color: 'red'
+            """ + commands);
+        writeVoucher("Helmet", """
+            voucher:
+              item: 'craftengine@leather_helmet'
+              settings:
+                color: 'red'
+            """ + commands);
+        writeVoucher("Wolf-Wrap", """
+            voucher:
+              item: 'hmcwraps@wolf_armor'
+              settings:
+                rgb: '1,2,3'
+            """ + commands);
+        writeVoucher("Spaced-Flask", """
+            voucher:
+              item: 'craftengine@flask'
+              settings:
+                color: '10, 20, 30'
+            """ + commands);
+        writeVoucher("Keyed-Wraps", """
+            voucher:
+              item: 'paper'
+              items:
+                cape:
+                  material: 'hmcwraps@cape'
+                  settings:
+                    color: 'red'
+                hat:
+                  material: 'craftengine@leather_helmet'
+                  settings:
+                    color: 'red'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher flask = importedVoucher("flask");
+        assertThat(flask.enabled()).isTrue();
+        assertThat(flask.item().material()).isEqualTo("STONE");
+        assertThat(flask.item().color()).isNull();
+        Voucher helmet = importedVoucher("helmet");
+        assertThat(helmet.item().material()).isEqualTo("LEATHER_HELMET");
+        assertThat(helmet.item().color()).as("Fusion colors the fallback as ProVouchers does").isEqualTo("255,0,0");
+        Voucher wolf = importedVoucher("wolf-wrap");
+        assertThat(wolf.item().material()).isEqualTo("WOLF_ARMOR");
+        assertThat(wolf.item().color()).as("Fusion colors no wolf armor").isNull();
+        assertThat(importedVoucher("spaced-flask").enabled()).isFalse();
+        Voucher keyed = importedVoucher("keyed-wraps");
+        assertThat(keyed.definedItems().get("imported_1").item().color()).isNull();
+        assertThat(keyed.definedItems().get("imported_2").item().color()).isEqualTo("255,0,0");
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher spaced-flask: item color '10, 20, 30' is not three whole numbers of 0 to 255"
+                + " split by commas with no space, if the item is a leather item, a potion or a tipped arrow, so"
+                + " CrazyVouchers fails to load this voucher",
+            "held for review: voucher keyed-wraps: items entry 'cape': material 'hmcwraps@cape' is the hmcwraps item"
+                + " cape, which ProVouchers cannot give, so the import gives stone in its place",
+            "held for review: voucher keyed-wraps: items entry 'hat': material 'craftengine@leather_helmet' is the"
+                + " craftengine item leather_helmet, which ProVouchers cannot give, so the import gives"
+                + " leather_helmet in its place");
+        String shield = "' is set on an item whose kind the import does not know, so if that item is a shield,"
+            + " CrazyVouchers sets its base color, which ProVouchers does not";
+        assertThat(result.warnings()).contains(
+            "flask: item color 'red" + shield,
+            "helmet: item color 'red" + shield,
+            "wolf-wrap: item color '1,2,3" + shield,
+            "spaced-flask: item color '10, 20, 30" + shield,
+            "keyed-wraps: items entry 'cape': item color 'red" + shield,
+            "keyed-wraps: items entry 'hat': item color 'red" + shield);
+        assertThat(result.warnings()).noneMatch(line -> line.contains("ProVouchers keeps")
+            || line.contains("filled map"));
+    }
+
+    @Test
+    void reportsThatCrazyVouchersStopsAtTheFirstFileItFailsToLoad() throws Exception {
+        String commands = "  commands: [ 'give {player} diamond 1' ]\n";
+        writeVoucher("Broken", """
+            voucher:
+              item: ''
+            """ + commands);
+        writeVoucher("Fine", """
+            voucher:
+              item: 'paper'
+            """ + commands);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("broken").enabled()).isFalse();
+        assertThat(importedVoucher("fine").enabled()).isTrue();
+        assertThat(result.warnings()).containsOnlyOnce(UNCAUGHT_LOAD_FAILURE);
+    }
+
+    @Test
+    void reportsNoStopForAHoldCrazyVouchersLoads() throws Exception {
+        writeVoucher("Argued", """
+            voucher:
+              item: 'paper'
+              has-argument: true
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("argued").enabled()).isFalse();
+        assertThat(result.warnings()).doesNotContain(UNCAUGHT_LOAD_FAILURE);
+    }
+
+    @Test
+    void reportsNoStopInTheSingleLayout() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Files.writeString(plugins.resolve("CrazyVouchers/vouchers.yml"), """
+            vouchers:
+              Broken:
+                item: ''
+                commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("broken").enabled()).isFalse();
+        assertThat(result.warnings()).doesNotContain(UNCAUGHT_LOAD_FAILURE);
+    }
+
+    @Test
+    void holdsKeyedPotionsThatCrazyVouchersFailsToLoad() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Sword", """
+            voucher:
+              item: 'paper'
+              items:
+                sword:
+                  material: 'diamond_sword'
+                  settings:
+                    potions:
+                      speed:
+                        duration: 10
+            """);
+        writeVoucher("Brews", """
+            voucher:
+              item: 'paper'
+              items:
+                data:
+                  material: 'stone'
+                  data: 'SGVsbG8='
+                  settings:
+                    potions:
+                      speed:
+                        duration: 10
+                elixir:
+                  material: 'nexo@elixir'
+                  settings:
+                    potions:
+                      speed:
+                        duration: 10
+                splash:
+                  material: 'splash_potion'
+                  settings:
+                    potions:
+                      SPEED:
+                        duration: 10
+                      'minecraft:speed':
+                        duration: 10
+                      'Odd:Key':
+                        duration: 10
+                      slowness:
+                        duration: 10
+                upper:
+                  material: 'DIAMOND'
+                  settings:
+                    potions:
+                      speed:
+                        duration: 10
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("sword").enabled()).isFalse();
+        assertThat(importedVoucher("brews").enabled()).isFalse();
+        String fails = ", so CrazyVouchers fails to load this voucher";
+        String unless = ": settings.potions is set on an item read from data or from a plugin" + fails
+            + " unless that item is a potion or tipped arrow";
+        String effects = ": settings.potions is not imported, since ProVouchers cannot give a reward item potion"
+            + " effects";
+        String key = " is not a key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher sword: items entry 'sword': settings.potions is set while material is not a"
+                + " potion or tipped arrow" + fails,
+            "held for review: voucher brews: items entry 'data'" + unless,
+            "held for review: voucher brews: items entry 'data'" + effects,
+            "held for review: voucher brews: items entry 'elixir'" + unless,
+            "held for review: voucher brews: items entry 'elixir'" + effects,
+            "held for review: voucher brews: items entry 'splash'" + effects,
+            "held for review: voucher brews: items entry 'splash': the potion effect 'SPEED'" + key + fails,
+            "held for review: voucher brews: items entry 'splash': the potion effect 'minecraft:speed'" + key + fails,
+            "held for review: voucher brews: items entry 'upper': material 'DIAMOND' holds a character other than"
+                + " a-z, 0-9, /, ., _ and -" + fails,
+            "held for review: voucher brews: items entry 'upper'" + effects);
+        assertThat(result.warnings()).containsOnlyOnce(UNCAUGHT_LOAD_FAILURE);
+    }
+
+    @Test
+    void reportsNoStopForKeyedPotionsOnAPotionOrTippedArrow() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Arrows", """
+            voucher:
+              item: 'paper'
+              items:
+                arrow:
+                  material: 'tipped_arrow'
+                  settings:
+                    potions:
+                      speed:
+                        duration: 10
+                potion:
+                  material: 'lingering_potion'
+                  settings:
+                    potions: 'speed'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("arrows").enabled()).isFalse();
+        String effects = ": settings.potions is not imported, since ProVouchers cannot give a reward item potion"
+            + " effects";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher arrows: items entry 'arrow'" + effects,
+            "held for review: voucher arrows: items entry 'potion'" + effects);
+        assertThat(result.warnings()).doesNotContain(UNCAUGHT_LOAD_FAILURE);
     }
 
     @Test
@@ -1828,6 +2468,370 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
+    void importsTheFireworkCrazyVouchersSpawns() throws Exception {
+        writeVoucher("Burst", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                  colors: 'Red, BLUE, white, teal, '
+            """);
+        writeCode("Burst-Code", """
+            voucher-code:
+              code: 'BURST'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+                firework:
+                  toggle: true
+                  colors: 'Lime'
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        var firework = importedVoucher("burst").effects().firework();
+        assertThat(firework.colors()).containsExactly(Color.RED, Color.BLUE, Color.WHITE, Color.TEAL);
+        assertThat(firework.type()).isEqualTo(FireworkEffect.Type.BALL_LARGE);
+        assertThat(firework.fade()).isEmpty();
+        assertThat(firework.power()).isZero();
+        var code = importedCode("burst-code").effects().firework();
+        assertThat(code.colors()).containsExactly(Color.LIME);
+        assertThat(code.type()).isEqualTo(FireworkEffect.Type.BALL_LARGE);
+        assertThat(result.warnings()).noneMatch(line -> line.contains("firework"));
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void givesWhiteForEachFireworkColorCrazyVouchersDoesNotName() throws Exception {
+        writeVoucher("Odd", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                  colors: 'Pink, #FF0000, Red,Blue, , 255,0,0, aqua'
+            """);
+        writeVoucher("Spaced", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                  colors: 'Red , Blue'
+            """);
+        writeCode("Odd-Code", """
+            voucher-code:
+              code: 'ODD'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+                firework:
+                  toggle: true
+                  colors: 5
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        assertThat(importedVoucher("odd").effects().firework().colors())
+            .containsExactly(Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.AQUA);
+        assertThat(importedVoucher("spaced").effects().firework().colors()).containsExactly(Color.WHITE, Color.BLUE);
+        assertThat(importedCode("odd-code").effects().firework().colors()).containsExactly(Color.WHITE);
+        assertThat(result.warnings()).contains(
+            "odd: firework colors 'Pink', '#FF0000', 'Red,Blue', '' and '255,0,0' are not color names CrazyVouchers"
+                + " reads, so it gives white for each, and so does the import; it splits options.firework.colors only"
+                + " at a comma followed by a space",
+            "spaced: firework color 'Red ' is not a color name CrazyVouchers reads, so it gives white for it, and so"
+                + " does the import",
+            "odd-code: firework color '5' is not a color name CrazyVouchers reads, so it gives white for it, and so"
+                + " does the import");
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void givesOneWhiteFireworkColorForAValueCrazyVouchersReadsAsNoText() throws Exception {
+        writeVoucher("Unset", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+            """);
+        writeVoucher("Blank", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                  colors: ''
+            """);
+        writeVoucher("Listed", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                  colors: [ 'Red', 'Blue' ]
+            """);
+        writeVoucher("Sectioned", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                  colors:
+                    first: 'Red'
+            """);
+        writeVoucher("Dated", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                  colors: 2026-12-28
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        for (String id : List.of("unset", "blank", "listed", "sectioned", "dated")) {
+            var firework = importedVoucher(id).effects().firework();
+            assertThat(firework.colors()).as(id).containsExactly(Color.WHITE);
+            assertThat(firework.type()).as(id).isEqualTo(FireworkEffect.Type.BALL_LARGE);
+        }
+        String white = ", so CrazyVouchers gives the firework one color, white, and so does the import";
+        assertThat(result.warnings()).contains(
+            "unset: options.firework.colors is not set" + white,
+            "blank: options.firework.colors is empty" + white,
+            "listed: options.firework.colors is a list" + white,
+            "sectioned: options.firework.colors is a section" + white,
+            "dated: options.firework.colors is not a text" + white);
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void importsTheColorMinecraftDrawsForFireworkColorsThatLeaveNoPart() throws Exception {
+        writeVoucher("Commas", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                  colors: ', , '
+            """);
+        writeCode("Comma-Code", """
+            voucher-code:
+              code: 'COMMA'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+                firework:
+                  toggle: true
+                  colors: ', '
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        var firework = importedVoucher("commas").effects().firework();
+        assertThat(firework.colors()).containsExactly(Color.fromRGB(30, 27, 27));
+        assertThat(firework.type()).isEqualTo(FireworkEffect.Type.BALL_LARGE);
+        assertThat(firework.fade()).isEmpty();
+        assertThat(firework.power()).isZero();
+        assertThat(importedCode("comma-code").effects().firework().colors()).containsExactly(Color.fromRGB(30, 27, 27));
+        String none = "' leaves no color once CrazyVouchers splits it at each comma followed by a space, so its"
+            + " firework bursts in the color Minecraft draws for a firework explosion with no color, 30,27,27, and so"
+            + " does the import";
+        assertThat(result.warnings().stream().filter(line -> line.startsWith("comma")))
+            .containsExactly("commas: options.firework.colors ', , " + none,
+                "comma-code: options.firework.colors ', " + none);
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void readsOnlyOptionsFireworkAsCrazyVouchersDoes() throws Exception {
+        writeVoucher("Plural", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                fireworks:
+                  toggle: true
+                  colors: 'Red'
+            """);
+        writeVoucher("Both", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                firework:
+                  toggle: true
+                fireworks:
+                  colors: 'Red'
+            """);
+        writeCode("Plural-Code", """
+            voucher-code:
+              code: 'PLURAL'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+                fireworks:
+                  toggle: true
+                  colors: 'Red'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(importedVoucher("plural").effects()).isNull();
+        assertThat(importedCode("plural-code").effects()).isNull();
+        assertThat(importedVoucher("both").effects().firework().colors()).containsExactly(Color.WHITE);
+        String plural = ": options.fireworks is not read by CrazyVouchers, which reads only options.firework; not"
+            + " imported";
+        assertThat(result.warnings()).contains("plural" + plural, "both" + plural, "plural-code" + plural,
+            "both: options.firework.colors is not set, so CrazyVouchers gives the firework one color, white, and so"
+                + " does the import");
+        assertThat(result.warnings()).noneMatch(line -> line.contains("no equivalent"));
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("plural") && line.contains("one color"));
+    }
+
+    @Test
+    void importsADisplayTrimOnlyOnAnItemProVouchersTrims() throws Exception {
+        String trim = """
+              display-trim:
+                material: 'quartz'
+                pattern: 'sentry'
+              commands: [ 'give {player} diamond 1' ]
+            """;
+        writeVoucher("Paper-Trim", "voucher:\n  item: 'paper'\n" + trim);
+        writeVoucher("Horse-Trim", "voucher:\n  item: 'leather_horse_armor'\n" + trim);
+        writeVoucher("Wolf-Trim", "voucher:\n  item: 'wolf_armor'\n" + trim);
+        writeVoucher("Turtle-Trim", "voucher:\n  item: 'turtle_helmet'\n" + trim);
+        writeVoucher("Odd-Trim", "voucher:\n  item: 'not_an_item'\n" + trim);
+        writeVoucher("Ticket-Trim", "voucher:\n  item: 'nexo@ticket'\n" + trim);
+        writeVoucher("Chair-Trim", "voucher:\n  item: 'craftengine@chair'\n" + trim);
+        writeVoucher("Helm-Trim", "voucher:\n  item: 'craftengine@iron_helmet'\n" + trim);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        var trimmed = new so.alaz.provouchers.voucher.ItemTrim("quartz", "sentry");
+        for (String id : List.of("paper-trim", "horse-trim", "odd-trim", "chair-trim")) {
+            assertThat(importedVoucher(id).item().trim()).as(id).isNull();
+        }
+        for (String id : List.of("wolf-trim", "turtle-trim", "ticket-trim", "helm-trim")) {
+            assertThat(importedVoucher(id).item().trim()).as(id).isEqualTo(trimmed);
+        }
+        String only = ": display-trim is not imported, since ProVouchers trims only a helmet, a chestplate, leggings,"
+            + " boots or wolf armor";
+        String any = ", while CrazyVouchers gives any item a trim whose material and pattern the server has, this ";
+        assertThat(result.warnings()).contains(
+            "paper-trim" + only + any + "paper included",
+            "horse-trim" + only + any + "leather_horse_armor included",
+            "odd-trim" + only + any + "stone included",
+            "chair-trim" + only + ", and the import writes stone in place of the craftengine item chair, which"
+                + " CrazyVouchers gives the trim if the server has that trim material and pattern",
+            "ticket-trim: display-trim is set on an item whose kind the import does not know, so if the server has"
+                + " that trim material and pattern and that item is not a helmet, a chestplate, leggings, boots or"
+                + " wolf armor, CrazyVouchers gives it the trim, which ProVouchers does not");
+        assertThat(result.warnings()).noneMatch(line -> (line.startsWith("wolf-trim:")
+            || line.startsWith("turtle-trim:") || line.startsWith("helm-trim:")) && line.contains("display-trim"));
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(configManager(registry).reload()).containsExactly(
+            "ticket-trim.yml: item provider 'nexo' is not installed; the item falls back to its material");
+    }
+
+    @Test
+    void importsAnItemsLineTrimOnlyOnAnItemProVouchersTrims() throws Exception {
+        writeVoucher("Lines-Trim", """
+            voucher:
+              item: 'paper'
+              items:
+                - 'Item:paper, Trim:sentry!quartz'
+                - 'Item:diamond_helmet, Trim:sentry!quartz, Item:paper'
+                - 'Item:nexo@ruby, Trim:sentry!quartz'
+                - 'Item:golden_boots, Trim:sentry!quartz'
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        Voucher voucher = importedVoucher("lines-trim");
+        var trimmed = new so.alaz.provouchers.voucher.ItemTrim("quartz", "sentry");
+        assertThat(voucher.definedItems().get("imported_1").item().trim()).isNull();
+        assertThat(voucher.definedItems().get("imported_2").item().trim()).isNull();
+        assertThat(voucher.definedItems().get("imported_3").item().trim()).isEqualTo(trimmed);
+        assertThat(voucher.definedItems().get("imported_4").item().trim()).isEqualTo(trimmed);
+        String only = ": Trim is not imported, since ProVouchers trims only a helmet, a chestplate, leggings, boots"
+            + " or wolf armor, while CrazyVouchers gives any item a trim whose material and pattern the server has,"
+            + " this paper included";
+        assertThat(result.warnings()).contains(
+            "lines-trim: items line 1" + only,
+            "lines-trim: items line 2" + only,
+            "lines-trim: items line 3: Trim is set on an item whose kind the import does not know, so if the server"
+                + " has that trim material and pattern and that item is not a helmet, a chestplate, leggings, boots"
+                + " or wolf armor, CrazyVouchers gives it the trim, which ProVouchers does not");
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("lines-trim: items line 4"));
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void importsAKeyedTrimOnlyOnAnItemProVouchersTrims() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Keyed-Trim", """
+            voucher:
+              item: 'paper'
+              items:
+                sword:
+                  material: 'diamond_sword'
+                  settings:
+                    trim:
+                      pattern: 'sentry'
+                      material: 'quartz'
+                data:
+                  material: 'stone'
+                  data: 'SGVsbG8='
+                  settings:
+                    trim:
+                      pattern: 'sentry'
+                      material: 'quartz'
+                boots:
+                  material: 'leather_boots'
+                  settings:
+                    trim:
+                      pattern: 'sentry'
+                      material: 'quartz'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("keyed-trim");
+        var trimmed = new so.alaz.provouchers.voucher.ItemTrim("quartz", "sentry");
+        assertThat(voucher.definedItems().get("imported_1").item().trim()).isNull();
+        assertThat(voucher.definedItems().get("imported_2").item().trim()).isEqualTo(trimmed);
+        assertThat(voucher.definedItems().get("imported_3").item().trim()).isEqualTo(trimmed);
+        assertThat(result.warnings()).contains(
+            "keyed-trim: items entry 'sword': settings.trim is not imported, since ProVouchers trims only a helmet, a"
+                + " chestplate, leggings, boots or wolf armor, while CrazyVouchers gives any item a trim whose"
+                + " material and pattern the server has, this diamond_sword included",
+            "keyed-trim: items entry 'data': settings.trim is set on an item whose kind the import does not know, so"
+                + " if the server has that trim material and pattern and that item is not a helmet, a chestplate,"
+                + " leggings, boots or wolf armor, CrazyVouchers gives it the trim, which ProVouchers does not");
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("keyed-trim: items entry 'boots'"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
     void listsAnUnreadableFileOfTheInactiveLayoutAsInactive() throws Exception {
         Path cv = Files.createDirectories(plugins.resolve("CrazyVouchers"));
         Files.writeString(cv.resolve("vouchers.yml"), "vouchers: [ 'unclosed'\n");
@@ -1905,6 +2909,652 @@ class CrazyVouchersMigratorTest {
                 "vouchers/Wrong-Root.yml: not imported, since it has no voucher: section",
                 "codes/Text-Root.yml: not imported, since it has no voucher-code: section")
             .first().asString().startsWith("vouchers/Broken.yml: not imported, since it could not be read as YAML (");
+    }
+
+    @Test
+    void listsAFileWithASectionOrListThatHoldsItselfAsUnreadable() throws Exception {
+        writeVoucher("Loop", """
+            voucher:
+              item: 'paper'
+              loop: &loop
+                again: *loop
+            """);
+        writeVoucher("Loop-Unread", """
+            voucher:
+              item: 'paper'
+              loop: &loop
+                '': 1
+                again: *loop
+            """);
+        writeVoucher("Odd", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              'x.': &odd
+                again: *odd
+            """);
+        writeVoucher("Kit", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeCode("Amount", """
+            voucher-code:
+              code: 'LOOP'
+              commands: [ 'say hi' ]
+              options:
+                enabled: true
+                limiter:
+                  toggle: true
+                  amount: &amount [ [ *amount ] ]
+            """);
+        writeCode("Self", """
+            voucher-code:
+              code: 'SELF'
+              commands: [ 'say hi' ]
+              options:
+                enabled: true
+              extra: &extra [ *extra ]
+            """);
+        Files.writeString(plugins.resolve("CrazyVouchers/codes.yml"), """
+            voucher-codes: &codes
+              again: *codes
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        String unreadable = ": not imported, since it could not be read as YAML (a value in it other than an empty"
+            + " section is used again through an alias)";
+        assertThat(result.skipped()).containsExactly("vouchers/Loop-Unread.yml" + unreadable,
+            "vouchers/Loop.yml" + unreadable, "vouchers/Odd.yml" + unreadable, "codes/Amount.yml" + unreadable,
+            "codes/Self.yml" + unreadable, "codes.yml is inactive, since settings.file-system in"
+                + " CrazyVouchers/config.yml is MULTIPLE, so CrazyVouchers loads only the codes folder");
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read one of"
+            + " vouchers/Loop-Unread.yml, vouchers/Loop.yml, vouchers/Odd.yml, codes/Amount.yml and codes/Self.yml"
+            + " either, the server disables CrazyVouchers at startup and none of the vouchers and codes imported here"
+            + " work in it");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void listsAFileWithAValueUsedAgainOrAMergeKeyAsUnreadable() throws Exception {
+        writeVoucher("Base", """
+            base: &base
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            voucher: *base
+            """);
+        writeVoucher("Name", """
+            voucher:
+              item: 'paper'
+              name: &name '&bKit'
+              lore: [ *name ]
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Lore", """
+            voucher:
+              item: 'paper'
+              lore: &lore [ '&7A' ]
+              commands: [ 'give {player} diamond 1' ]
+              extra: *lore
+            """);
+        writeVoucher("Merge", """
+            voucher:
+              <<: { item: 'paper' }
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        StringBuilder many = new StringBuilder("empty: &empty {}\nvoucher:\n  item: 'paper'\n"
+            + "  commands: [ 'give {player} diamond 1' ]\n");
+        for (int i = 1; i <= 51; i++) {
+            many.append("  extra-").append(i).append(": *empty\n");
+        }
+        writeVoucher("Many", many.toString());
+        writeVoucher("Deep", "voucher:\n  item: 'paper'\n  commands: [ 'give {player} diamond 1' ]\n  deep: "
+            + "{ a: ".repeat(49) + "1" + " }".repeat(49) + "\n");
+        writeVoucher("Alias-Key", """
+            name: &name 'kit'
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              ? *name
+              : 'x'
+            """);
+        writeVoucher("Held", """
+            held: &held { a: {} }
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              again: *held
+            """);
+        writeVoucher("Kit", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeCode("Empty-List", """
+            voucher-code:
+              code: 'EMPTY'
+              commands: [ 'say hi' ]
+              options:
+                enabled: true
+              none: &none [ ]
+              extra: *none
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        String unreadable = ": not imported, since it could not be read as YAML (";
+        String usedAgain = unreadable + "a value in it other than an empty section is used again through an alias)";
+        assertThat(result.skipped()).containsExactly("vouchers/Alias-Key.yml" + usedAgain,
+            "vouchers/Base.yml" + usedAgain, "vouchers/Deep.yml" + unreadable + "Nesting Depth exceeded max 50)",
+            "vouchers/Held.yml" + usedAgain, "vouchers/Lore.yml" + usedAgain,
+            "vouchers/Many.yml" + unreadable + "Number of aliases for non-scalar nodes exceeds the specified max=50)",
+            "vouchers/Merge.yml" + unreadable + "it has a << merge key)", "vouchers/Name.yml" + usedAgain,
+            "codes/Empty-List.yml" + usedAgain);
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read one of"
+            + " vouchers/Alias-Key.yml, vouchers/Base.yml, vouchers/Deep.yml, vouchers/Held.yml, vouchers/Lore.yml,"
+            + " vouchers/Many.yml, vouchers/Merge.yml, vouchers/Name.yml and codes/Empty-List.yml either, the server"
+            + " disables CrazyVouchers at startup and none of the vouchers and codes imported here work in it");
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void listsAFileWithANullKeyOrAnOmapOrPairsListWithAnEntryAsUnreadable() throws Exception {
+        writeVoucher("Tilde", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              ~: 'note'
+            """);
+        writeVoucher("Word", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              settings:
+                NULL: 'note'
+            """);
+        writeVoucher("Blank", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              ?
+              : 'note'
+            """);
+        writeVoucher("Complex", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              ? { ~: 'a' }
+              : 'x'
+            """);
+        writeVoucher("Omap", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              extra: !!omap [ a: 1 ]
+            """);
+        writeVoucher("Pairs", """
+            voucher:
+              item: 'paper'
+              lore: [ !!pairs [ a: 1 ] ]
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Kit", """
+            voucher:
+              item: 'paper'
+              name: '&bKit'
+              commands: [ 'give {player} diamond 1' ]
+              'null': 'note'
+              nULL: 'note'
+              extra: !!omap [ ]
+              more: !!pairs [ ]
+            """);
+        writeCode("Null", """
+            voucher-code:
+              code: 'NULL'
+              commands: [ 'say hi' ]
+              options:
+                enabled: true
+              null: 'note'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        String unreadable = ": not imported, since it could not be read as YAML (";
+        String nullKey = unreadable + "it has a key that YAML reads as null, such as ~ or null)";
+        String pairs = unreadable + "it has a list tagged !!omap or !!pairs that is not empty)";
+        assertThat(result.skipped()).containsExactly("vouchers/Blank.yml" + nullKey,
+            "vouchers/Complex.yml" + nullKey, "vouchers/Omap.yml" + pairs, "vouchers/Pairs.yml" + pairs,
+            "vouchers/Tilde.yml" + nullKey, "vouchers/Word.yml" + nullKey, "codes/Null.yml" + nullKey);
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read one of"
+            + " vouchers/Blank.yml, vouchers/Complex.yml, vouchers/Omap.yml, vouchers/Pairs.yml, vouchers/Tilde.yml,"
+            + " vouchers/Word.yml and codes/Null.yml either, the server disables CrazyVouchers at startup and none of"
+            + " the vouchers and codes imported here work in it");
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(importedVoucher("kit").displayName()).isEqualTo("<aqua>Kit");
+    }
+
+    @Test
+    void listsAFileOfTheSingleLayoutWithANullKeyAsUnreadable() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Path cv = plugins.resolve("CrazyVouchers");
+        Files.writeString(cv.resolve("vouchers.yml"), """
+            vouchers:
+              null:
+                item: 'paper'
+                commands: [ 'give {player} diamond 1' ]
+              kit:
+                item: 'paper'
+                commands: [ 'give {player} diamond 1' ]
+            """);
+        Files.writeString(cv.resolve("codes.yml"), """
+            voucher-codes:
+              Starter-Money:
+                code: 'startermoney'
+                commands: [ 'eco give {player} 10000' ]
+                options:
+                  enabled: true
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("code starter-money");
+        assertThat(result.skipped()).containsExactly("vouchers.yml: not imported, since it could not be read as YAML"
+            + " (it has a key that YAML reads as null, such as ~ or null)");
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read vouchers.yml either,"
+            + " the server disables CrazyVouchers at startup and none of the vouchers and codes imported here work"
+            + " in it");
+    }
+
+    @Test
+    void namesAConfigWithANullKeyAsUnreadable() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+              ~: 'note'
+            """);
+        writeVoucher("Kit", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        assertThat(result.warnings().getFirst()).isEqualTo("CrazyVouchers/config.yml could not be read as YAML"
+            + " (it has a key that YAML reads as null, such as ~ or null), so the import used its defaults:"
+            + " settings.file-system MULTIPLE, and settings.dupe-protection.enabled and root.use-different-items-layout"
+            + " off");
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read config.yml either,"
+            + " the server disables CrazyVouchers at startup and none of the vouchers and codes imported here work"
+            + " in it");
+    }
+
+    @Test
+    void listsAFileThatIsNotValidUtf8AsUnreadable() throws Exception {
+        writeVoucher("Kit", """
+            voucher:
+              item: 'paper'
+              lore: [ '&7Caf\u00e9' ]
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        Files.write(plugins.resolve("CrazyVouchers/vouchers/Cafe.yml"), """
+            voucher:
+              item: 'paper'
+              lore: [ '&7Caf\u00e9' ]
+              commands: [ 'give {player} diamond 1' ]
+            """.getBytes(StandardCharsets.ISO_8859_1));
+        Path codes = Files.createDirectories(plugins.resolve("CrazyVouchers/codes"));
+        Files.write(codes.resolve("Sign.yml"), """
+            voucher-code:
+              code: 'SIGN'
+              commands: [ 'say hi' ]
+              options:
+                enabled: true
+                message: '\u00a7bThanks'
+            """.getBytes(StandardCharsets.ISO_8859_1));
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        String unreadable = ": not imported, since it could not be read as YAML (it is not valid UTF-8)";
+        assertThat(result.skipped()).containsExactly("vouchers/Cafe.yml" + unreadable,
+            "codes/Sign.yml" + unreadable);
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read one of"
+            + " vouchers/Cafe.yml and codes/Sign.yml either, the server disables CrazyVouchers at startup and none of"
+            + " the vouchers and codes imported here work in it");
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(importedVoucher("kit").lore()).containsExactly("<gray>Caf\u00e9");
+    }
+
+    @Test
+    void namesAConfigThatIsNotValidUtf8AsUnreadable() throws Exception {
+        Path cv = Files.createDirectories(plugins.resolve("CrazyVouchers"));
+        Files.write(cv.resolve("config.yml"), """
+            settings:
+              prefix: '&7Caf\u00e9 '
+              file-system: SINGLE
+            """.getBytes(StandardCharsets.ISO_8859_1));
+        writeVoucher("Kit", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        assertThat(result.warnings().getFirst()).isEqualTo("CrazyVouchers/config.yml could not be read as YAML"
+            + " (it is not valid UTF-8), so the import used its defaults: settings.file-system MULTIPLE, and"
+            + " settings.dupe-protection.enabled and root.use-different-items-layout off");
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read config.yml either,"
+            + " the server disables CrazyVouchers at startup and none of the vouchers and codes imported here work"
+            + " in it");
+    }
+
+    @Test
+    void readsAFileThatUsesAgainOnlySectionsWithNoValueButSectionsInThem() throws Exception {
+        StringBuilder kit = new StringBuilder("""
+            empty: &empty {}
+            sections: &sections
+              ? {}
+              : {}
+            voucher:
+              item: &item 'paper'
+              name: '&bKit'
+              commands: [ 'give {player} diamond 1' ]
+              again: *sections
+              listed: [ *empty ]
+            """);
+        for (int i = 1; i <= 48; i++) {
+            kit.append("  extra-").append(i).append(": *empty\n");
+        }
+        kit.append("  deep: ").append("{ a: ".repeat(48)).append("1").append(" }".repeat(48)).append('\n');
+        writeVoucher("Kit", kit.toString());
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        assertThat(result.skipped()).isEmpty();
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("CrazyVouchers 6.0.2 reads config.yml"));
+        assertThat(importedVoucher("kit").displayName()).isEqualTo("<aqua>Kit");
+    }
+
+    @Test
+    void namesOnlyTheConfigAsReadAtStartupWhenItCannotBeRead() throws Exception {
+        writeConfig("""
+            settings: &settings
+              file-system: SINGLE
+              again: *settings
+            """);
+        writeVoucher("Kit", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Broken", """
+            voucher:
+              item: [ 'paper'
+            """);
+        Files.writeString(plugins.resolve("CrazyVouchers/vouchers.yml"), """
+            vouchers:
+              money:
+                item: 'paper'
+                commands: [ 'eco give {player} 100' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        assertThat(result.skipped()).hasSize(2).last().isEqualTo("voucher money: vouchers.yml is not imported, since"
+            + " CrazyVouchers/config.yml could not be read, so the import read only the vouchers folder, as for"
+            + " MULTIPLE");
+        assertThat(result.skipped().getFirst())
+            .startsWith("vouchers/Broken.yml: not imported, since it could not be read as YAML (");
+        assertThat(result.warnings().getFirst()).isEqualTo("CrazyVouchers/config.yml could not be read as YAML"
+            + " (a value in it other than an empty section is used again through an alias), so the import used its"
+            + " defaults: settings.file-system MULTIPLE, and settings.dupe-protection.enabled and"
+            + " root.use-different-items-layout off");
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read config.yml either,"
+            + " the server disables CrazyVouchers at startup and none of the vouchers and codes imported here work"
+            + " in it");
+    }
+
+    @Test
+    void namesAnUnreadableFileOfTheSingleLayoutAsReadAtStartup() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Path cv = plugins.resolve("CrazyVouchers");
+        Files.writeString(cv.resolve("vouchers.yml"), "vouchers: [ 'unclosed'\n");
+        Files.writeString(cv.resolve("codes.yml"), """
+            voucher-codes:
+              Starter-Money:
+                code: 'startermoney'
+                commands: [ 'eco give {player} 10000' ]
+                options:
+                  enabled: true
+            """);
+        writeCode("Broken", "voucher-code: [ 'unclosed'\n");
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("code starter-money");
+        assertThat(result.skipped()).hasSize(2).last().isEqualTo("code broken: codes/Broken.yml is inactive, since"
+            + " settings.file-system in CrazyVouchers/config.yml is SINGLE, so CrazyVouchers loads only codes.yml");
+        assertThat(result.skipped().getFirst())
+            .startsWith("vouchers.yml: not imported, since it could not be read as YAML (");
+        assertThat(result.warnings()).containsOnlyOnce("CrazyVouchers 6.0.2 reads config.yml and each file of its"
+            + " active layout at startup and stops at one it cannot read, so if it cannot read vouchers.yml either,"
+            + " the server disables CrazyVouchers at startup and none of the vouchers and codes imported here work"
+            + " in it");
+    }
+
+    @Test
+    void holdsADefinitionWithAKeyTheImportCannotRead() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Brew", """
+            voucher:
+              item: 'paper'
+              items:
+                brew:
+                  material: 'potion'
+                  settings:
+                    potions:
+                      '':
+                        duration: 10
+            """);
+        writeVoucher("Dotted", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              items:
+                'sword.':
+                  material: 'diamond_sword'
+                gem:
+                  material: 'diamond'
+            """);
+        writeVoucher("Fine", """
+            '': 'outside'
+            voucher:
+              item: 'paper'
+              '':
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeCode("Blank-Key", """
+            voucher-code:
+              code: 'BLANK'
+              '': 'text'
+              commands: [ 'eco give {player} 5' ]
+              options:
+                enabled: true
+            """);
+        Files.writeString(Files.createDirectories(plugins.resolve("CrazyVouchers")).resolve("codes.yml"), """
+            voucher-codes:
+              old:
+                '': 'text'
+              '':
+                code: 'EMPTY'
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher brew", "voucher dotted", "voucher fine",
+            "code blank-key");
+        assertThat(result.held()).containsExactly("voucher brew", "voucher dotted", "code blank-key");
+        String unread = " is not imported, since the import cannot read a key that is empty or ends in a dot";
+        assertThat(heldLines(result)).contains(
+            "held for review: voucher brew: the key '' under items.brew.settings.potions" + unread,
+            "held for review: voucher dotted: the key 'sword.' under items" + unread,
+            "held for review: code blank-key: the key ''" + unread);
+        assertThat(heldLines(result)).noneMatch(line -> line.startsWith("held for review: voucher fine"));
+        assertThat(heldLines(result).stream().filter(line -> line.contains("cannot read a key"))).hasSize(3);
+        assertThat(importedVoucher("dotted").definedItems().values())
+            .singleElement().satisfies(item -> assertThat(item.item().material()).isEqualTo("DIAMOND"));
+        String inactive = " is inactive, since settings.file-system in CrazyVouchers/config.yml is MULTIPLE, so"
+            + " CrazyVouchers loads only the codes folder";
+        assertThat(result.skipped()).containsExactly("code old: codes.yml" + inactive, "codes.yml entry ''" + inactive);
+        assertThat(result.warnings()).noneMatch(line -> line.contains("no equivalent for ''"));
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void readsAConfigWithAKeyTheImportCannotReadAsCrazyVouchersDoes() throws Exception {
+        writeConfig("""
+            '': 'text'
+            settings:
+              'odd.': 'text'
+              file-system: SINGLE
+              dupe-protection:
+                enabled: true
+            root:
+              use-different-items-layout: true
+            """);
+        Files.writeString(Files.createDirectories(plugins.resolve("CrazyVouchers")).resolve("vouchers.yml"), """
+            vouchers:
+              '':
+                item: 'paper'
+                commands: [ 'give {player} diamond 1' ]
+              kit:
+                item: 'paper'
+                items:
+                  gem:
+                    material: 'diamond'
+                    '': 'text'
+              plain:
+                item: 'paper'
+                commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Example", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit", "voucher plain");
+        assertThat(result.skipped()).containsExactly(
+            "vouchers.yml entry '': not imported, since the import cannot read a key that is empty or ends in a dot",
+            "voucher example: vouchers/Example.yml is inactive, since settings.file-system in"
+                + " CrazyVouchers/config.yml is SINGLE, so CrazyVouchers loads only vouchers.yml");
+        assertThat(heldLines(result)).containsExactly("held for review: voucher kit: the key '' under items.gem is"
+            + " not imported, since the import cannot read a key that is empty or ends in a dot");
+        assertThat(importedVoucher("kit").definedItems()).hasSize(1);
+        assertThat(importedVoucher("plain").stackable()).isFalse();
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("CrazyVouchers/config.yml"));
+    }
+
+    @Test
+    void holdsADefinitionWithAKeyMadeOnlyOfDots() throws Exception {
+        writeVoucher("Dot", """
+            voucher:
+              item: 'paper'
+              '.': 'text'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeVoucher("Dots", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                '..':
+                  item: 'stone'
+            """);
+        Files.writeString(Files.createDirectories(plugins.resolve("CrazyVouchers")).resolve("codes.yml"), """
+            voucher-codes:
+              '.':
+                code: 'DOT'
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher dot", "voucher dots");
+        assertThat(result.held()).containsExactly("voucher dot", "voucher dots");
+        String unread = " is not imported, since the import cannot read a key that is empty or ends in a dot";
+        assertThat(heldLines(result)).contains("held for review: voucher dot: the key '.'" + unread,
+            "held for review: voucher dots: the key '..' under options" + unread);
+        assertThat(result.skipped()).containsExactly("codes.yml entry '.' is inactive, since settings.file-system in"
+            + " CrazyVouchers/config.yml is MULTIPLE, so CrazyVouchers loads only the codes folder");
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void skipsASingleFileEntryNamedWithOnlyDots() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Files.writeString(Files.createDirectories(plugins.resolve("CrazyVouchers")).resolve("vouchers.yml"), """
+            vouchers:
+              '.':
+                item: 'paper'
+                commands: [ 'give {player} diamond 1' ]
+              kit:
+                item: 'stone'
+                commands: [ 'give {player} diamond 1' ]
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher kit");
+        assertThat(result.skipped()).containsExactly("vouchers.yml entry '.': not imported, since the import cannot"
+            + " read a key that is empty or ends in a dot");
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(importedVoucher("kit").item().material()).isEqualTo("STONE");
+        assertThat(plugins.resolve("ProVouchers/vouchers").toFile().list()).containsExactly("kit.yml");
+        assertThat(configManager(registry).reload()).isEmpty();
+    }
+
+    @Test
+    void namesTheKeysTheImportCannotReadInAFileWithNoRootSection() throws Exception {
+        writeVoucher("Blank-Root", """
+            '':
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+            """);
+        writeCode("Dotted-Root", """
+            'voucher-code.':
+              code: 'DOT'
+            '': 'text'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).isEmpty();
+        assertThat(result.skipped()).containsExactly(
+            "vouchers/Blank-Root.yml: not imported, since it has no voucher: section; its key '' is not read, since"
+                + " the import cannot read a key that is empty or ends in a dot",
+            "codes/Dotted-Root.yml: not imported, since it has no voucher-code: section; its keys 'voucher-code.'"
+                + " and '' are not read, since the import cannot read a key that is empty or ends in a dot");
     }
 
     @Test
@@ -2212,12 +3862,21 @@ class CrazyVouchersMigratorTest {
               item: 'paper'
               commands: [ 'give {player} diamond 1' ]
             """);
+        Files.writeString(plugins.resolve("CrazyVouchers/vouchers.yml"), """
+            vouchers:
+              money:
+                item: 'paper'
+                commands: [ 'eco give {player} 100' ]
+            """);
         MigrationReport result = importer(new VoucherRegistry()).migrate();
 
         assertThat(result.imported()).containsExactly("voucher example");
         assertThat(result.warnings().getFirst()).isEqualTo("CrazyVouchers/config.yml sets settings.file-system to"
             + " 'BOTH', which is neither SINGLE nor MULTIPLE, so the import read the vouchers and codes folders, as for"
             + " MULTIPLE");
+        assertThat(result.skipped()).containsExactly("voucher money: vouchers.yml is not imported, since"
+            + " settings.file-system in CrazyVouchers/config.yml is 'BOTH', which is neither SINGLE nor MULTIPLE, so"
+            + " the import read only the vouchers folder, as for MULTIPLE");
     }
 
     @Test
@@ -3654,7 +5313,7 @@ class CrazyVouchersMigratorTest {
         assertThat(sword.item().unbreakable()).isTrue();
         assertThat(sword.item().glow()).isTrue();
         assertThat(sword.item().damage()).isEqualTo(10);
-        assertThat(sword.item().trim()).isEqualTo(new so.alaz.provouchers.voucher.ItemTrim("quartz", "sentry"));
+        assertThat(sword.item().trim()).as("ProVouchers trims no sword").isNull();
         var coat = voucher.definedItems().get("imported_3").item();
         assertThat(coat.itemModel()).isEqualTo("mypack:coat");
         assertThat(coat.customModelData()).as("the item model replaces it").isNull();
@@ -3662,6 +5321,9 @@ class CrazyVouchersMigratorTest {
         assertThat(result.warnings()).contains(
             "diamonds: items entry '2': enchantment sharpness gets level 1, not 5, since CrazyVouchers 6.0.2 reads a"
                 + " level only under a key of the enchantment's own name, such as sharpness: {sharpness: 5}",
+            "diamonds: items entry '2': settings.trim is not imported, since ProVouchers trims only a helmet, a"
+                + " chestplate, leggings, boots or wolf armor, while CrazyVouchers gives any item a trim whose"
+                + " material and pattern the server has, this diamond_sword included",
             "diamonds: items entry '3': hide-tooltip-advanced is not imported, since ProVouchers hides the whole"
                 + " tooltip or none of it",
             "diamonds: items entry '3': no equivalent for 'is-fancy', not imported",
@@ -4342,6 +6004,60 @@ class CrazyVouchersMigratorTest {
             "held for review: voucher unknown-keyed: items entry 'pack': the enchantment 'mypack:frost' has level"
                 + " 300, outside 1 to 255, if a data pack of the server adds that enchantment, so CrazyVouchers fails"
                 + " to load this voucher");
+    }
+
+    @Test
+    void givesLevelOneForALevelUnderItsOwnKeyThatIsNotAWholeNumber() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        writeVoucher("Odd-Levels", """
+            voucher:
+              item: 'paper'
+              items:
+                sword:
+                  material: 'diamond_sword'
+                  enchantments:
+                    sharpness:
+                      sharpness: 2.5
+                axe:
+                  material: 'diamond_axe'
+                  enchantments:
+                    efficiency:
+                      efficiency: ' 5'
+                bow:
+                  material: 'bow'
+                  enchantments:
+                    power:
+                      power:
+                        level: 3
+                pick:
+                  material: 'diamond_pickaxe'
+                  enchantments:
+                    efficiency:
+                      efficiency: 4.0
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("odd-levels");
+        assertThat(voucher.definedItems().get("imported_1").item().enchantments())
+            .containsExactly(Map.entry("sharpness", 1));
+        assertThat(voucher.definedItems().get("imported_2").item().enchantments())
+            .containsExactly(Map.entry("efficiency", 1));
+        assertThat(voucher.definedItems().get("imported_3").item().enchantments())
+            .containsExactly(Map.entry("power", 1));
+        assertThat(voucher.definedItems().get("imported_4").item().enchantments())
+            .containsExactly(Map.entry("efficiency", 4));
+        String read = " is not a whole number as CrazyVouchers 6.0.2 reads one, so it gives level 1, and so does the"
+            + " import";
+        assertThat(result.warnings()).contains(
+            "odd-levels: items entry 'sword': the level '2.5' of enchantment sharpness" + read,
+            "odd-levels: items entry 'axe': the level ' 5' of enchantment efficiency" + read,
+            "odd-levels: items entry 'bow': the level of enchantment power" + read);
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("odd-levels:")
+            && line.contains("reads a level only under a key"));
+        assertThat(result.warnings()).noneMatch(line -> line.startsWith("odd-levels: items entry 'pick'"));
     }
 
     @Test

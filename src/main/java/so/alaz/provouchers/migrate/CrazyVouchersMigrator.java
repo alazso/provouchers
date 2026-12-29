@@ -1,27 +1,47 @@
 package so.alaz.provouchers.migrate;
 
 import org.bukkit.Color;
+import org.bukkit.DyeColor;
+import org.bukkit.FireworkEffect;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.file.YamlConstructor;
+import org.bukkit.configuration.serialization.ConfigurationSerialization;
 import org.jetbrains.annotations.Nullable;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.nodes.AnchorNode;
+import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.NodeTuple;
+import org.yaml.snakeyaml.nodes.ScalarNode;
+import org.yaml.snakeyaml.nodes.SequenceNode;
+import org.yaml.snakeyaml.nodes.Tag;
 import so.alaz.provouchers.platform.ItemBuilder;
-import so.alaz.provouchers.util.Colors;
 import so.alaz.provouchers.util.LegacyText;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.StringReader;
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,7 +65,7 @@ import java.util.stream.Collectors;
  * {@code MULTIPLE}, the default, vouchers come from {@code CrazyVouchers/vouchers/*.yml} (a root {@code voucher:}
  * section) and codes from {@code CrazyVouchers/codes/*.yml} ({@code voucher-code:}); for {@code SINGLE}, from the
  * {@code vouchers:} section of {@code vouchers.yml} and the {@code voucher-codes:} section of {@code codes.yml}. The
- * entries of the other layout are reported as skipped and inactive.
+ * entries of the other layout are reported as skipped.
  * Existing ProVouchers ids are never overwritten. Text converts from legacy color codes
  * and curly tokens, except that a command keeps its color codes as written, and every key with no ProVouchers
  * equivalent is reported as a warning.
@@ -86,6 +106,12 @@ public final class CrazyVouchersMigrator implements Migrator {
      * one key, as CrazyVouchers reads it. A YAML key holds this character, NUL, only when written as an escape.
      */
     private static final char WHOLE_KEYS = '\u0000';
+
+    /**
+     * Why the import leaves out a key that is empty or ends in a dot, which Bukkit, reading each file for it with
+     * keys split at dots, does not read as written.
+     */
+    private static final String UNREAD_KEY = "the import cannot read a key that is empty or ends in a dot";
 
     /** A number and the whitespace after it at the start of a command, the form of the older inline weight. */
     private static final Pattern LEADING_NUMBER = Pattern.compile("^\\d+(\\.\\d+)?\\s+");
@@ -134,6 +160,31 @@ public final class CrazyVouchersMigrator implements Migrator {
      */
     private static final Set<String> COLORED = Set.of("LEATHER_HELMET", "LEATHER_CHESTPLATE", "LEATHER_LEGGINGS",
         "LEATHER_BOOTS", "LEATHER_HORSE_ARMOR", "POTION", "SPLASH_POTION", "LINGERING_POTION", "TIPPED_ARROW");
+
+    /**
+     * The materials whose items Paper 26.1.2 to 26.3 gives an {@code ArmorMeta}, the only items ProVouchers trims.
+     * Fusion puts a trim whose material and pattern the server has on any item.
+     */
+    private static final Set<String> TRIMMED = Set.of("LEATHER_HELMET", "LEATHER_CHESTPLATE", "LEATHER_LEGGINGS",
+        "LEATHER_BOOTS", "CHAINMAIL_HELMET", "CHAINMAIL_CHESTPLATE", "CHAINMAIL_LEGGINGS", "CHAINMAIL_BOOTS",
+        "IRON_HELMET", "IRON_CHESTPLATE", "IRON_LEGGINGS", "IRON_BOOTS", "GOLDEN_HELMET", "GOLDEN_CHESTPLATE",
+        "GOLDEN_LEGGINGS", "GOLDEN_BOOTS", "DIAMOND_HELMET", "DIAMOND_CHESTPLATE", "DIAMOND_LEGGINGS", "DIAMOND_BOOTS",
+        "NETHERITE_HELMET", "NETHERITE_CHESTPLATE", "NETHERITE_LEGGINGS", "NETHERITE_BOOTS", "COPPER_HELMET",
+        "COPPER_CHESTPLATE", "COPPER_LEGGINGS", "COPPER_BOOTS", "TURTLE_HELMET", "WOLF_ARMOR");
+
+    /** The items of {@link #TRIMMED}, as a line names them. */
+    private static final String TRIMMED_ITEMS = "a helmet, a chestplate, leggings, boots or wolf armor";
+
+    /**
+     * The color names Fusion's {@code ColorUtils.getColor} reads, in lowercase, each with its color. It reads a name in
+     * any case and gives white for any other text.
+     */
+    private static final Map<String, Color> FUSION_COLORS = Map.ofEntries(Map.entry("aqua", Color.AQUA),
+        Map.entry("black", Color.BLACK), Map.entry("blue", Color.BLUE), Map.entry("fuchsia", Color.FUCHSIA),
+        Map.entry("gray", Color.GRAY), Map.entry("green", Color.GREEN), Map.entry("lime", Color.LIME),
+        Map.entry("maroon", Color.MAROON), Map.entry("navy", Color.NAVY), Map.entry("olive", Color.OLIVE),
+        Map.entry("orange", Color.ORANGE), Map.entry("purple", Color.PURPLE), Map.entry("red", Color.RED),
+        Map.entry("silver", Color.SILVER), Map.entry("teal", Color.TEAL), Map.entry("yellow", Color.YELLOW));
 
     /**
      * The materials whose items glow by default in Minecraft 26.1 to 26.3, from a glint override that Fusion can
@@ -211,6 +262,50 @@ public final class CrazyVouchersMigrator implements Migrator {
     /** The end of a line for a head that CrazyVouchers and the import both show with no skin. */
     private static final String NO_SKIN = ", so CrazyVouchers shows the head with no skin, and so does the import";
 
+    /** The start of the end of every reason that CrazyVouchers fails to load a definition, before its kind. */
+    private static final String LOAD_FAILS = "CrazyVouchers fails to load this ";
+
+    /**
+     * The line of a run of the {@code MULTIPLE} layout that holds a definition for a {@link #LOAD_FAILS} reason:
+     * CrazyVouchers 6.0.2 catches no error of a file there, so one escapes its enabling and its reload.
+     */
+    private static final String UNCAUGHT_LOAD_FAILURE = "CrazyVouchers 6.0.2 stops at the first file of its vouchers"
+        + " or codes folder that it fails to load, so if it fails to load a definition held for review here, the"
+        + " server disables CrazyVouchers at startup, and a reload loads no file after that one";
+
+    /** Why {@link #read} refuses a file in which an alias reaches a value that CrazyVouchers cannot read again. */
+    private static final String USED_AGAIN = "a value in it other than an empty section is used again through an alias";
+
+    /** Why {@link #read} refuses a file with a {@code <<} merge key. */
+    private static final String MERGE_KEY = "it has a << merge key";
+
+    /** Why {@link #read} refuses a file with a key that YAML reads as null. */
+    private static final String NULL_KEY = "it has a key that YAML reads as null, such as ~ or null";
+
+    /** Why {@link #read} refuses a file with a sequence tagged {@code !!omap} or {@code !!pairs} that has an entry. */
+    private static final String PAIRS = "it has a list tagged !!omap or !!pairs that is not empty";
+
+    /** Why {@link #read} refuses a file whose bytes are not valid UTF-8. */
+    private static final String NOT_UTF8 = "it is not valid UTF-8";
+
+    /** Why Fusion throws on a damage below -1: it sets that damage on the item, and Paper refuses one below 0. */
+    private static final String NEGATIVE_DAMAGE = " is below 0, which Paper refuses as the damage of an item";
+
+    /**
+     * The end of a text after "if that item is", for a color on an item whose material the import does not know: Fusion
+     * replaces the potion contents of a potion or tipped arrow, its potion type, effects and custom potion name
+     * included, with only the color it reads, if any, while ProVouchers sets only the color.
+     */
+    private static final String POTION_CONTENTS = "a potion or tipped arrow, CrazyVouchers drops its potion type,"
+        + " effects and custom potion name, which ProVouchers keeps";
+
+    /**
+     * {@link #POTION_CONTENTS} for a color Fusion reads as no color: the potion contents it sets then hold no color, so
+     * the color of the item goes too.
+     */
+    private static final String POTION_CONTENTS_AND_COLOR = "a potion or tipped arrow, CrazyVouchers drops its potion"
+        + " type, effects, custom potion name and color, which ProVouchers keeps";
+
     /** Why Fusion throws on a key it looks up in a registry of the server. */
     private static final String KEY_FAILS =
         "is not a key as CrazyVouchers 6.0.2 reads one, of a-z, 0-9, /, ., _ and - with no namespace";
@@ -255,19 +350,30 @@ public final class CrazyVouchersMigrator implements Migrator {
 
     /**
      * What one run reads once: the CrazyVouchers settings that change how definitions convert, the names of the
-     * worlds loaded on the server, and {@code itemPlugin}, the plugin of {@link #PROBED_ITEM_PLUGINS} that Fusion asks
-     * for an item id without an {@code @}, in lowercase, or {@code null} when none is enabled.
+     * worlds loaded on the server, {@code itemPlugin}, the plugin of {@link #PROBED_ITEM_PLUGINS} that Fusion asks
+     * for an item id without an {@code @}, in lowercase, or {@code null} when none is enabled,
+     * {@code configUnreadable}, whether {@code config.yml} is a file that could not be read, so the settings are the
+     * defaults, and {@code otherFileSystem}, the {@code settings.file-system} of {@code config.yml}, stripped, when it
+     * is neither {@code SINGLE} nor {@code MULTIPLE}, or {@code null}.
      */
     private record Context(boolean singleFile, boolean dupeProtection, boolean keyedItems, List<String> worlds,
-                           @Nullable String itemPlugin) {
+                           @Nullable String itemPlugin, boolean configUnreadable, @Nullable String otherFileSystem) {
     }
 
     /**
-     * One CrazyVouchers definition: its ProVouchers id, where it was read, its section, and the same section read with
-     * each key kept whole, which is {@code section} itself when that read finds no such section.
+     * One CrazyVouchers definition: its ProVouchers id, where it was read, its section, the same section read with
+     * each key kept whole, which is {@code section} itself when that read finds no such section, and a hold reason
+     * for each key in it whose value is not null and that the read of its file leaves out.
      */
     private record Definition(String id, String source, ConfigurationSection section,
-                              ConfigurationSection keysWhole) {
+                              ConfigurationSection keysWhole, List<String> unread) {
+    }
+
+    /**
+     * A key that {@link #read} leaves out: the path of the section it is in, its parts joined by the path separator
+     * of the read, and the key.
+     */
+    private record UnreadKey(String section, String key) {
     }
 
     private final File sourceDir;
@@ -317,36 +423,59 @@ public final class CrazyVouchersMigrator implements Migrator {
         Context context = readContext(warnings);
 
         Map<String, String> sources = new HashMap<>();
-        for (Definition entry : readActive(VOUCHERS, context.singleFile(), skipped)) {
+        List<String> unreadable = new ArrayList<>();
+        for (Definition entry : readActive(VOUCHERS, context.singleFile(), skipped, unreadable)) {
             if (firstWithId(VOUCHERS, entry, sources, skipped)) {
                 importVoucher(entry, context, imported, held, skipped, warnings);
             }
         }
-        for (Definition entry : readActive(CODES, context.singleFile(), skipped)) {
+        for (Definition entry : readActive(CODES, context.singleFile(), skipped, unreadable)) {
             if (firstWithId(CODES, entry, sources, skipped)) {
                 importCode(entry, context, imported, held, skipped, warnings);
             }
         }
-        listInactive(VOUCHERS, context.singleFile(), skipped);
-        listInactive(CODES, context.singleFile(), skipped);
+        listInactive(VOUCHERS, context, skipped);
+        listInactive(CODES, context, skipped);
 
+        if (!context.singleFile()
+            && warnings.stream().anyMatch(line -> line.startsWith(HELD) && line.contains(LOAD_FAILS))) {
+            warnings.add(UNCAUGHT_LOAD_FAILURE);
+        }
+        List<String> atStartup = context.configUnreadable() ? List.of("config.yml") : unreadable;
+        if (!atStartup.isEmpty()) {
+            warnings.add(startupReadFailure(atStartup));
+        }
         warnings.addAll(CLOSING_LINES);
         return new MigrationReport(imported, held, skipped, warnings);
     }
 
     /**
+     * The line of a run in which the import could not read {@code files}, each named from the CrazyVouchers folder:
+     * {@code config.yml} alone, or files of the layout the import read. CrazyVouchers 6.0.2 reads {@code config.yml}
+     * and each file of the layout it selects at startup, with no catch for a file it cannot read.
+     */
+    private static String startupReadFailure(List<String> files) {
+        return "CrazyVouchers 6.0.2 reads config.yml and each file of its active layout at startup and stops at one it"
+            + " cannot read, so if it cannot read " + (files.size() == 1 ? files.getFirst() : "one of " + listed(files))
+            + " either, the server disables CrazyVouchers at startup and none of the vouchers and codes imported here"
+            + " work in it";
+    }
+
+    /**
      * Reads {@code CrazyVouchers/config.yml} as CrazyVouchers does, with its defaults when the file is missing or
-     * cannot be read, the loaded worlds, and the custom-item plugin Fusion asks for a bare item id. An unreadable file,
-     * and a {@code settings.file-system} other than {@code SINGLE} or {@code MULTIPLE}, add a line to
-     * {@code warnings}.
+     * cannot be read, the loaded worlds, and the custom-item plugin Fusion asks for a bare item id. A key that
+     * {@link #read} leaves out is none that CrazyVouchers reads these settings from. An unreadable file, and a
+     * {@code settings.file-system} other than {@code SINGLE} or {@code MULTIPLE}, add a line to {@code warnings}.
      */
     private Context readContext(List<String> warnings) {
         YamlConfiguration config = new YamlConfiguration();
         File file = new File(sourceDir, "config.yml");
+        boolean unreadable = false;
         if (file.isFile()) {
             try {
                 config = load(file);
             } catch (IOException | InvalidConfigurationException ex) {
+                unreadable = true;
                 warnings.add("CrazyVouchers/config.yml could not be read as YAML (" + firstLine(ex) + "), so the"
                     + " import used its defaults: settings.file-system MULTIPLE, and settings.dupe-protection.enabled"
                     + " and root.use-different-items-layout off");
@@ -354,28 +483,40 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         String fileSystem = config.getString("settings.file-system", "MULTIPLE").strip();
         boolean singleFile = fileSystem.equalsIgnoreCase("SINGLE");
+        String otherFileSystem = null;
         if (!singleFile && !fileSystem.equalsIgnoreCase("MULTIPLE")) {
+            otherFileSystem = fileSystem;
             warnings.add("CrazyVouchers/config.yml sets settings.file-system to '" + fileSystem + "', which is neither"
                 + " SINGLE nor MULTIPLE, so the import read the vouchers and codes folders, as for MULTIPLE");
         }
         String itemPlugin = PROBED_ITEM_PLUGINS.stream().filter(pluginEnabled).findFirst()
             .map(name -> name.toLowerCase(Locale.ROOT)).orElse(null);
         return new Context(singleFile, isOn(config, "settings.dupe-protection.enabled"),
-            isOn(config, "root.use-different-items-layout"), List.copyOf(worlds.get()), itemPlugin);
+            isOn(config, "root.use-different-items-layout"), List.copyOf(worlds.get()), itemPlugin, unreadable,
+            otherFileSystem);
     }
 
     /**
      * The definitions of the layout CrazyVouchers loads. Each file that cannot be read, is empty or has no root
      * section, each file of a folder whose name ends in {@code .yml} in another case, and each entry of a single file
-     * that is not a section, adds a line to {@code skipped}.
+     * whose value is not null and that is not a section or that {@link #read} leaves out, adds a line to
+     * {@code skipped}. Each file that cannot be read is also added to {@code unreadable}, named as in its line.
      */
-    private List<Definition> readActive(Layout layout, boolean singleFile, List<String> skipped) {
+    private List<Definition> readActive(Layout layout, boolean singleFile, List<String> skipped,
+                                        List<String> unreadable) {
         List<Definition> entries = new ArrayList<>();
         if (singleFile) {
             File file = new File(sourceDir, layout.file());
-            ConfigurationSection root = file.isFile() ? root(file, layout.file(), layout.fileRoot(), skipped) : null;
+            List<UnreadKey> unread = new ArrayList<>();
+            ConfigurationSection root =
+                file.isFile() ? root(file, layout.file(), layout.fileRoot(), skipped, unreadable, unread) : null;
             if (root != null) {
                 ConfigurationSection wholeRoot = keysWhole(file, layout.fileRoot());
+                for (UnreadKey key : unread) {
+                    if (key.section().equals(root.getCurrentPath())) {
+                        skipped.add(layout.file() + " entry '" + key.key() + "': not imported, since " + UNREAD_KEY);
+                    }
+                }
                 for (String name : root.getKeys(false)) {
                     String source = layout.file() + " entry '" + name + "'";
                     ConfigurationSection section = root.getConfigurationSection(name);
@@ -384,7 +525,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                     } else {
                         ConfigurationSection whole = wholeRoot == null ? null : wholeRoot.getConfigurationSection(name);
                         entries.add(new Definition(sanitizeId(name), source, section,
-                            whole == null ? section : whole));
+                            whole == null ? section : whole, unreadIn(section, unread)));
                     }
                 }
             }
@@ -392,11 +533,12 @@ public final class CrazyVouchersMigrator implements Migrator {
             File folder = new File(sourceDir, layout.folder());
             for (File file : yamlFiles(folder)) {
                 String source = layout.folder() + "/" + file.getName();
-                ConfigurationSection section = root(file, source, layout.folderRoot(), skipped);
+                List<UnreadKey> unread = new ArrayList<>();
+                ConfigurationSection section = root(file, source, layout.folderRoot(), skipped, unreadable, unread);
                 if (section != null) {
                     ConfigurationSection whole = keysWhole(file, layout.folderRoot());
                     entries.add(new Definition(sanitizeId(baseName(file)), source, section,
-                        whole == null ? section : whole));
+                        whole == null ? section : whole, unreadIn(section, unread)));
                 }
             }
             for (File file : otherCaseYamlFiles(folder)) {
@@ -407,11 +549,24 @@ public final class CrazyVouchersMigrator implements Migrator {
         return entries;
     }
 
-    /** Adds a line to {@code skipped} for each definition of the layout CrazyVouchers does not load. */
-    private void listInactive(Layout layout, boolean singleFile, List<String> skipped) {
+    /**
+     * Adds a line to {@code skipped} for each definition of the layout CrazyVouchers does not load, or, when
+     * {@code config.yml} could not be read or its {@code settings.file-system} is neither {@code SINGLE} nor
+     * {@code MULTIPLE}, of the layout the import did not read. A file of that layout that cannot be read gets one
+     * line in place of a line for each of its definitions.
+     */
+    private void listInactive(Layout layout, Context context, List<String> skipped) {
+        boolean singleFile = context.singleFile();
         String reason = singleFile
             ? " is inactive, since settings.file-system in CrazyVouchers/config.yml is SINGLE, so CrazyVouchers loads"
                 + " only " + layout.file()
+            : context.configUnreadable()
+            ? " is not imported, since CrazyVouchers/config.yml could not be read, so the import read only the "
+                + layout.folder() + " folder, as for MULTIPLE"
+            : context.otherFileSystem() != null
+            ? " is not imported, since settings.file-system in CrazyVouchers/config.yml is '"
+                + context.otherFileSystem() + "', which is neither SINGLE nor MULTIPLE, so the import read only the "
+                + layout.folder() + " folder, as for MULTIPLE"
             : " is inactive, since settings.file-system in CrazyVouchers/config.yml is MULTIPLE, so CrazyVouchers"
                 + " loads only the " + layout.folder() + " folder";
         if (singleFile) {
@@ -425,9 +580,10 @@ public final class CrazyVouchersMigrator implements Migrator {
         if (!file.isFile()) {
             return;
         }
+        List<UnreadKey> unread = new ArrayList<>();
         ConfigurationSection root;
         try {
-            root = load(file).getConfigurationSection(layout.fileRoot());
+            root = read(file, '.', unread).getConfigurationSection(layout.fileRoot());
         } catch (IOException | InvalidConfigurationException ex) {
             root = null;
         }
@@ -438,53 +594,254 @@ public final class CrazyVouchersMigrator implements Migrator {
         for (String name : root.getKeys(false)) {
             skipped.add(layout.kind() + " " + sanitizeId(name) + ": " + layout.file() + reason);
         }
+        for (UnreadKey key : unread) {
+            if (key.section().equals(root.getCurrentPath())) {
+                skipped.add(layout.file() + " entry '" + key.key() + "'" + reason);
+            }
+        }
     }
 
     /**
      * The {@code key} section of {@code file}, or {@code null} after adding a line to {@code skipped} that names
-     * {@code source} and says why it has none.
+     * {@code source}, says why it has none and names each key at the top of the file whose value is not null and
+     * that {@link #read} leaves out. When the file cannot be read, {@code source} is also added to
+     * {@code unreadable}. Each key of the file whose value is not null and that {@link #read} leaves out is added to
+     * {@code unread}.
      */
     @Nullable
-    private static ConfigurationSection root(File file, String source, String key, List<String> skipped) {
+    private static ConfigurationSection root(File file, String source, String key, List<String> skipped,
+                                             List<String> unreadable, List<UnreadKey> unread) {
         YamlConfiguration yaml;
         try {
-            yaml = load(file);
+            yaml = read(file, '.', unread);
         } catch (IOException | InvalidConfigurationException ex) {
             skipped.add(source + ": not imported, since it could not be read as YAML (" + firstLine(ex) + ")");
+            unreadable.add(source);
             return null;
         }
-        if (yaml.getKeys(false).isEmpty()) {
+        List<String> rootKeys = unread.stream().filter(left -> left.section().isEmpty())
+            .map(left -> "'" + left.key() + "'").toList();
+        if (yaml.getKeys(false).isEmpty() && rootKeys.isEmpty()) {
             skipped.add(source + ": not imported, since it is empty");
             return null;
         }
         ConfigurationSection section = yaml.getConfigurationSection(key);
         if (section == null) {
-            skipped.add(source + ": not imported, since it has no " + key + ": section");
+            skipped.add(source + ": not imported, since it has no " + key + ": section" + (rootKeys.isEmpty() ? ""
+                : "; " + (rootKeys.size() == 1 ? "its key " + rootKeys.getFirst() + " is" : "its keys "
+                    + listed(rootKeys) + " are") + " not read, since " + UNREAD_KEY));
         }
         return section;
     }
 
-    /** {@code file} as a YAML configuration, which splits a key at each dot into nested sections. */
+    /** {@code file} as a YAML configuration, which splits a key at each dot into nested sections, as {@link #read}. */
     private static YamlConfiguration load(File file) throws IOException, InvalidConfigurationException {
+        return read(file, '.', new ArrayList<>());
+    }
+
+    /**
+     * {@code file} as a YAML configuration, which splits a key at each {@code separator} into nested sections. A file
+     * that the YAML reader of CrazyVouchers 6.0.2 fails on for an alias, a {@code <<} merge key, a key that YAML reads
+     * as null or a sequence tagged {@code !!omap} or {@code !!pairs} that is not empty, as {@link #unloadable} finds,
+     * for more than 50 aliases to mappings and sequences or a node inside more than 50 mappings and sequences, the top
+     * level included, or for bytes that are not valid UTF-8, is refused with an {@link InvalidConfigurationException}.
+     * When the file has a key that is empty or ends in a dot or in {@code separator}, the file is read as Bukkit reads
+     * it but without each such key, and each such key whose value is not null is added to {@code unread}. Bukkit,
+     * splitting keys at dots, reads such a key made only of dots, such as {@code .}, as the key {@code ''}, and throws
+     * an {@link IllegalArgumentException} on any other such key with a value. Any other unchecked exception of the
+     * read, and a {@link StackOverflowError}, is thrown as the cause of an {@link InvalidConfigurationException}.
+     */
+    private static YamlConfiguration read(File file, char separator, List<UnreadKey> unread)
+        throws IOException, InvalidConfigurationException {
+        // The alias and nesting limits stay at the SnakeYAML defaults, as in the YAML reader of CrazyVouchers 6.0.2.
+        LoaderOptions options = new LoaderOptions();
+        options.setCodePointLimit(Integer.MAX_VALUE);
+        options.setProcessComments(true);
+        String contents;
+        try {
+            contents = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(Files.readAllBytes(file.toPath()))).toString();
+        } catch (CharacterCodingException ex) {
+            throw new InvalidConfigurationException(NOT_UTF8);
+        }
+        Node root;
+        try {
+            root = new Yaml(options).compose(new StringReader(contents));
+            String reason = root == null ? null : unloadable(root, Collections.newSetFromMap(new IdentityHashMap<>()),
+                Collections.newSetFromMap(new IdentityHashMap<>()), Collections.newSetFromMap(new IdentityHashMap<>()));
+            if (reason != null) {
+                throw new InvalidConfigurationException(reason);
+            }
+        } catch (RuntimeException | StackOverflowError ex) {
+            throw new InvalidConfigurationException(ex);
+        }
+        YamlConfiguration loaded = new YamlConfiguration();
+        loaded.options().pathSeparator(separator);
+        try {
+            loaded.load(file);
+        } catch (IllegalArgumentException ex) {
+            loaded = null;
+        } catch (RuntimeException | StackOverflowError ex) {
+            throw new InvalidConfigurationException(ex);
+        }
+        YamlConstructor constructor = new YamlConstructor(options);
         YamlConfiguration yaml = new YamlConfiguration();
-        yaml.load(file);
+        yaml.options().pathSeparator(separator);
+        List<UnreadKey> found = new ArrayList<>();
+        boolean leftOut = false;
+        try {
+            if (root instanceof MappingNode mapping) {
+                leftOut = fill(constructor, mapping, yaml, separator, found);
+            } else if (root != null) {
+                throw new InvalidConfigurationException("Top level is not a Map.");
+            }
+        } catch (RuntimeException | StackOverflowError ex) {
+            throw new InvalidConfigurationException(ex);
+        }
+        if (loaded != null && !leftOut) {
+            return loaded;
+        }
+        unread.addAll(found);
         return yaml;
     }
 
     /**
+     * Why the YAML reader of CrazyVouchers 6.0.2 fails on {@code node} for an alias, a {@code <<} merge key, a key that
+     * YAML reads as null or a sequence tagged {@code !!omap} or {@code !!pairs}, or {@code null} when it does not fail
+     * for one of these. That reader builds a mapping again each time it reaches it, keeps each other value it builds,
+     * and fails on reaching a kept value again, so it fails on a scalar or sequence reached a second time, on a mapping
+     * reached again with one anywhere under it, and on a mapping reached from inside itself. It also fails on a
+     * {@code <<} merge key, on a key that YAML reads as null, and on a sequence tagged {@code !!omap} or
+     * {@code !!pairs} that is not empty. {@code reached} holds the nodes reached so far, {@code walking} the mappings
+     * on the path to {@code node}, and {@code mappingsOnly} the mappings reached so far with only mappings under them,
+     * each compared by identity.
+     */
+    @Nullable
+    private static String unloadable(Node node, Set<Node> reached, Set<Node> walking, Set<Node> mappingsOnly) {
+        Node real = realNode(node);
+        if (!(real instanceof MappingNode mapping)) {
+            if (!reached.add(real)) {
+                return USED_AGAIN;
+            }
+            if (real instanceof SequenceNode sequence) {
+                if ((Tag.OMAP.equals(sequence.getTag()) || Tag.PAIRS.equals(sequence.getTag()))
+                    && !sequence.getValue().isEmpty()) {
+                    return PAIRS;
+                }
+                for (Node child : sequence.getValue()) {
+                    String reason = unloadable(child, reached, walking, mappingsOnly);
+                    if (reason != null) {
+                        return reason;
+                    }
+                }
+            }
+            return null;
+        }
+        if (walking.contains(mapping)) {
+            return USED_AGAIN;
+        }
+        if (!reached.add(mapping)) {
+            return mappingsOnly.contains(mapping) ? null : USED_AGAIN;
+        }
+        walking.add(mapping);
+        boolean onlyMappings = true;
+        for (NodeTuple tuple : mapping.getValue()) {
+            if (Tag.MERGE.equals(tuple.getKeyNode().getTag())) {
+                return MERGE_KEY;
+            }
+            if (tuple.getKeyNode() instanceof ScalarNode key && Tag.NULL.equals(key.getTag())) {
+                return NULL_KEY;
+            }
+            for (Node child : List.of(tuple.getKeyNode(), tuple.getValueNode())) {
+                String reason = unloadable(child, reached, walking, mappingsOnly);
+                if (reason != null) {
+                    return reason;
+                }
+                onlyMappings &= mappingsOnly.contains(realNode(child));
+            }
+        }
+        walking.remove(mapping);
+        if (onlyMappings) {
+            mappingsOnly.add(mapping);
+        }
+        return null;
+    }
+
+    /** {@code node}, or the node an {@link AnchorNode} stands for. */
+    private static Node realNode(Node node) {
+        Node real = node;
+        while (real instanceof AnchorNode anchor) {
+            real = anchor.getRealNode();
+        }
+        return real;
+    }
+
+    /**
+     * Puts each key of {@code input} in {@code section} as Bukkit loads a file, but without each key that is empty or
+     * ends in a dot or in {@code separator}, the path separator of {@code section}, and returns whether it left out
+     * any key. Each key it leaves out whose value is not null is added to {@code unread}.
+     */
+    private static boolean fill(YamlConstructor constructor, MappingNode input, ConfigurationSection section,
+                                char separator, List<UnreadKey> unread) {
+        constructor.flattenMapping(input);
+        boolean leftOut = false;
+        for (NodeTuple tuple : input.getValue()) {
+            String key = String.valueOf(constructor.construct(tuple.getKeyNode()));
+            Node value = tuple.getValueNode();
+            while (value instanceof AnchorNode anchor) {
+                value = anchor.getRealNode();
+            }
+            MappingNode mapping = value instanceof MappingNode node && !serialized(node) ? node : null;
+            Object constructed = mapping == null ? constructor.construct(value) : null;
+            if (key.isEmpty() || key.endsWith(".") || key.charAt(key.length() - 1) == separator) {
+                leftOut = true;
+                if (mapping != null || constructed != null) {
+                    unread.add(new UnreadKey(section.getCurrentPath(), key));
+                }
+            } else if (mapping != null) {
+                leftOut |= fill(constructor, mapping, section.createSection(key), separator, unread);
+            } else {
+                section.set(key, constructed);
+            }
+        }
+        return leftOut;
+    }
+
+    /** Whether Bukkit loads {@code node} as a serialized object rather than as a section. */
+    private static boolean serialized(MappingNode node) {
+        return node.getValue().stream().anyMatch(tuple -> tuple.getKeyNode() instanceof ScalarNode key
+            && key.getValue().equals(ConfigurationSerialization.SERIALIZED_TYPE_KEY));
+    }
+
+    /**
+     * A hold reason for each key of {@code unread} inside {@code section}, naming the key and the section it is in
+     * relative to {@code section}, for a {@code section} and {@code unread} of a read that splits keys at dots.
+     */
+    private static List<String> unreadIn(ConfigurationSection section, List<UnreadKey> unread) {
+        String path = section.getCurrentPath();
+        List<String> reasons = new ArrayList<>();
+        for (UnreadKey key : unread) {
+            if (key.section().equals(path) || key.section().startsWith(path + ".")) {
+                String under = key.section().equals(path) ? "" : " under " + key.section().substring(path.length() + 1);
+                reasons.add("the key '" + key.key() + "'" + under + " is not imported, since " + UNREAD_KEY);
+            }
+        }
+        return reasons;
+    }
+
+    /**
      * The {@code key} section of {@code file} read with each key kept whole, as CrazyVouchers reads a key with a dot,
-     * such as {@code tier.gold}, or {@code null} when the file cannot be read or has no such section.
+     * such as {@code tier.gold}, or {@code null} when the file cannot be read or has no such section. The read
+     * leaves out the keys that {@link #read} leaves out of a read that splits keys at dots.
      */
     @Nullable
     private static ConfigurationSection keysWhole(File file, String key) {
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.options().pathSeparator(WHOLE_KEYS);
         try {
-            yaml.load(file);
+            return read(file, WHOLE_KEYS, new ArrayList<>()).getConfigurationSection(key);
         } catch (IOException | InvalidConfigurationException ex) {
             return null;
         }
-        return yaml.getConfigurationSection(key);
     }
 
     private static String firstLine(Exception ex) {
@@ -540,7 +897,7 @@ public final class CrazyVouchersMigrator implements Migrator {
             skipped.add("voucher " + id + ": a ProVouchers voucher with this id already exists");
             return;
         }
-        List<String> holds = new ArrayList<>();
+        List<String> holds = new ArrayList<>(entry.unread());
         SequencedMap<String, Object> data = convertVoucher(entry.section(), entry.keysWhole(), context, warnings, holds,
             id);
         hold(data, holds, warnings, "voucher " + id);
@@ -746,9 +1103,12 @@ public final class CrazyVouchersMigrator implements Migrator {
      * The name, lore and item of a voucher, as CrazyVouchers 6.0.2 builds them. {@code item} is lowercased and defaults
      * to {@code stone}, and a {@code #} in it starts custom model data. A {@code player} or {@code skull} head applies
      * only to a {@code player_head}. A {@code components.hide-tooltip-advanced} that hides a component shows a tooltip
-     * that {@code components.hide-tooltip} hid. Each {@link #KEYED_ITEM_SETTINGS} key, which CrazyVouchers reads only
-     * in an entry of a keyed {@code items} map, adds a line to {@code warnings} and is not imported. What CrazyVouchers
-     * fails to load the voucher on adds a reason to {@code holds}.
+     * that {@code components.hide-tooltip} hid. The {@link #itemColor} of the voucher colors the item as
+     * {@link #convertColor} writes it for an item that is not a reward, with the material unknown for an item of a
+     * plugin. A {@code display-damage}, read as {@link #wholeNumber} reads it, below -1 fails, since Paper refuses a
+     * negative damage. A {@code display-trim} is written as {@link #writesTrim} says. Each {@link #KEYED_ITEM_SETTINGS}
+     * key, which CrazyVouchers reads only in an entry of a keyed {@code items} map, adds a line to {@code warnings} and
+     * is not imported. What CrazyVouchers fails to load the voucher on adds a reason to {@code holds}.
      */
     private static void convertAppearance(ConfigurationSection v, Context context, Map<String, Object> out,
                                           List<String> warnings, List<String> holds, String id) {
@@ -778,7 +1138,7 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         switch (resolved) {
             case ItemId.Fails fails ->
-                holds.add("item '" + raw + "' " + fails.reason() + ", so CrazyVouchers fails to load this voucher");
+                holds.add("item '" + raw + "' " + fails.reason() + ", so " + LOAD_FAILS + "voucher");
             case ItemId.Stone stone -> warnings.add(id + ": item '" + raw + "' " + stone.reason()
                 + ", so CrazyVouchers shows a stone for it, and so does the import");
             case ItemId.Plugin plugin when !plugin.buildable() -> warnings.add(id + ": item '" + raw + "' is "
@@ -798,15 +1158,15 @@ public final class CrazyVouchersMigrator implements Migrator {
         String player = v.getString("player", "");
         if (!player.isEmpty() && !failed) {
             if (!isPlayerHead(resolved)) {
-                holds.add("player '" + player + "' is set while item is not player_head, so CrazyVouchers fails to"
-                    + " load this voucher" + (resolved instanceof ItemId.Plugin ? " unless that item is a player head"
+                holds.add("player '" + player + "' is set while item is not player_head, so " + LOAD_FAILS
+                    + "voucher" + (resolved instanceof ItemId.Plugin ? " unless that item is a player head"
                     : ""));
             } else {
                 Head head = head(player);
                 if (head.skull() != null) {
                     out.put("item.skull", head.skull());
                 } else if (head.fails()) {
-                    holds.add("player " + head.problem() + ", so CrazyVouchers fails to load this voucher");
+                    holds.add("player " + head.problem() + ", so " + LOAD_FAILS + "voucher");
                 } else {
                     warnings.add(id + ": player " + head.problem() + NO_SKIN);
                 }
@@ -824,15 +1184,17 @@ public final class CrazyVouchersMigrator implements Migrator {
         int damage = wholeNumber(v.get("display-damage")).orElse(-1);
         if (damage > 0) {
             out.put("item.damage", damage);
+        } else if (damage < -1) {
+            holds.add("display-damage " + damage + NEGATIVE_DAMAGE + ", so " + LOAD_FAILS + "voucher");
         }
         Trim trim = trim(v.getString("display-trim.pattern", "").toLowerCase(Locale.ROOT),
             v.getString("display-trim.material", "").toLowerCase(Locale.ROOT));
-        if (trim.trim() != null) {
+        if (trim.trim() != null && !failed && writesTrim(resolved, false, "display-trim", id, warnings)) {
             out.put("item.trim.material", trim.trim().get("material"));
             out.put("item.trim.pattern", trim.trim().get("pattern"));
         }
         if (trim.failure() != null) {
-            holds.add("display-trim: " + trim.failure() + ", so CrazyVouchers fails to load this voucher");
+            holds.add("display-trim: " + trim.failure() + ", so " + LOAD_FAILS + "voucher");
         }
         String namespace = v.getString("components.item-model.namespace", "");
         String key = v.getString("components.item-model.key", "");
@@ -841,7 +1203,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                 out.put("item.item-model", namespace + ":" + key);
             } else {
                 holds.add("components.item-model " + namespace + ":" + key + MODEL_KEY_FAILS
-                    + ", so CrazyVouchers fails to load this voucher");
+                    + ", so " + LOAD_FAILS + "voucher");
             }
         }
         if (isOn(v, "components.hide-tooltip")
@@ -851,18 +1213,13 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         for (String component : unreadableComponents(v, "components.hide-tooltip-advanced")) {
             holds.add("components.hide-tooltip-advanced '" + component + "' " + KEY_FAILS
-                + ", so CrazyVouchers fails to load this voucher");
+                + ", so " + LOAD_FAILS + "voucher");
         }
-        // Dye is a named settings.color or an r,g,b settings.rgb. CrazyVouchers accepts color names
-        // ProVouchers does not, so the value is validated before it is written.
-        String color = firstNonBlank(v, "settings.color", "settings.rgb");
-        if (color != null) {
-            if (isParseableColor(color)) {
-                out.put("item.color", color);
-            } else {
-                warnings.add(id + ": item color '" + color
-                    + "' is not a named color ProVouchers supports, #RRGGBB, or r,g,b; not imported");
-            }
+        String color = itemColor(v);
+        if (!color.isEmpty() && !failed) {
+            List<String> failures = new ArrayList<>();
+            convertColor(color, resolved, false, false, "item.color", out, failures, warnings, id);
+            failures.forEach(failure -> holds.add(failure + ", so " + LOAD_FAILS + "voucher"));
         }
         if (v.contains("custom-model-data")) {
             models.add(v.getString("custom-model-data", "-1"));
@@ -1003,6 +1360,13 @@ public final class CrazyVouchersMigrator implements Migrator {
     /** The id of the vanilla item Fusion builds for {@code resolved}, which is a stone when it builds no other. */
     private static String itemName(ItemId resolved) {
         return resolved instanceof ItemId.Vanilla(String material) ? material.toLowerCase(Locale.ROOT) : "stone";
+    }
+
+    /** Whether {@code resolved} is a potion or a tipped arrow, the items Fusion gives potion effects. */
+    private static boolean takesPotions(ItemId resolved) {
+        return resolved instanceof ItemId.Vanilla(String material) && (material.equals("POTION")
+            || material.equals("SPLASH_POTION") || material.equals("LINGERING_POTION")
+            || material.equals("TIPPED_ARROW"));
     }
 
     /** Whether {@code resolved} is a banner or a shield, the items Fusion gives banner patterns. */
@@ -1163,31 +1527,13 @@ public final class CrazyVouchersMigrator implements Migrator {
     }
 
     /**
-     * The color Fusion reads from {@code value}: a text without a comma is one of its color names, and any other
-     * name is white, and a text with a comma is three whole numbers of 0 to 255, or no color when it has not three
-     * parts.
+     * The color Fusion reads from {@code value}: a text without a comma is one of the {@link #FUSION_COLORS}, and any
+     * other name is white, and a text with a comma is three whole numbers of 0 to 255, or no color when it has not
+     * three parts.
      */
     private static Dye dye(String value) {
         if (!value.contains(",")) {
-            Color color = switch (value.toLowerCase(Locale.ROOT)) {
-                case "aqua" -> Color.AQUA;
-                case "black" -> Color.BLACK;
-                case "blue" -> Color.BLUE;
-                case "fuchsia" -> Color.FUCHSIA;
-                case "gray" -> Color.GRAY;
-                case "green" -> Color.GREEN;
-                case "lime" -> Color.LIME;
-                case "maroon" -> Color.MAROON;
-                case "navy" -> Color.NAVY;
-                case "olive" -> Color.OLIVE;
-                case "orange" -> Color.ORANGE;
-                case "purple" -> Color.PURPLE;
-                case "red" -> Color.RED;
-                case "silver" -> Color.SILVER;
-                case "teal" -> Color.TEAL;
-                case "yellow" -> Color.YELLOW;
-                default -> Color.WHITE;
-            };
+            Color color = FUSION_COLORS.getOrDefault(value.toLowerCase(Locale.ROOT), Color.WHITE);
             return new Dye(color.getRed() + "," + color.getGreen() + "," + color.getBlue(), null);
         }
         String[] parts = value.split(",");
@@ -1299,15 +1645,6 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
     }
 
-    private static boolean isParseableColor(String value) {
-        try {
-            Colors.parse(value);
-            return true;
-        } catch (IllegalArgumentException ex) {
-            return false;
-        }
-    }
-
     private void importCode(Definition entry, Context context, List<String> imported, List<String> held,
                             List<String> skipped, List<String> warnings) {
         String id = entry.id();
@@ -1320,7 +1657,7 @@ public final class CrazyVouchersMigrator implements Migrator {
             skipped.add("code " + id + ": a ProVouchers code with this id or input already exists");
             return;
         }
-        List<String> holds = new ArrayList<>();
+        List<String> holds = new ArrayList<>(entry.unread());
         SequencedMap<String, Object> data = convertCode(code, entry.keysWhole(), context, warnings, holds, id);
         hold(data, holds, warnings, "code " + id);
         if (write(target, data, id, imported, skipped, "code") && !holds.isEmpty()) {
@@ -1617,7 +1954,8 @@ public final class CrazyVouchersMigrator implements Migrator {
      * reads with one volume and pitch: the first becomes {@code effects.sound}, and each other one a {@code sound} line
      * appended to {@code rewards}, which is then written to {@code out} if it was not. A sound that CrazyVouchers
      * fails to load the {@code kind} on adds a reason to {@code holds}, and one that is not empty and that it plays
-     * nothing for adds a line to {@code warnings}.
+     * nothing for adds a line to {@code warnings}. While the firework toggle is on, {@link #convertFirework} writes the
+     * firework. CrazyVouchers never reads {@code options.fireworks}, which adds a line.
      */
     private static void convertEffects(ConfigurationSection v, Map<String, Object> out, List<String> rewards,
                                        List<String> warnings, List<String> holds, String id, String kind) {
@@ -1628,8 +1966,8 @@ public final class CrazyVouchersMigrator implements Migrator {
             for (String sound : stringList(v, "options.sound.sounds")) {
                 switch (registryKey(sound)) {
                     case VALID -> sounds.add(sound + levels);
-                    case FAILS -> holds.add("sound '" + sound + "' " + KEY_FAILS + ", so CrazyVouchers fails to load"
-                        + " this " + kind);
+                    case FAILS -> holds.add("sound '" + sound + "' " + KEY_FAILS + ", so " + LOAD_FAILS
+                        + kind);
                     case IGNORED -> {
                         if (!sound.isEmpty()) {
                             warnings.add(id + ": sound '" + sound + "' is not a valid namespaced key, so CrazyVouchers"
@@ -1646,14 +1984,69 @@ public final class CrazyVouchersMigrator implements Migrator {
                 out.putIfAbsent("rewards", rewards);
             }
         }
+        if (v.isSet("options.fireworks")) {
+            warnings.add(id + ": options.fireworks is not read by CrazyVouchers, which reads only options.firework;"
+                + " not imported");
+        }
         if (isOn(v, "options.firework.toggle")) {
-            // Some configs spell the key "fireworks".
-            String colors = v.getString("options.firework.colors", v.getString("options.fireworks.colors", ""));
-            if (!colors.isBlank()) {
-                out.put("effects.firework.colors",
-                    List.of(colors.toUpperCase(Locale.ROOT).split("\\s*,\\s*")));
+            convertFirework(v.get("options.firework.colors"), out, warnings, id);
+        }
+    }
+
+    /**
+     * Writes the firework CrazyVouchers 6.0.2 spawns on a redeem while {@code options.firework.toggle} is on: a large
+     * ball with no trail, flicker or fade and a power of 0, in the colors of {@code colors}, the value of
+     * {@code options.firework.colors}. CrazyVouchers reads that value as a text, splits it at each comma followed by
+     * a space, with the empty parts at the end dropped, and gives each part the color {@link #FUSION_COLORS} names
+     * in any case, or white. A value that {@link #scalar} reads as no text, such as a list, gives one white color, as
+     * it does in CrazyVouchers. A part other than {@code white} that gets white, an empty text included, adds a line
+     * to {@code warnings}. A text that leaves no part, such as {@code ", "}, gives CrazyVouchers a firework with no
+     * color, which the Minecraft client draws in the firework color of black dye, so the import writes that color and
+     * adds a line.
+     */
+    private static void convertFirework(@Nullable Object colors, Map<String, Object> out, List<String> warnings,
+                                        String id) {
+        String text = scalar(colors, "");
+        String[] parts = text.split(", ");
+        List<String> written = new ArrayList<>(Math.max(parts.length, 1));
+        List<String> white = new ArrayList<>();
+        for (String part : parts) {
+            String name = part.toLowerCase(Locale.ROOT);
+            if (FUSION_COLORS.containsKey(name)) {
+                written.add(name.toUpperCase(Locale.ROOT));
+            } else {
+                written.add("WHITE");
+                if (!name.equals("white")) {
+                    white.add("'" + part + "'");
+                }
             }
         }
+        if (parts.length == 0) {
+            Color none = DyeColor.BLACK.getFireworkColor();
+            written.add(none.getRed() + "," + none.getGreen() + "," + none.getBlue());
+            warnings.add(id + ": options.firework.colors '" + text + "' leaves no color once CrazyVouchers splits it at"
+                + " each comma followed by a space, so its firework bursts in the color Minecraft draws for a firework"
+                + " explosion with no color, " + written.getFirst() + ", and so does the import");
+        } else if (text.isEmpty()) {
+            String read = switch (colors) {
+                case null -> "is not set";
+                case String _ -> "is empty";
+                case List<?> _ -> "is a list";
+                case ConfigurationSection _ -> "is a section";
+                default -> "is not a text";
+            };
+            warnings.add(id + ": options.firework.colors " + read + ", so CrazyVouchers gives the firework one color,"
+                + " white, and so does the import");
+        } else if (!white.isEmpty()) {
+            boolean one = white.size() == 1;
+            boolean split = white.stream().anyMatch(part -> part.contains(","));
+            warnings.add(id + ": firework " + (one ? "color " : "colors ") + listed(white)
+                + (one ? " is not a color name" : " are not color names") + " CrazyVouchers reads, so it gives white"
+                + " for " + (one ? "it" : "each") + ", and so does the import"
+                + (split ? "; it splits options.firework.colors only at a comma followed by a space" : ""));
+        }
+        out.put("effects.firework.colors", written);
+        out.put("effects.firework.type", FireworkEffect.Type.BALL_LARGE.name());
     }
 
     /** How Fusion reads a key that it looks up in a registry of the server. */
@@ -1667,9 +2060,9 @@ public final class CrazyVouchersMigrator implements Migrator {
     }
 
     /**
-     * How Fusion reads {@code value} as a sound, trim or banner pattern key: a key without a colon is one of the
-     * minecraft namespace, and a namespaced key fails, since Fusion puts all of it, colon included, in the minecraft
-     * namespace. {@link #enchantmentKey} reads an enchantment key.
+     * How Fusion reads {@code value} as a sound, trim, banner pattern or potion effect key: a key without a colon is
+     * one of the minecraft namespace, and a namespaced key fails, since Fusion puts all of it, colon included, in the
+     * minecraft namespace. {@link #enchantmentKey} reads an enchantment key.
      */
     private static KeyRead registryKey(String value) {
         if (value.isEmpty()) {
@@ -1767,13 +2160,76 @@ public final class CrazyVouchersMigrator implements Migrator {
                 : ", while ProVouchers applies " + String.join(" and ", applied));
     }
 
-    /** A whole number, or a text that parses as one, as CrazyVouchers reads an integer; otherwise empty. */
+    /**
+     * {@code value} as the {@code getInt} of Configurate 4.6.0, which CrazyVouchers 6.0.2 reads each integer with,
+     * reads it, or empty where that gives its default: an integer as written, another whole number within the range of
+     * an integer, a whole decimal as its absolute value, so {@code -2.0} is 2, and a text as {@link #configurateInt}
+     * parses it.
+     */
     private static OptionalInt wholeNumber(@Nullable Object value) {
         return switch (value) {
-            case Number number -> OptionalInt.of(number.intValue());
-            case String text -> tryInt(text);
+            case Integer number -> OptionalInt.of(number);
+            case Double number -> wholeDecimal(number);
+            case Float number -> wholeDecimal(number);
+            case Number number -> {
+                long full = number.longValue();
+                yield full < Integer.MIN_VALUE || full > Integer.MAX_VALUE
+                    ? OptionalInt.empty() : OptionalInt.of((int) full);
+            }
+            case String text -> configurateInt(text);
             case null, default -> OptionalInt.empty();
         };
+    }
+
+    /** The absolute value of {@code number} when it is whole and at most the largest integer; otherwise empty. */
+    private static OptionalInt wholeDecimal(Number number) {
+        double absolute = Math.abs(number.doubleValue());
+        return absolute - Math.floor(absolute) < Float.MIN_NORMAL && absolute <= Integer.MAX_VALUE
+            ? OptionalInt.of((int) absolute) : OptionalInt.empty();
+    }
+
+    /**
+     * {@code text} as Configurate 4.6.0 parses an integer from a text, or empty where it fails. It trims nothing and
+     * reads, in this order, an {@code i} or {@code I} at the end, a {@code u} before that for an unsigned number, a
+     * {@code -} or {@code +} at the start, then {@code 0x} or {@code #} for base 16 or {@code 0b} for base 2.
+     */
+    private static OptionalInt configurateInt(String text) {
+        int start = 0;
+        int end = text.length();
+        if (text.endsWith("i") || text.endsWith("I")) {
+            end--;
+        }
+        boolean unsigned = end > 0 && text.charAt(end - 1) == 'u';
+        if (unsigned) {
+            end--;
+        }
+        boolean negative = false;
+        if (end > start && text.charAt(start) == '-') {
+            if (unsigned) {
+                return OptionalInt.empty();
+            }
+            negative = true;
+            start++;
+        } else if (end > start && text.charAt(start) == '+') {
+            start++;
+        }
+        int radix = 10;
+        if (text.startsWith("0x", start)) {
+            radix = 16;
+            start += 2;
+        } else if (text.length() > start && text.charAt(start) == '#') {
+            radix = 16;
+            start++;
+        } else if (text.startsWith("0b", start)) {
+            radix = 2;
+            start += 2;
+        }
+        String digits = (negative ? "-" : "") + text.substring(start, end);
+        try {
+            return OptionalInt.of(unsigned ? Integer.parseUnsignedInt(digits, radix) : Integer.parseInt(digits, radix));
+        } catch (NumberFormatException ex) {
+            return OptionalInt.empty();
+        }
     }
 
     /**
@@ -1979,7 +2435,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                                             String kind) {
         if (!context.keyedItems() && v.isConfigurationSection("items")) {
             holds.add("items is a keyed map while root.use-different-items-layout is off in CrazyVouchers/config.yml,"
-                + " so CrazyVouchers fails to load this " + kind + " and no player could redeem it there");
+                + " so " + LOAD_FAILS + kind + " and no player could redeem it there");
         }
     }
 
@@ -1993,14 +2449,15 @@ public final class CrazyVouchersMigrator implements Migrator {
      * Fusion builds as a new item, a stone for an id it cannot read as an item, or an item of a plugin, drops every
      * option before it but the name and lore, while a vanilla one keeps what the item has, which adds a reason to
      * {@code holds} when the item is vanilla at the end and the last {@code Item} that built a new item gave an item
-     * of a plugin. A player head applies only while the item is a {@code player_head}. A {@code Damage} other than -1
+     * of a plugin. A player head applies only while the item is a {@code player_head}. A {@code Damage} of 0 or more
      * gives an item that cannot be damaged a damage of 0, which a later vanilla {@code Item} keeps unless its item can
-     * be damaged, and gives an item of a plugin a damage of 0 or more as written. {@code probed} is the plugin Fusion
-     * asks for an item id without an {@code @}, or {@code null}. A {@code Glowing} that is not {@code true} removes the
-     * glint the item has from its glint override, and an {@code Unbreakable-Item} removes an Unbreakable the item has,
-     * whether it is {@code true} or not. What the import cannot write adds a line to {@code report}. An option
-     * CrazyVouchers throws on makes it give a red terracotta named ERROR in place of the item, which adds a reason to
-     * {@code holds} and no line to {@code report}; it reads no option after that one.
+     * be damaged, and gives an item of a plugin that damage as written, and one below -1 throws, since Paper refuses a
+     * negative damage. {@code probed} is the plugin Fusion asks for an item id without an {@code @}, or {@code null}.
+     * A {@code Glowing} that is not {@code true} removes the glint the item has from its glint override, and an
+     * {@code Unbreakable-Item} removes an Unbreakable the item has, whether it is {@code true} or not. A {@code Trim}
+     * is written as {@link #writesTrim} says for the item at the end of the line. What the import cannot write adds a
+     * line to {@code report}. An option CrazyVouchers throws on makes it give a red terracotta named ERROR in place of
+     * the item, which adds a reason to {@code holds} and no line to {@code report}; it reads no option after that one.
      */
     private static Map<String, Object> convertItemLine(String line, int index, @Nullable String probed,
                                                        List<String> report, List<String> holds, String id) {
@@ -2101,7 +2558,9 @@ public final class CrazyVouchersMigrator implements Migrator {
                         warnings.add(subject + ": Damage '" + value + "' is not a whole number as CrazyVouchers"
                             + " reads one, with no space, so it sets a damage of 0, and so does the import");
                     }
-                    if (set != -1 && !takesDamage(resolved)) {
+                    if (set < -1) {
+                        failure = "Damage " + set + NEGATIVE_DAMAGE;
+                    } else if (set != -1 && !takesDamage(resolved)) {
                         if (set > 0) {
                             warnings.add(subject + ": Damage " + set + " applies while the item is "
                                 + itemName(resolved) + ", which takes no damage, so CrazyVouchers sets a damage of 0,"
@@ -2235,6 +2694,9 @@ public final class CrazyVouchersMigrator implements Migrator {
                 warnings.add(subject + ": a banner or shield takes patterns from the options CrazyVouchers reads as"
                     + " enchantments, which the import does not convert");
             }
+            if (trim != null && !writesTrim(resolved, false, "Trim", subject, warnings)) {
+                trim = null;
+            }
             report.addAll(warnings);
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -2300,13 +2762,18 @@ public final class CrazyVouchersMigrator implements Migrator {
      * One entry of a keyed {@code items} map, read from a definition read with each key kept whole, as CrazyVouchers
      * 6.0.2 reads it: {@code material}, not lowercased and {@code stone} by default, then {@code data}, the item as
      * Base64, in its place, then the name, lore, amount and the rest. An enchantment gets level 1 unless its level is
-     * under a key of its own name, such as {@code sharpness: {sharpness: 5}}. Fusion sets the damage of
-     * {@code settings.damage}, 0 by default, on the item read from {@code data} or from a plugin too, and on an item
-     * that cannot be damaged sets 0 for any damage but -1. It removes an Unbreakable the item read from {@code data} or
-     * from a plugin has, whatever {@code unbreakable-item} says. A {@code hide-tooltip-advanced} that hides a
-     * component shows a tooltip that {@code hide-tool-tip} hid. {@code probed} is the plugin Fusion asks for an item id
-     * without an {@code @}, or {@code null}. What CrazyVouchers fails to load the {@code kind} on adds a reason to
-     * {@code holds}, and what the import cannot write adds a line to {@code warnings}.
+     * under a key of its own name, such as {@code sharpness: {sharpness: 5}}, as {@link #wholeNumber} reads it. Fusion
+     * sets the damage of {@code settings.damage}, 0 by default, on the item read from {@code data} or from a plugin
+     * too, on an item that cannot be damaged sets 0 for any damage of 0 or more, and fails on one below -1, since Paper
+     * refuses a negative damage. It removes an Unbreakable the item read from {@code data} or from a plugin has,
+     * whatever {@code unbreakable-item} says. A {@code hide-tooltip-advanced} that hides a component shows a tooltip
+     * that {@code hide-tool-tip} hid. {@code probed} is the plugin Fusion asks for an item id without an {@code @}, or
+     * {@code null}. What CrazyVouchers fails to load the {@code kind} on adds a reason to {@code holds}, and so do
+     * {@code settings.potions}, and a color Fusion does not fail on, on an item read from {@code data} or from a plugin
+     * ProVouchers builds items of, as {@link #convertColor} returns. Fusion fails on {@code settings.potions} on an
+     * item that is not a potion or tipped arrow, and on a potion effect key as {@link #registryKey} reads one. A
+     * {@code settings.trim} is written as {@link #writesTrim} says. What the import cannot write adds a line to
+     * {@code warnings}.
      */
     private static Map<String, Object> convertKeyedItem(ConfigurationSection items, String key, String kind,
                                                         @Nullable String probed, List<String> warnings,
@@ -2399,8 +2866,8 @@ public final class CrazyVouchersMigrator implements Migrator {
         String player = scalar(at(entry, "settings.player"), "");
         if (!player.isEmpty() && !failed) {
             if (!known) {
-                holds.add(subject + ": settings.player is set on an item read from data or from a plugin, so"
-                    + " CrazyVouchers fails to load this " + kind + " unless that item is a player head");
+                holds.add(subject + ": settings.player is set on an item read from data or from a plugin, so "
+                    + LOAD_FAILS + kind + " unless that item is a player head");
             } else if (!isPlayerHead(resolved)) {
                 failures.add("settings.player is set while material is not player_head");
             } else {
@@ -2415,7 +2882,9 @@ public final class CrazyVouchersMigrator implements Migrator {
             }
         }
         int damage = wholeNumber(at(entry, "settings.damage")).orElse(0);
-        if (known && !takesDamage(resolved)) {
+        if (damage < -1) {
+            failures.add("settings.damage " + damage + NEGATIVE_DAMAGE);
+        } else if (known && !takesDamage(resolved)) {
             if (damage > 0 && !failed) {
                 warnings.add(id + ": " + subject + ": settings.damage " + damage + " is set while the item is "
                     + itemName(resolved) + ", which takes no damage, so CrazyVouchers sets a damage of 0, and so does"
@@ -2439,28 +2908,48 @@ public final class CrazyVouchersMigrator implements Migrator {
                     + " player_head, so CrazyVouchers shows no head for it; not imported");
             }
         }
-        String color = scalar(at(entry, "settings.color"), "");
-        if (color.isEmpty()) {
-            color = scalar(at(entry, "settings.rgb"), "");
-        }
-        if (!color.isEmpty() && !failed) {
-            convertKeyedColor(color, resolved, known, out, failures, warnings, id + ": " + subject);
+        String color = itemColor(entry);
+        String potion = color.isEmpty() || failed ? null
+            : convertColor(color, resolved, !data.isEmpty(), true, "color", out, failures, warnings,
+                id + ": " + subject);
+        if (potion != null) {
+            holds.add(subject + ": item color '" + color + "' is set on an item read from data or from a plugin, so"
+                + " if that item is " + potion);
         }
         Trim trim = trim(scalar(at(entry, "settings.trim.pattern"), ""),
             scalar(at(entry, "settings.trim.material"), ""));
-        putIfPresent(out, "trim", trim.trim());
+        if (trim.trim() != null && !failed
+            && writesTrim(resolved, !data.isEmpty(), "settings.trim", id + ": " + subject, warnings)) {
+            out.put("trim", trim.trim());
+        }
         if (trim.failure() != null) {
             failures.add(trim.failure());
         }
-        if (at(entry, "settings.potions") != null) {
-            holds.add(subject + ": settings.potions is not imported, since ProVouchers cannot give a reward item"
-                + " potion effects");
+        Object potions = at(entry, "settings.potions");
+        if (potions != null) {
+            if (known && !failed && !takesPotions(resolved)) {
+                failures.add("settings.potions is set while material is not a potion or tipped arrow");
+            } else {
+                if (!known && !failed) {
+                    holds.add(subject + ": settings.potions is set on an item read from data or from a plugin, so "
+                        + LOAD_FAILS + kind + " unless that item is a potion or tipped arrow");
+                }
+                if (potions instanceof ConfigurationSection section && !failed) {
+                    for (String effect : section.getKeys(false)) {
+                        if (registryKey(effect) == KeyRead.FAILS) {
+                            failures.add("the potion effect '" + effect + "' " + KEY_FAILS);
+                        }
+                    }
+                }
+                holds.add(subject + ": settings.potions is not imported, since ProVouchers cannot give a reward item"
+                    + " potion effects");
+            }
         }
         Object patterns = at(entry, "settings.patterns");
         if (patterns != null && !failed) {
             if (!known) {
-                holds.add(subject + ": settings.patterns is set on an item read from data or from a plugin, so"
-                    + " CrazyVouchers fails to load this " + kind + " unless that item is a banner or shield");
+                holds.add(subject + ": settings.patterns is set on an item read from data or from a plugin, so "
+                    + LOAD_FAILS + kind + " unless that item is a banner or shield");
             } else if (!takesPatterns(resolved)) {
                 failures.add("settings.patterns is set while material is not a banner or shield");
             } else {
@@ -2500,50 +2989,98 @@ public final class CrazyVouchersMigrator implements Migrator {
             }
         }
         for (String failure : failures) {
-            holds.add(subject + ": " + failure + ", so CrazyVouchers fails to load this " + kind);
+            holds.add(subject + ": " + failure + ", so " + LOAD_FAILS + kind);
         }
         return out;
     }
 
     /**
-     * Writes the {@code settings.color} or {@code settings.rgb} of a keyed {@code items} entry as {@code color}, as
-     * Fusion colors {@code resolved}: an item of {@link #COLORED} gets the color Fusion reads, and a shield or any
-     * other vanilla item gets none, with a line. An item the import does not know the material of, as {@code known}
-     * says, gets the color as written. A color Fusion fails on adds to {@code failures}.
+     * The {@code settings.color} of an item, or its {@code settings.rgb} while that is empty, as CrazyVouchers 6.0.2
+     * reads them: a blank color is not empty, so it is read in place of {@code settings.rgb}.
      */
-    private static void convertKeyedColor(String color, ItemId resolved, boolean known, Map<String, Object> out,
-                                          List<String> failures, List<String> warnings, String subject) {
-        if (!known) {
-            if (isParseableColor(color)) {
-                out.put("color", color);
-            } else {
-                warnings.add(subject + ": item color '" + color
-                    + "' is not a named color ProVouchers supports, #RRGGBB, or r,g,b; not imported");
-            }
-        } else if (resolved instanceof ItemId.Vanilla(String material) && COLORED.contains(material)) {
-            Dye dye = dye(color);
-            if (dye.rgb() != null) {
-                out.put("color", dye.rgb());
-            } else if (dye.failure() != null) {
-                failures.add("item color " + dye.failure());
-            } else {
-                warnings.add(subject + ": item color '" + color + "' has not three parts split by commas, so"
-                    + " CrazyVouchers gives no color, and so does the import");
-            }
-        } else if (isVanilla(resolved, "SHIELD")) {
-            warnings.add(subject + ": item color '" + color + "' is the base color of a shield in CrazyVouchers,"
-                + " which ProVouchers does not give; not imported");
-        } else {
-            warnings.add(subject + ": item color '" + color + "' is not imported, since CrazyVouchers colors only"
-                + " leather items, potions, tipped arrows and shields");
+    private static String itemColor(ConfigurationSection section) {
+        String color = scalar(at(section, "settings.color"), "");
+        return color.isEmpty() ? scalar(at(section, "settings.rgb"), "") : color;
+    }
+
+    /**
+     * Writes {@code color}, as {@link #itemColor} reads it, as {@code key} in {@code out}, as Fusion colors
+     * {@code resolved}, or the item read from {@code data} in its place as {@code fromData} says. An item of
+     * {@link #COLORED} gets the color Fusion reads, and a shield or any other vanilla item gets none, with a line. An
+     * item read from {@code data} or from a plugin, whose material the import does not know, gets the color Fusion
+     * reads, which ProVouchers gives a leather item, wolf armor, potion, tipped arrow or filled map, and a line: Fusion
+     * colors no wolf armor or filled map, sets the base color of a shield, which ProVouchers does not, and replaces the
+     * potion contents of a potion or tipped arrow with only the color it reads, if any, as
+     * {@link #POTION_CONTENTS} and {@link #POTION_CONTENTS_AND_COLOR} say, which the line names only while
+     * {@code reward} is off. An item of a plugin ProVouchers cannot build shows its fallback in ProVouchers, so it gets
+     * the color only when that fallback is of {@link #COLORED}, which Fusion colors as ProVouchers does, and its line
+     * names only the shield.
+     * A color Fusion fails on adds a reason to {@code failures}, which for an item of unknown material names that
+     * condition. Each line starts with {@code subject}.
+     *
+     * @param fromData whether the item is read from {@code data}, in place of {@code resolved}
+     * @param reward   whether the item is a reward, whose potion contents are part of what it pays
+     * @return when {@code reward} is on, the material is unknown, ProVouchers shows that item and Fusion reads the
+     *     color without failing, the end of a text after "if that item is" that says how the item differs if it is a
+     *     potion or tipped arrow; otherwise {@code null}
+     */
+    @Nullable
+    private static String convertColor(String color, ItemId resolved, boolean fromData, boolean reward, String key,
+                                       Map<String, Object> out, List<String> failures, List<String> warnings,
+                                       String subject) {
+        boolean known = !fromData && !(resolved instanceof ItemId.Plugin);
+        String fallback = !fromData && resolved instanceof ItemId.Plugin plugin && !plugin.buildable()
+            ? plugin.fallback() : null;
+        if (known && !(resolved instanceof ItemId.Vanilla(String material) && COLORED.contains(material))) {
+            warnings.add(isVanilla(resolved, "SHIELD")
+                ? subject + ": item color '" + color + "' is the base color of a shield in CrazyVouchers, which"
+                    + " ProVouchers does not give; not imported"
+                : subject + ": item color '" + color + "' is not imported, since CrazyVouchers colors only leather"
+                    + " items, potions, tipped arrows and shields");
+            return null;
         }
+        Dye dye = dye(color);
+        if (dye.rgb() != null) {
+            if (fallback == null || COLORED.contains(fallback)) {
+                out.put(key, dye.rgb());
+            }
+        } else if (dye.failure() != null) {
+            failures.add("item color " + dye.failure()
+                + (known ? "" : ", if the item is a leather item, a potion or a tipped arrow"));
+        } else {
+            warnings.add(subject + ": item color '" + color + "' has not three parts split by commas, so"
+                + " CrazyVouchers gives no color" + (known ? "" : ", if the item is a leather item")
+                + ", and so does the import");
+        }
+        if (known) {
+            return null;
+        }
+        boolean shown = fallback == null;
+        String potion = dye.failure() != null || !shown ? null
+            : dye.rgb() != null ? POTION_CONTENTS : POTION_CONTENTS_AND_COLOR;
+        List<String> kinds = new ArrayList<>();
+        if (potion != null && !reward) {
+            kinds.add(potion);
+        }
+        kinds.add("a shield, CrazyVouchers sets its base color, which ProVouchers does not");
+        if (dye.rgb() != null && shown) {
+            kinds.add("wolf armor or a filled map, ProVouchers colors it, which CrazyVouchers does not");
+        }
+        StringBuilder line = new StringBuilder(subject).append(": item color '").append(color)
+            .append("' is set on an item whose kind the import does not know, so if that item is ")
+            .append(kinds.getFirst());
+        for (int i = 1; i < kinds.size(); i++) {
+            line.append(i == kinds.size() - 1 ? "; and if it is " : "; if it is ").append(kinds.get(i));
+        }
+        warnings.add(line.toString());
+        return reward ? potion : null;
     }
 
     /**
      * The enchantments of a keyed {@code items} entry as CrazyVouchers 6.0.2 reads them, each with the level under a
-     * key of its own name, or 1. What it fails on adds to {@code failures}, and each other enchantment not written,
-     * and each level written as 1 in place of another, adds a line to {@code warnings} that starts with
-     * {@code subject}.
+     * key of its own name, as {@link #wholeNumber} reads it, or 1. What it fails on adds to {@code failures}, and each
+     * other enchantment not written, and each level written as 1 in place of another, adds a line to
+     * {@code warnings} that starts with {@code subject}.
      */
     private static Map<String, Integer> keyedEnchantments(@Nullable ConfigurationSection section,
                                                           List<String> failures, List<String> warnings,
@@ -2567,8 +3104,15 @@ public final class CrazyVouchersMigrator implements Migrator {
                     int level = own.orElse(1);
                     String example = enchantment + ": {" + enchantment + ": "
                         + (wholeNumber(value).isPresent() ? value : "5") + "}";
-                    if (value instanceof ConfigurationSection) {
-                        if (own.isEmpty()) {
+                    if (value instanceof ConfigurationSection nested) {
+                        Object written = nested.get(enchantment);
+                        if (own.isEmpty() && written != null) {
+                            String shown = written instanceof ConfigurationSection || written instanceof List<?>
+                                ? "" : " '" + written + "'";
+                            warnings.add(subject + ": the level" + shown + " of enchantment " + enchantment
+                                + " is not a whole number as CrazyVouchers 6.0.2 reads one, so it gives level 1, and"
+                                + " so does the import");
+                        } else if (own.isEmpty()) {
                             warnings.add(subject + ": enchantment " + enchantment + " gets level 1, since"
                                 + " CrazyVouchers 6.0.2 reads a level only under a key of the enchantment's own name,"
                                 + " such as " + example);
@@ -2621,6 +3165,40 @@ public final class CrazyVouchersMigrator implements Migrator {
         trim.put("material", material);
         trim.put("pattern", pattern);
         return new Trim(trim, null);
+    }
+
+    /**
+     * Whether the import writes the trim that {@code setting} gives {@code resolved}, or the item read from
+     * {@code data} in its place as {@code fromData} says. Fusion puts a trim whose material and pattern the server
+     * has on any item, and ProVouchers trims only an item of {@link #TRIMMED}. An item read from {@code data} or of
+     * a plugin ProVouchers builds items of, whose kind the import does not know, gets the trim and a line. Any other
+     * item gets the trim only when the item ProVouchers shows or gives for it, the fallback of an item of a plugin it
+     * cannot build included, is of {@link #TRIMMED}, and a line otherwise. Each line starts with {@code subject}.
+     */
+    private static boolean writesTrim(ItemId resolved, boolean fromData, String setting, String subject,
+                                      List<String> warnings) {
+        if (fromData || resolved instanceof ItemId.Plugin plugin && plugin.buildable()) {
+            warnings.add(subject + ": " + setting + " is set on an item whose kind the import does not know, so if"
+                + " the server has that trim material and pattern and that item is not " + TRIMMED_ITEMS
+                + ", CrazyVouchers gives it the trim, which ProVouchers does not");
+            return true;
+        }
+        String shown = switch (resolved) {
+            case ItemId.Vanilla(String material) -> material;
+            case ItemId.Plugin plugin -> plugin.fallback();
+            case ItemId.Stone _, ItemId.Fails _ -> "STONE";
+        };
+        if (TRIMMED.contains(shown)) {
+            return true;
+        }
+        String item = shown.toLowerCase(Locale.ROOT);
+        warnings.add(subject + ": " + setting + " is not imported, since ProVouchers trims only " + TRIMMED_ITEMS
+            + (resolved instanceof ItemId.Plugin plugin
+                ? ", and the import writes " + item + " in place of the " + plugin.plugin() + " item " + plugin.id()
+                    + ", which CrazyVouchers gives the trim if the server has that trim material and pattern"
+                : ", while CrazyVouchers gives any item a trim whose material and pattern the server has, this "
+                    + item + " included"));
+        return false;
     }
 
     /**
