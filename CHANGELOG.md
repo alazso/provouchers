@@ -6,6 +6,18 @@ All notable changes to ProVouchers are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+- `/voucher import crazyvouchers` knows the data components of Minecraft 26.4. A voucher or
+  `items` entry whose `hide-tooltip-advanced` names only `dispense_behavior`, which only
+  26.4 has, keeps its hidden tooltip with a line that CrazyVouchers shows the tooltip again
+  on 26.4, and an `items` entry gets a line that `hide-tooltip-advanced` is not imported.
+  Neither line was written before. A line that names Minecraft 26.3 for a component, such
+  as `waxed`, names 26.4 too.
+- The example voucher file and the `/voucher import crazyvouchers` line for a color on an
+  item whose kind the import does not know say that the `color` item option colors a filled
+  map only on Minecraft 26.1 and 26.2. Maps have no color from 26.3 on, so `color` does
+  nothing on a map there.
+
 ## [1.9.1] - 2026-12-30
 
 ### Added

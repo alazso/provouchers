@@ -18,7 +18,8 @@ import java.util.Map;
  * @param enchantments    enchantment key to level, resolved against the registry at build time
  * @param damage          durability damage to apply, or {@code null} for a pristine item
  * @param itemModel       an optional {@code namespace:key} item model
- * @param color           an optional dye color (leather armor, potions, maps), resolved at build time
+ * @param color           an optional dye color (leather armor and potions; maps only on Minecraft 26.1 and
+ *                        26.2), resolved at build time
  */
 public record VoucherItem(
     String material,

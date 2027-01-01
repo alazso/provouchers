@@ -252,7 +252,10 @@ public final class VoucherItemFactory {
         }
     }
 
-    /** Applies a dye color to leather armor, a potion, or a map; other items ignore it. */
+    /**
+     * Applies a dye color to leather armor, a potion, or a map; other items ignore it. A map takes it only on
+     * Minecraft 26.1 and 26.2: maps have no color from 26.3, where {@code MapMeta.setColor} does nothing.
+     */
     private static void applyColor(ItemMeta meta, Color color) {
         if (meta instanceof LeatherArmorMeta leather) {
             leather.setColor(color);

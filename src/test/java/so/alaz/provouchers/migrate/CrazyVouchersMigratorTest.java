@@ -440,12 +440,14 @@ class CrazyVouchersMigratorTest {
                 + " potion or tipped arrow, CrazyVouchers drops its potion type, effects and custom potion name, which"
                 + " ProVouchers keeps; if it is a shield, CrazyVouchers sets its base color, which ProVouchers does"
                 + " not; and if it is"
-                + " wolf armor or a filled map, ProVouchers colors it, which CrazyVouchers does not",
+                + " wolf armor, or a filled map on Minecraft 26.1 or 26.2, ProVouchers colors it, which CrazyVouchers"
+                + " does not",
             "wolf: item color 'red' is set on an item whose kind the import does not know, so if that item is a"
                 + " potion or tipped arrow, CrazyVouchers drops its potion type, effects and custom potion name, which"
                 + " ProVouchers keeps; if it is a shield, CrazyVouchers sets its base color, which ProVouchers does"
                 + " not; and if it is"
-                + " wolf armor or a filled map, ProVouchers colors it, which CrazyVouchers does not",
+                + " wolf armor, or a filled map on Minecraft 26.1 or 26.2, ProVouchers colors it, which CrazyVouchers"
+                + " does not",
             "vanilla-wolf: item color 'red' is not imported, since CrazyVouchers colors only leather items, potions,"
                 + " tipped arrows and shields");
         assertThat(result.warnings()).noneMatch(line -> line.startsWith("gold:") || line.startsWith("hex:")
@@ -722,8 +724,8 @@ class CrazyVouchersMigratorTest {
                 + " potion type, effects, custom potion name and color, which ProVouchers keeps");
         String kind = " is set on an item whose kind the import does not know, so if that item is a shield,"
             + " CrazyVouchers sets its base color, which ProVouchers does not";
-        String map = "; and if it is wolf armor or a filled map, ProVouchers colors it, which CrazyVouchers does"
-            + " not";
+        String map = "; and if it is wolf armor, or a filled map on Minecraft 26.1 or 26.2, ProVouchers colors it,"
+            + " which CrazyVouchers does not";
         assertThat(result.warnings()).contains(
             "keyed-unknown: items entry 'data': item color '#FF0000'" + kind + map,
             "keyed-unknown: items entry 'hood': item color '10, 20, 30'" + kind,
@@ -6856,6 +6858,18 @@ class CrazyVouchersMigratorTest {
                   material: 'diamond_sword'
                   hide-tool-tip: true
                   hide-tooltip-advanced: [ 'map_color', 'waxed' ]
+                dispense:
+                  material: 'diamond_sword'
+                  hide-tool-tip: true
+                  hide-tooltip-advanced: [ 'dispense_behavior' ]
+                sulfur:
+                  material: 'diamond_sword'
+                  hide-tool-tip: true
+                  hide-tooltip-advanced: [ 'sulfur_cube_content' ]
+                split:
+                  material: 'diamond_sword'
+                  hide-tool-tip: true
+                  hide-tooltip-advanced: [ 'map_color', 'dispense_behavior' ]
             """);
         writeVoucher("Typo-Tooltip", """
             voucher:
@@ -6877,21 +6891,62 @@ class CrazyVouchersMigratorTest {
             .as("Fusion skips an id that names no data component").isTrue();
         assertThat(voucher.definedItems().get("imported_4").item().hideTooltip()).isTrue();
         assertThat(voucher.definedItems().get("imported_5").item().hideTooltip())
-            .as("each version of 26.1 to 26.3 has one of the two").isFalse();
+            .as("each version of 26.1 to 26.4 has one of the two").isFalse();
+        assertThat(voucher.definedItems().get("imported_6").item().hideTooltip())
+            .as("only 26.4 has the component").isTrue();
+        assertThat(voucher.definedItems().get("imported_7").item().hideTooltip())
+            .as("26.1 lacks the component").isTrue();
+        assertThat(voucher.definedItems().get("imported_8").item().hideTooltip())
+            .as("26.3 has neither of the two").isTrue();
         assertThat(importedVoucher("typo-tooltip").item().hideTooltip()).isTrue();
         assertThat(result.warnings()).contains(
             "tooltip: components.hide-tooltip is not imported, since CrazyVouchers shows the tooltip again once"
                 + " components.hide-tooltip-advanced hides a component",
             "tooltip: items entry 'sword': hide-tool-tip is not imported, since CrazyVouchers shows the tooltip again"
                 + " once hide-tooltip-advanced hides a component",
-            "tooltip: items entry 'waxed': hide-tooltip-advanced names a component only of Minecraft 26.3, on which"
-                + " CrazyVouchers shows the tooltip again, while the import keeps hide-tool-tip",
+            "tooltip: items entry 'waxed': hide-tooltip-advanced hides a component only on Minecraft 26.3 and 26.4,"
+                + " on which CrazyVouchers shows the tooltip again, while the import keeps hide-tool-tip",
             "tooltip: items entry 'waxed': hide-tooltip-advanced is not imported, since ProVouchers hides the whole"
                 + " tooltip or none of it",
             "tooltip: items entry 'mixed': hide-tool-tip is not imported, since CrazyVouchers shows the tooltip again"
-                + " once hide-tooltip-advanced hides a component");
+                + " once hide-tooltip-advanced hides a component",
+            "tooltip: items entry 'dispense': hide-tooltip-advanced hides a component only on Minecraft 26.4, on which"
+                + " CrazyVouchers shows the tooltip again, while the import keeps hide-tool-tip",
+            "tooltip: items entry 'dispense': hide-tooltip-advanced is not imported, since ProVouchers hides the"
+                + " whole tooltip or none of it",
+            "tooltip: items entry 'sulfur': hide-tooltip-advanced hides a component only on Minecraft 26.2, 26.3 and"
+                + " 26.4, on which CrazyVouchers shows the tooltip again, while the import keeps hide-tool-tip",
+            "tooltip: items entry 'split': hide-tooltip-advanced hides a component only on Minecraft 26.1, 26.2 and"
+                + " 26.4, on which CrazyVouchers shows the tooltip again, while the import keeps hide-tool-tip");
         assertThat(result.warnings()).noneMatch(w -> w.startsWith("tooltip: items entry 'plain'")
             || w.startsWith("tooltip: items entry 'typo'") || w.startsWith("typo-tooltip: components.hide-tooltip"));
+        assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsNoHiddenTooltipWhenMapColorAndAComponentOfEveryLaterVersionAreHidden() throws Exception {
+        writeConfig("""
+            root:
+              use-different-items-layout: true
+            """);
+        List<String> later = List.of("sulfur_cube_content", "attack_animation", "block_transformer", "brewing_fuel",
+            "compostable", "cooking_fuel", "cushion/color", "interact_animation", "mob_visibility",
+            "provides_pottery_pattern", "sign_text_back", "sign_text_front", "villager_food", "waxed");
+        StringBuilder yaml = new StringBuilder("voucher:\n  item: 'paper'\n  items:\n");
+        for (int i = 0; i < later.size(); i++) {
+            yaml.append("    entry_").append(i + 1).append(":\n")
+                .append("      material: 'diamond_sword'\n")
+                .append("      hide-tool-tip: true\n")
+                .append("      hide-tooltip-advanced: [ 'map_color', '").append(later.get(i)).append("' ]\n");
+        }
+        writeVoucher("Later", yaml.toString());
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("later");
+        for (int i = 0; i < later.size(); i++) {
+            assertThat(voucher.definedItems().get("imported_" + (i + 1)).item().hideTooltip())
+                .as("%s is of 26.3 and 26.4, which map_color is not", later.get(i)).isFalse();
+        }
         assertThat(heldLines(result)).isEmpty();
     }
 
