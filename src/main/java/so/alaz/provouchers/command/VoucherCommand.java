@@ -276,7 +276,7 @@ public final class VoucherCommand {
      * Queues a virtual voucher in the target's Stash. The target name resolves to an online player, else
      * to a cached offline player; a name never seen is reported.
      */
-    private void stashGive(CommandContext<CommandSourceStack> ctx, int amount, @Nullable String argument) {
+    void stashGive(CommandContext<CommandSourceStack> ctx, int amount, @Nullable String argument) {
         CommandSourceStack source = ctx.getSource();
         Player viewer = asPlayer(source);
         String id = StringArgumentType.getString(ctx, "id");
@@ -520,7 +520,12 @@ public final class VoucherCommand {
             + " <dark_gray>-</dark_gray> <gray>" + description + "</gray>";
     }
 
-    private void give(CommandContext<CommandSourceStack> ctx, int amount, boolean hasTarget) {
+    /**
+     * Gives {@code amount} of the voucher the {@code id} argument names to the player behind the source (the
+     * executing entity, else the sender), or to the first player the {@code target} argument matches when
+     * {@code hasTarget}, and tells the sender.
+     */
+    void give(CommandContext<CommandSourceStack> ctx, int amount, boolean hasTarget) {
         CommandSourceStack source = ctx.getSource();
         Player viewer = asPlayer(source);
         String id = StringArgumentType.getString(ctx, "id");
