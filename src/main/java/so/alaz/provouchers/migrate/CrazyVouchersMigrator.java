@@ -136,7 +136,7 @@ public final class CrazyVouchersMigrator implements Migrator {
     private static final List<String> PROBED_ITEM_PLUGINS =
         List.of("CraftEngine", "ItemsAdder", "Oraxen", "Nexo", "HMCWraps");
 
-    /** The keys of the enchantments of Minecraft 26.1 to 26.3, without their namespace. */
+    /** The keys of the enchantments of Minecraft 26.1 to 26.4.1, without their namespace. */
     private static final Set<String> MINECRAFT_ENCHANTMENTS = Set.of(
         "aqua_affinity", "bane_of_arthropods", "binding_curse", "blast_protection", "breach", "channeling", "density",
         "depth_strider", "efficiency", "feather_falling", "fire_aspect", "fire_protection", "flame", "fortune",
@@ -162,7 +162,7 @@ public final class CrazyVouchersMigrator implements Migrator {
         "LEATHER_BOOTS", "LEATHER_HORSE_ARMOR", "POTION", "SPLASH_POTION", "LINGERING_POTION", "TIPPED_ARROW");
 
     /**
-     * The materials whose items Paper 26.1.2 to 26.3 gives an {@code ArmorMeta}, the only items ProVouchers trims.
+     * The materials whose items Paper 26.1.2 to 26.4.1 gives an {@code ArmorMeta}, the only items ProVouchers trims.
      * Fusion puts a trim whose material and pattern the server has on any item.
      */
     private static final Set<String> TRIMMED = Set.of("LEATHER_HELMET", "LEATHER_CHESTPLATE", "LEATHER_LEGGINGS",
@@ -187,14 +187,14 @@ public final class CrazyVouchersMigrator implements Migrator {
         Map.entry("silver", Color.SILVER), Map.entry("teal", Color.TEAL), Map.entry("yellow", Color.YELLOW));
 
     /**
-     * The materials whose items glow by default in Minecraft 26.1 to 26.3, from a glint override that Fusion can
+     * The materials whose items glow by default in Minecraft 26.1 to 26.4.1, from a glint override that Fusion can
      * remove and ProVouchers cannot.
      */
     private static final Set<String> DEFAULT_GLINT = Set.of("NETHER_STAR", "ENCHANTED_BOOK", "ENCHANTED_GOLDEN_APPLE",
         "EXPERIENCE_BOTTLE", "WRITTEN_BOOK", "END_CRYSTAL", "DEBUG_STICK");
 
     /** The versions of Minecraft whose data components the import knows, in their order. */
-    private static final List<String> COMPONENT_VERSIONS = List.of("26.1", "26.2", "26.3");
+    private static final List<String> COMPONENT_VERSIONS = List.of("26.1", "26.2", "26.3", "26.4");
 
     /** The ids of the data components of every version of {@link #COMPONENT_VERSIONS}, without their namespace. */
     private static final Set<String> DATA_COMPONENTS = Set.of(
@@ -224,13 +224,15 @@ public final class CrazyVouchersMigrator implements Migrator {
      */
     private static final Map<String, List<String>> VERSIONED_COMPONENTS = Map.ofEntries(
         Map.entry("map_color", List.of("26.1", "26.2")), Map.entry("swing_animation", List.of("26.1", "26.2")),
-        Map.entry("sulfur_cube_content", List.of("26.2", "26.3")), Map.entry("attack_animation", List.of("26.3")),
-        Map.entry("block_transformer", List.of("26.3")), Map.entry("brewing_fuel", List.of("26.3")),
-        Map.entry("compostable", List.of("26.3")), Map.entry("cooking_fuel", List.of("26.3")),
-        Map.entry("cushion/color", List.of("26.3")), Map.entry("interact_animation", List.of("26.3")),
-        Map.entry("mob_visibility", List.of("26.3")), Map.entry("provides_pottery_pattern", List.of("26.3")),
-        Map.entry("sign_text_back", List.of("26.3")), Map.entry("sign_text_front", List.of("26.3")),
-        Map.entry("villager_food", List.of("26.3")), Map.entry("waxed", List.of("26.3")));
+        Map.entry("sulfur_cube_content", List.of("26.2", "26.3", "26.4")),
+        Map.entry("attack_animation", List.of("26.3", "26.4")), Map.entry("block_transformer", List.of("26.3", "26.4")),
+        Map.entry("brewing_fuel", List.of("26.3", "26.4")), Map.entry("compostable", List.of("26.3", "26.4")),
+        Map.entry("cooking_fuel", List.of("26.3", "26.4")), Map.entry("cushion/color", List.of("26.3", "26.4")),
+        Map.entry("interact_animation", List.of("26.3", "26.4")), Map.entry("mob_visibility", List.of("26.3", "26.4")),
+        Map.entry("provides_pottery_pattern", List.of("26.3", "26.4")),
+        Map.entry("sign_text_back", List.of("26.3", "26.4")), Map.entry("sign_text_front", List.of("26.3", "26.4")),
+        Map.entry("villager_food", List.of("26.3", "26.4")), Map.entry("waxed", List.of("26.3", "26.4")),
+        Map.entry("dispense_behavior", List.of("26.4")));
 
     /** Why Fusion throws on an item model of a namespace and a key. */
     private static final String MODEL_KEY_FAILS = " is not a namespaced key, whose namespace holds only a-z, 0-9, ., _"
@@ -1518,9 +1520,8 @@ public final class CrazyVouchersMigrator implements Migrator {
             return false;
         }
         if (!versions.isEmpty()) {
-            warnings.add(subject + ": " + advancedKey + " names a component only of Minecraft "
-                + String.join(" and ", versions) + ", on which CrazyVouchers shows the tooltip again, while the import"
-                + " keeps " + tooltipKey);
+            warnings.add(subject + ": " + advancedKey + " hides a component only on Minecraft " + listed(versions)
+                + ", on which CrazyVouchers shows the tooltip again, while the import keeps " + tooltipKey);
         }
         return true;
     }
@@ -3090,13 +3091,13 @@ public final class CrazyVouchersMigrator implements Migrator {
      * {@code resolved}, or the item read from {@code data} in its place as {@code fromData} says. An item of
      * {@link #COLORED} gets the color Fusion reads, and a shield or any other vanilla item gets none, with a line. An
      * item read from {@code data} or from a plugin, whose material the import does not know, gets the color Fusion
-     * reads, which ProVouchers gives a leather item, wolf armor, potion, tipped arrow or filled map, and a line: Fusion
-     * colors no wolf armor or filled map, sets the base color of a shield, which ProVouchers does not, and replaces the
-     * potion contents of a potion or tipped arrow with only the color it reads, if any, as
-     * {@link #POTION_CONTENTS} and {@link #POTION_CONTENTS_AND_COLOR} say, which the line names only while
-     * {@code reward} is off. An item of a plugin ProVouchers cannot build shows its fallback in ProVouchers, so it gets
-     * the color only when that fallback is of {@link #COLORED}, which Fusion colors as ProVouchers does, and its line
-     * names only the shield.
+     * reads, which ProVouchers gives a leather item, wolf armor, potion or tipped arrow (and a filled map only on
+     * Minecraft 26.1 and 26.2), and a line: Fusion colors no wolf armor or filled map, sets the base color of a
+     * shield, which ProVouchers does not, and replaces the potion contents of a potion or tipped arrow with only the
+     * color it reads, if any, as {@link #POTION_CONTENTS} and {@link #POTION_CONTENTS_AND_COLOR} say, which the line
+     * names only while {@code reward} is off. An item of a plugin ProVouchers cannot build shows its fallback in
+     * ProVouchers, so it gets the color only when that fallback is of {@link #COLORED}, which Fusion colors as
+     * ProVouchers does, and its line names only the shield.
      * A color Fusion fails on adds a reason to {@code failures}, which for an item of unknown material names that
      * condition. Each line starts with {@code subject}.
      *
@@ -3146,7 +3147,8 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         kinds.add("a shield, CrazyVouchers sets its base color, which ProVouchers does not");
         if (dye.rgb() != null && shown) {
-            kinds.add("wolf armor or a filled map, ProVouchers colors it, which CrazyVouchers does not");
+            kinds.add("wolf armor, or a filled map on Minecraft 26.1 or 26.2, ProVouchers colors it, which"
+                + " CrazyVouchers does not");
         }
         StringBuilder line = new StringBuilder(subject).append(": item color '").append(color)
             .append("' is set on an item whose kind the import does not know, so if that item is ")
